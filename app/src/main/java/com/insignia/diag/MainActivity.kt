@@ -129,6 +129,9 @@ class MainActivity : AppCompatActivity() {
     private var lastEstimatedGear: String? = null
     private var gearStableCount: Int = 0
 
+    // Jednolita zakładka dla grupy "Paliwo i komputer podróży"
+    private lateinit var fuelTripGroupToggleBtn: Button
+
     // Wysuwana grupa "Olej" (umieszczana pod paliwem i komputerem podróży)
     private lateinit var oilGroupToggleBtn: Button
     private lateinit var oilGroupPanel: LinearLayout
@@ -191,8 +194,10 @@ class MainActivity : AppCompatActivity() {
         binding.cardDpfWarning.visibility = View.GONE
         binding.tvInstantFuelTitle.text = "🔥 SPALANIE CHWILOWE"
 
+        buildFuelTripTabView()
         buildDpfGroupViews()
         buildOilGroupViews()
+        applyBiggerTypographyAndIcons()
 
         createNotificationChannels()
         requestNotificationsPermissionIfNeeded()
@@ -223,13 +228,6 @@ class MainActivity : AppCompatActivity() {
         updateConnectionUi()
         updateLiveConnectionNotification()
         applyThemeNow()
-
-        val toggleFuelTripGroup = View.OnClickListener {
-            isFuelTripGroupExpanded = !isFuelTripGroupExpanded
-            updateFuelTripGroupState()
-        }
-        binding.tvEngineStateBadge.setOnClickListener(toggleFuelTripGroup)
-        (binding.tvEngineStateBadge.parent as? View)?.setOnClickListener(toggleFuelTripGroup)
 
         binding.btnToggleSettings.setOnClickListener {
             isSettingsExpanded = !isSettingsExpanded
@@ -404,6 +402,82 @@ class MainActivity : AppCompatActivity() {
         runSplashLoadingAnimation()
     }
 
+    private fun buildFuelTripTabView() {
+        val density = resources.displayMetrics.density
+        val pad = (14 * density).toInt()
+        val gap = (10 * density).toInt()
+
+        val oldHeaderRow = binding.tvEngineStateBadge.parent as? ViewGroup
+        val parent = oldHeaderRow?.parent as? ViewGroup ?: return
+        val insertIndex = parent.indexOfChild(oldHeaderRow).coerceAtLeast(0)
+
+        fuelTripGroupToggleBtn = Button(this).apply {
+            text = "⛽ Paliwo i komputer podróży ▲"
+            textAlignment = View.TEXT_ALIGNMENT_TEXT_START
+            gravity = Gravity.CENTER_VERTICAL or Gravity.START
+            setAllCaps(false)
+            textSize = 15.5f
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(pad, (13 * density).toInt(), pad, (13 * density).toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = gap
+            }
+            setOnClickListener {
+                isFuelTripGroupExpanded = !isFuelTripGroupExpanded
+                updateFuelTripGroupState()
+            }
+        }
+
+        parent.removeView(oldHeaderRow)
+        parent.addView(fuelTripGroupToggleBtn, insertIndex)
+    }
+
+    private fun applyBiggerTypographyAndIcons() {
+        // Lekko powiększone czcionki i delikatne powiększenie ikon/obrazków (scaleX/scaleY) w grupach Olej i Paliwo
+        if (::oilGroupToggleBtn.isInitialized) {
+            oilGroupToggleBtn.textSize = 15.5f
+            tvOilMileageTitle.textSize = 12.5f
+            tvOilMileagePercent.textSize = 23f
+            tvOilMileageValue.textSize = 14.5f
+            tvOilScaleMin.textSize = 12f
+            tvOilScaleMax.textSize = 12f
+            tvOilTempCardTitle.textSize = 12.5f
+            tvOilTempCardValue.textSize = 22.5f
+            tvOilTempCardHint.textSize = 12f
+            oilProgressBar.scaleY = 1.15f
+        }
+
+        binding.tvInstantFuelTitle.textSize = 13f
+        binding.tvInstantFuel100.textSize = 31f
+        binding.tvInstantFuelUnit.textSize = 14f
+        binding.tvFuelPerHour.textSize = 14f
+        binding.tvMafInfo.textSize = 12.5f
+
+        binding.tvTripCurrentTitle.textSize = 13f
+        binding.tvTripElapsedTime.textSize = 13f
+        binding.tvTripAvgFuel.textSize = 25f
+        binding.tvTripAvgUnit.textSize = 14f
+        binding.tvTripDistance.textSize = 14f
+        binding.tvTripFuelUsed.textSize = 14f
+        binding.btnSaveTrip.textSize = 13.5f
+        binding.btnResetTrip.textSize = 13.5f
+
+        binding.tvLastTripTitle.textSize = 13f
+        binding.tvLastTripMeta.textSize = 12.5f
+        binding.tvLastTripDistance.textSize = 23f
+        binding.tvLastTripUnit.textSize = 14f
+        binding.tvLastTripAvg.textSize = 13.5f
+        binding.tvLastTripFuel.textSize = 13.5f
+        binding.tvLastTripHint.textSize = 12f
+
+        binding.tvTripHistoryTitle.textSize = 13.5f
+        binding.tvTripHistoryToggleLabel.textSize = 13f
+        binding.btnClearTripHistory.textSize = 12.5f
+    }
+
     private fun buildOilGroupViews() {
         val density = resources.displayMetrics.density
         val pad = (14 * density).toInt()
@@ -414,9 +488,9 @@ class MainActivity : AppCompatActivity() {
             textAlignment = View.TEXT_ALIGNMENT_TEXT_START
             gravity = Gravity.CENTER_VERTICAL or Gravity.START
             setAllCaps(false)
-            textSize = 14f
+            textSize = 15.5f
             setTypeface(typeface, Typeface.BOLD)
-            setPadding(pad, (12 * density).toInt(), pad, (12 * density).toInt())
+            setPadding(pad, (13 * density).toInt(), pad, (13 * density).toInt())
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
@@ -452,7 +526,7 @@ class MainActivity : AppCompatActivity() {
 
         tvOilMileageTitle = TextView(this).apply {
             text = "INTERWAŁ OLEJOWY (ELM327 · 0–30 000 KM)"
-            textSize = 11f
+            textSize = 12.5f
             setTypeface(typeface, Typeface.BOLD)
             layoutParams = LinearLayout.LayoutParams(
                 0,
@@ -463,7 +537,7 @@ class MainActivity : AppCompatActivity() {
 
         tvOilMileagePercent = TextView(this).apply {
             text = "—%"
-            textSize = 20f
+            textSize = 23f
             setTypeface(typeface, Typeface.BOLD)
         }
 
@@ -472,7 +546,7 @@ class MainActivity : AppCompatActivity() {
 
         tvOilMileageValue = TextView(this).apply {
             text = "Oczekiwanie na odczyt interwału oleju z ELM327..."
-            textSize = 13f
+            textSize = 14.5f
             setTypeface(typeface, Typeface.BOLD)
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -486,7 +560,7 @@ class MainActivity : AppCompatActivity() {
         oilProgressBar = DpfProgressBar(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                (20 * density).toInt()
+                (22 * density).toInt()
             )
         }
 
@@ -502,7 +576,7 @@ class MainActivity : AppCompatActivity() {
 
         tvOilScaleMin = TextView(this).apply {
             text = "0% (0 km)"
-            textSize = 11f
+            textSize = 12f
             layoutParams = LinearLayout.LayoutParams(
                 0,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -512,7 +586,7 @@ class MainActivity : AppCompatActivity() {
 
         tvOilScaleMax = TextView(this).apply {
             text = "100% (30 000 km)"
-            textSize = 11f
+            textSize = 12f
         }
 
         scaleRow.addView(tvOilScaleMin)
@@ -537,13 +611,13 @@ class MainActivity : AppCompatActivity() {
 
         tvOilTempCardTitle = TextView(this).apply {
             text = "🌡️ TEMPERATURA OLEJU"
-            textSize = 11f
+            textSize = 12.5f
             setTypeface(typeface, Typeface.BOLD)
         }
 
         tvOilTempCardValue = TextView(this).apply {
             text = "— °C"
-            textSize = 20f
+            textSize = 22.5f
             setTypeface(typeface, Typeface.BOLD)
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -555,7 +629,7 @@ class MainActivity : AppCompatActivity() {
 
         tvOilTempCardHint = TextView(this).apply {
             text = "Skala interwału: 0–30 000 km (ELM327) · Norma temp.: ~90–108 °C · Dotknij, aby odświeżyć"
-            textSize = 11f
+            textSize = 12f
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
@@ -623,7 +697,6 @@ class MainActivity : AppCompatActivity() {
         val pad = (12 * density).toInt()
         val gap = (10 * density).toInt()
 
-        // Wszystkie karty DPF — w tym temp. spalin i ciśnienie różnicowe — muszą być w środku grupy DPF
         val dpfSourceViews = listOf<View>(
             binding.tvDpfSectionHeader,
             binding.cardDpfSoot,
@@ -644,7 +717,7 @@ class MainActivity : AppCompatActivity() {
             textAlignment = View.TEXT_ALIGNMENT_TEXT_START
             gravity = Gravity.CENTER_VERTICAL or Gravity.START
             setAllCaps(false)
-            textSize = 14f
+            textSize = 14.5f
             setTypeface(typeface, Typeface.BOLD)
             setPadding(pad, (12 * density).toInt(), pad, (12 * density).toInt())
             layoutParams = LinearLayout.LayoutParams(
@@ -753,15 +826,11 @@ class MainActivity : AppCompatActivity() {
         binding.cardLastTrip.visibility = vis
         binding.cardTripHistory.visibility = vis
 
-        val arrow = if (isFuelTripGroupExpanded) "▲" else "▼"
-        val parentHeader = binding.tvEngineStateBadge.parent as? ViewGroup
-        if (parentHeader != null) {
-            for (i in 0 until parentHeader.childCount) {
-                val child = parentHeader.getChildAt(i)
-                if (child is TextView && child != binding.tvEngineStateBadge) {
-                    child.text = "⛽ PALIWO I KOMPUTER PODRÓŻY $arrow"
-                    break
-                }
+        if (::fuelTripGroupToggleBtn.isInitialized) {
+            fuelTripGroupToggleBtn.text = if (isFuelTripGroupExpanded) {
+                "⛽ Paliwo i komputer podróży ▲"
+            } else {
+                "⛽ Paliwo i komputer podróży ▼"
             }
         }
     }
@@ -1283,6 +1352,17 @@ class MainActivity : AppCompatActivity() {
             topRadiusDp = 4f,
             bottomRadiusDp = 14f
         )
+
+        if (::fuelTripGroupToggleBtn.isInitialized) {
+            styleRoundedCard(
+                fuelTripGroupToggleBtn,
+                fillColor = bgToggleBtn,
+                strokeColor = dividerCol,
+                radiusDp = 14f
+            )
+            fuelTripGroupToggleBtn.backgroundTintList = null
+            fuelTripGroupToggleBtn.setTextColor(textPrimary)
+        }
 
         if (::oilGroupToggleBtn.isInitialized) {
             styleRoundedCard(
@@ -2137,7 +2217,7 @@ class MainActivity : AppCompatActivity() {
             val emptyTv = TextView(this).apply {
                 text = "Brak zapisanych tras. Pojawią się tutaj (do 20 ostatnich)."
                 setTextColor(Color.parseColor(if (dark) "#9CA3AF" else "#6B7280"))
-                textSize = 12f
+                textSize = 13f
             }
             binding.layoutTripHistoryItems.addView(emptyTv)
             return
@@ -2172,7 +2252,7 @@ class MainActivity : AppCompatActivity() {
                     "⛽ ${"%.2f".format(trip.fuelLiters).replace('.', ',')} l  |  " +
                     "⏱️ ${mins} min"
                 setTextColor(Color.parseColor(if (dark) "#F9FAFB" else "#111827"))
-                textSize = 12f
+                textSize = 13f
                 layoutParams = LinearLayout.LayoutParams(
                     0,
                     ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -2184,7 +2264,7 @@ class MainActivity : AppCompatActivity() {
 
             val saveBtn = Button(this).apply {
                 text = "💾 Zapisz"
-                textSize = 11f
+                textSize = 12f
                 setTextColor(Color.WHITE)
                 backgroundTintList = ColorStateList.valueOf(btnBg)
                 minWidth = 0
