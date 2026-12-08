@@ -13,6 +13,9 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.insignia.diag.databinding.ActivityMainBinding
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
@@ -20,6 +23,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
     private lateinit var elmManager: Elm327Manager
     private var selectedDevice: BluetoothDevice? = null
+    private var autoRefreshJob: Job? = null
 
     private val bluetoothPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { permissions ->
@@ -44,33 +48,34 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.btnDisconnect.setOnClickListener {
+            stopAutoRefresh()
             elmManager.disconnect()
             binding.tvStatus.text = "● Nie połączono"
             appendLog("Rozłączono.")
         }
 
         binding.cardRpm.setOnClickListener {
-            fetchRpm()
+            fetchRpmOnce()
         }
 
         binding.cardSpeed.setOnClickListener {
-            fetchSpeed()
+            fetchSpeedOnce()
         }
 
         binding.cardCoolant.setOnClickListener {
-            fetchCoolantTemp()
+            fetchCoolantTempOnce()
         }
 
         binding.cardBoost.setOnClickListener {
-            fetchBoostPressure()
+            fetchBoostPressureOnce()
         }
 
         binding.cardVoltage.setOnClickListener {
-            fetchVoltage()
+            fetchVoltageOnce()
         }
 
         binding.cardOilTemp.setOnClickListener {
-            fetchOilTemp()
+            fetchOilTempOnce()
         }
     }
 
@@ -124,16 +129,18 @@ class MainActivity : AppCompatActivity() {
 
     @SuppressLint("MissingPermission")
     private fun connectToDevice(device: BluetoothDevice) {
+        stopAutoRefresh()
         binding.tvStatus.text = "● Łączenie..."
         appendLog("Łączenie z ${device.name ?: device.address}...")
 
         lifecycleScope.launch {
             val result = elmManager.connect(device)
             result.onSuccess { msg ->
-                binding.tvStatus.text = "● Połączono"
+                binding.tvStatus.text = "● Połączono (auto)"
                 appendLog(msg)
                 elmManager.sendCommand("ATE0")
                 elmManager.sendCommand("ATSP0")
+                startAutoRefresh()
             }.onFailure { err ->
                 binding.tvStatus.text = "● Błąd połączenia"
                 appendLog("Błąd: ${err.message}")
@@ -141,47 +148,96 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun fetchRpm() {
+    private fun startAutoRefresh() {
+        stopAutoRefresh()
+        autoRefreshJob = lifecycleScope.launch {
+            while (isActive && elmManager.isConnected()) {
+                refreshAllOnce()
+                delay(1200L)
+            }
+        }
+    }
+
+    private fun stopAutoRefresh() {
+        autoRefreshJob?.cancel()
+        autoRefreshJob = null
+    }
+
+    private suspend fun refreshAllOnce() {
+        if (!elmManager.isConnected()) return
+        fetchRpmNow()
+        fetchSpeedNow()
+        fetchCoolantTempNow()
+        fetchBoostPressureNow()
+        fetchVoltageNow()
+        fetchOilTempNow()
+    }
+
+    private fun fetchRpmOnce() {
+        lifecycleScope.launch { fetchRpmNow() }
+    }
+
+    private fun fetchSpeedOnce() {
+        lifecycleScope.launch { fetchSpeedNow() }
+    }
+
+    private fun fetchCoolantTempOnce() {
+        lifecycleScope.launch { fetchCoolantTempNow() }
+    }
+
+    private fun fetchBoostPressureOnce() {
+        lifecycleScope.launch { fetchBoostPressureNow() }
+    }
+
+    private fun fetchVoltageOnce() {
+        lifecycleScope.launch { fetchVoltageNow() }
+    }
+
+    private fun fetchOilTempOnce() {
+        lifecycleScope.launch { fetchOilTempNow() }
+    }
+
+    private suspend fun fetchRpmNow() {
         queryObd("010C") { raw ->
             val bytes = extractHexBytes(raw, "41", "0C")
             if (bytes != null && bytes.size >= 2) {
                 val rpm = ((bytes[0] * 256) + bytes[1]) / 4.0
                 val formatted = "%.0f".format(rpm)
                 binding.tvRpmValue.text = formatted
-                "Obroty: $formatted RPM"
+                "Auto • Obroty: $formatted RPM"
             } else {
                 "010C: ${cleanLine(raw)}"
             }
         }
     }
 
-    private fun fetchSpeed() {
+    private suspend fun fetchSpeedNow() {
         queryObd("010D") { raw ->
             val bytes = extractHexBytes(raw, "41", "0D")
             if (bytes != null && bytes.isNotEmpty()) {
                 val speed = bytes[0]
                 binding.tvSpeedValue.text = speed.toString()
-                "Prędkość: $speed km/h"
+                "Auto • Prędkość: $speed km/h"
             } else {
                 "010D: ${cleanLine(raw)}"
             }
         }
     }
 
-    private fun fetchCoolantTemp() {
+    private suspend fun fetchCoolantTempNow() {
         queryObd("0105") { raw ->
             val bytes = extractHexBytes(raw, "41", "05")
             if (bytes != null && bytes.isNotEmpty()) {
                 val temp = bytes[0] - 40
                 binding.tvCoolantValue.text = "$temp °C"
-                "Płyn chłodniczy: $temp °C"
+                "Auto • Płyn chłodniczy: $temp °C"
             } else {
                 "0105: ${cleanLine(raw)}"
             }
         }
     }
 
-    private fun fetchBoostPressure() {
+    private suspend fun fetchBoostPressureNow() {
         queryObd("010B") { raw ->
             val bytes = extractHexBytes(raw, "41", "0B")
             if (bytes != null && bytes.isNotEmpty()) {
@@ -189,28 +245,28 @@ class MainActivity : AppCompatActivity() {
                 val boostBar = (mapKpa - 101) / 100.0
                 binding.tvBoostValue.text = "${"%.2f".format(boostBar)} bar"
                 binding.tvMapInfo.text = "MAP: $mapKpa kPa"
-                "MAP: $mapKpa kPa (${"%.2f".format(boostBar)} bar)"
+                "Auto • MAP: $mapKpa kPa (${"%.2f".format(boostBar)} bar)"
             } else {
                 "010B: ${cleanLine(raw)}"
             }
         }
     }
 
-    private fun fetchVoltage() {
+    private suspend fun fetchVoltageNow() {
         queryObd("ATRV") { raw ->
             val line = cleanLine(raw)
             binding.tvVoltageValue.text = line
-            "Napięcie: $line"
+            "Auto • Napięcie: $line"
         }
     }
 
-    private fun fetchOilTemp() {
+    private suspend fun fetchOilTempNow() {
         queryObd("015C") { raw ->
             val bytes = extractHexBytes(raw, "41", "5C")
             if (bytes != null && bytes.isNotEmpty()) {
                 val temp = bytes[0] - 40
                 binding.tvOilTempValue.text = "$temp °C"
-                "Temp. oleju: $temp °C"
+                "Auto • Temp. oleju: $temp °C"
             } else {
                 binding.tvOilTempValue.text = "Brak"
                 "015C: ${cleanLine(raw)}"
@@ -218,18 +274,15 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun queryObd(command: String, onParsed: (String) -> String) {
+    private suspend fun queryObd(command: String, onParsed: (String) -> String) {
         if (!elmManager.isConnected()) {
-            appendLog("Najpierw połącz się przez „Połącz BT”.")
             return
         }
-        lifecycleScope.launch {
-            val res = elmManager.sendCommand(command)
-            res.onSuccess { raw ->
-                appendLog(onParsed(raw))
-            }.onFailure { err ->
-                appendLog("Błąd ($command): ${err.message}")
-            }
+        val res = elmManager.sendCommand(command)
+        res.onSuccess { raw ->
+            appendLog(onParsed(raw))
+        }.onFailure { err ->
+            appendLog("Błąd ($command): ${err.message}")
         }
     }
 
@@ -259,7 +312,13 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onStop() {
+        stopAutoRefresh()
+        super.onStop()
+    }
+
     override fun onDestroy() {
+        stopAutoRefresh()
         elmManager.disconnect()
         super.onDestroy()
     }
