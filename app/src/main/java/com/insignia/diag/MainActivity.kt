@@ -6049,7 +6049,7 @@ open class BaseInsigniaWidgetProvider(
     }
 }
 
-class InsigniaDiagWidgetProvider : BaseInsigniaWidgetProvider(R.layout.widget_insignia_4x1, "4x1") {
+class InsigniaDiagWidgetProvider : BaseInsigniaWidgetProvider(R.layout.widget_insignia_diag, "4x1") {
     companion object {
         fun pushAllWidgets(
             context: Context,
