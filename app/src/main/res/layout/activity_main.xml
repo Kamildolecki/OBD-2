@@ -2,120 +2,101 @@
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#F3F5F8"
+    android:background="#F3F4F6"
     android:fillViewport="true">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="14dp">
+        android:padding="12dp">
 
-        <!-- Górny pasek: status + wybór urządzenia BT -->
+        <!-- Pasek połączenia -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="10dp"
+            android:background="#FFFFFF"
             android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <TextView
-                android:id="@+id/tvStatus"
-                android:layout_width="0dp"
-                android:layout_height="44dp"
-                android:layout_marginEnd="8dp"
-                android:layout_weight="1"
-                android:background="#FFFFFF"
-                android:gravity="center_vertical"
-                android:paddingStart="14dp"
-                android:paddingEnd="14dp"
-                android:text="● Nie połączono"
-                android:textColor="#475569"
-                android:textSize="14sp"
-                android:textStyle="bold" />
+            android:orientation="horizontal"
+            android:padding="10dp">
 
             <Button
                 android:id="@+id/btnConnect"
                 android:layout_width="wrap_content"
-                android:layout_height="46dp"
-                android:backgroundTint="#F59E0B"
-                android:paddingStart="16dp"
-                android:paddingEnd="16dp"
-                android:text="Połącz BT"
-                android:textAllCaps="false"
-                android:textColor="#0F172A"
-                android:textStyle="bold" />
-        </LinearLayout>
-
-        <!-- Wybrane urządzenie BT + Rozłącz -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="12dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <TextView
-                android:id="@+id/tvSelectedDevice"
-                android:layout_width="0dp"
-                android:layout_height="40dp"
-                android:layout_marginEnd="8dp"
-                android:layout_weight="1"
-                android:background="#FFFFFF"
-                android:ellipsize="end"
-                android:gravity="center_vertical"
-                android:maxLines="1"
-                android:paddingStart="12dp"
-                android:paddingEnd="12dp"
-                android:text="Urządzenie: wybierz z listy..."
-                android:textColor="#334155"
-                android:textSize="13sp" />
+                android:layout_height="wrap_content"
+                android:text="Połącz BT" />
 
             <Button
                 android:id="@+id/btnDisconnect"
                 android:layout_width="wrap_content"
-                android:layout_height="40dp"
-                android:backgroundTint="#E2E8F0"
-                android:paddingStart="14dp"
-                android:paddingEnd="14dp"
-                android:text="Rozłącz"
-                android:textAllCaps="false"
-                android:textColor="#334155" />
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:text="Rozłącz" />
+
+            <TextView
+                android:id="@+id/tvStatus"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:layout_weight="1"
+                android:text="● Nie połączono"
+                android:textColor="#374151"
+                android:textSize="13sp"
+                android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- Wiersz 1: Obroty + Prędkość -->
+        <TextView
+            android:id="@+id/tvSelectedDevice"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:paddingHorizontal="4dp"
+            android:text="Urządzenie: brak"
+            android:textColor="#6B7280"
+            android:textSize="12sp" />
+
+        <!-- Rząd 1: Obroty + Prędkość z półokrągłymi zegarami -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="10dp"
+            android:layout_marginTop="10dp"
             android:orientation="horizontal">
 
             <LinearLayout
                 android:id="@+id/cardRpm"
                 android:layout_width="0dp"
-                android:layout_height="145dp"
-                android:layout_marginEnd="5dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="6dp"
                 android:layout_weight="1"
                 android:background="#FFFFFF"
-                android:gravity="center"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_horizontal"
                 android:orientation="vertical"
-                android:padding="12dp">
+                android:padding="14dp">
+
+                <com.insignia.diag.ArcGaugeView
+                    android:id="@+id/gaugeRpm"
+                    android:layout_width="130dp"
+                    android:layout_height="76dp" />
 
                 <TextView
                     android:id="@+id/tvRpmValue"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
                     android:text="—"
-                    android:textColor="#0F172A"
+                    android:textColor="#111827"
                     android:textSize="28sp"
                     android:textStyle="bold" />
 
                 <TextView
+                    android:id="@+id/tvRpmSub"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:text="OBR./MIN"
-                    android:textColor="#64748B"
+                    android:layout_marginTop="2dp"
+                    android:text="OBR./MIN ×1000: 0,0"
+                    android:textColor="#6B7280"
                     android:textSize="11sp"
                     android:textStyle="bold" />
 
@@ -124,65 +105,95 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
                     android:text="Obroty silnika"
-                    android:textColor="#0F172A"
-                    android:textSize="14sp"
+                    android:textColor="#111827"
+                    android:textSize="13sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
             <LinearLayout
                 android:id="@+id/cardSpeed"
                 android:layout_width="0dp"
-                android:layout_height="145dp"
-                android:layout_marginStart="5dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
                 android:layout_weight="1"
                 android:background="#FFFFFF"
-                android:gravity="center"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_horizontal"
                 android:orientation="vertical"
-                android:padding="12dp">
+                android:padding="14dp">
+
+                <com.insignia.diag.ArcGaugeView
+                    android:id="@+id/gaugeSpeed"
+                    android:layout_width="130dp"
+                    android:layout_height="76dp" />
 
                 <TextView
                     android:id="@+id/tvSpeedValue"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
                     android:text="—"
-                    android:textColor="#0F172A"
+                    android:textColor="#111827"
                     android:textSize="28sp"
                     android:textStyle="bold" />
 
-                <TextView
+                <LinearLayout
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:text="KM/H"
-                    android:textColor="#64748B"
-                    android:textSize="11sp"
-                    android:textStyle="bold" />
+                    android:layout_marginTop="2dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="KM/H"
+                        android:textColor="#6B7280"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tvGearBadge"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:background="#DBEAFE"
+                        android:paddingHorizontal="6dp"
+                        android:paddingVertical="1dp"
+                        android:text="BIEG —"
+                        android:textColor="#1D4ED8"
+                        android:textSize="10sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
                     android:text="Prędkość"
-                    android:textColor="#0F172A"
-                    android:textSize="14sp"
+                    android:textColor="#111827"
+                    android:textSize="13sp"
                     android:textStyle="bold" />
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Wiersz 2: Płyn chłodniczy + Doładowanie turbo -->
+        <!-- Rząd 2: Płyn chłodniczy + Doładowanie turbo -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="10dp"
+            android:layout_marginTop="12dp"
             android:orientation="horizontal">
 
             <LinearLayout
                 android:id="@+id/cardCoolant"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="5dp"
+                android:layout_marginEnd="6dp"
                 android:layout_weight="1"
                 android:background="#FFFFFF"
+                android:clickable="true"
+                android:focusable="true"
                 android:orientation="vertical"
                 android:padding="14dp">
 
@@ -190,7 +201,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="PŁYN CHŁODNICZY"
-                    android:textColor="#64748B"
+                    android:textColor="#6B7280"
                     android:textSize="11sp"
                     android:textStyle="bold" />
 
@@ -198,18 +209,18 @@
                     android:id="@+id/tvCoolantValue"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
+                    android:layout_marginTop="6dp"
                     android:text="— °C"
-                    android:textColor="#0F172A"
-                    android:textSize="22sp"
+                    android:textColor="#111827"
+                    android:textSize="26sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
+                    android:layout_marginTop="8dp"
                     android:text="Norma pracy: 85–95 °C"
-                    android:textColor="#64748B"
+                    android:textColor="#6B7280"
                     android:textSize="12sp" />
             </LinearLayout>
 
@@ -217,9 +228,11 @@
                 android:id="@+id/cardBoost"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="5dp"
+                android:layout_marginStart="6dp"
                 android:layout_weight="1"
                 android:background="#FFFFFF"
+                android:clickable="true"
+                android:focusable="true"
                 android:orientation="vertical"
                 android:padding="14dp">
 
@@ -227,7 +240,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="DOŁADOWANIE TURBO"
-                    android:textColor="#64748B"
+                    android:textColor="#6B7280"
                     android:textSize="11sp"
                     android:textStyle="bold" />
 
@@ -235,37 +248,39 @@
                     android:id="@+id/tvBoostValue"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
+                    android:layout_marginTop="6dp"
                     android:text="— bar"
-                    android:textColor="#0F172A"
-                    android:textSize="22sp"
+                    android:textColor="#111827"
+                    android:textSize="26sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/tvMapInfo"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:text="MAP: — kPa"
-                    android:textColor="#64748B"
+                    android:layout_marginTop="8dp"
+                    android:text="MAP: — kPa · baro: —"
+                    android:textColor="#6B7280"
                     android:textSize="12sp" />
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Wiersz 3: Napięcie / alternator + Temp. oleju -->
+        <!-- Rząd 3: Napięcie + Temp. oleju -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="10dp"
+            android:layout_marginTop="12dp"
             android:orientation="horizontal">
 
             <LinearLayout
                 android:id="@+id/cardVoltage"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="5dp"
+                android:layout_marginEnd="6dp"
                 android:layout_weight="1"
                 android:background="#FFFFFF"
+                android:clickable="true"
+                android:focusable="true"
                 android:orientation="vertical"
                 android:padding="14dp">
 
@@ -273,7 +288,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="NAPIĘCIE / ALTERNATOR"
-                    android:textColor="#64748B"
+                    android:textColor="#6B7280"
                     android:textSize="11sp"
                     android:textStyle="bold" />
 
@@ -281,18 +296,18 @@
                     android:id="@+id/tvVoltageValue"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
+                    android:layout_marginTop="6dp"
                     android:text="— V"
-                    android:textColor="#0F172A"
-                    android:textSize="22sp"
+                    android:textColor="#111827"
+                    android:textSize="26sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:text="Ładuje: 13,8–14,6 V"
-                    android:textColor="#64748B"
+                    android:layout_marginTop="8dp"
+                    android:text="Akumulator / ładowanie"
+                    android:textColor="#6B7280"
                     android:textSize="12sp" />
             </LinearLayout>
 
@@ -300,9 +315,11 @@
                 android:id="@+id/cardOilTemp"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="5dp"
+                android:layout_marginStart="6dp"
                 android:layout_weight="1"
                 android:background="#FFFFFF"
+                android:clickable="true"
+                android:focusable="true"
                 android:orientation="vertical"
                 android:padding="14dp">
 
@@ -310,7 +327,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="TEMP. OLEJU SILNIKOWEGO"
-                    android:textColor="#64748B"
+                    android:textColor="#6B7280"
                     android:textSize="11sp"
                     android:textStyle="bold" />
 
@@ -318,38 +335,66 @@
                     android:id="@+id/tvOilTempValue"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
+                    android:layout_marginTop="6dp"
                     android:text="— °C"
-                    android:textColor="#0F172A"
-                    android:textSize="22sp"
+                    android:textColor="#111827"
+                    android:textSize="26sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:text="Jeśli ECU udostępnia (015C)"
-                    android:textColor="#64748B"
+                    android:layout_marginTop="8dp"
+                    android:text="Optymalna: 90–108 °C"
+                    android:textColor="#6B7280"
                     android:textSize="12sp" />
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Sekcja DPF: Wskaźnik nasycenia sadzą z paskiem postępu -->
+        <!-- Nagłówek sekcji DPF -->
         <LinearLayout
-            android:id="@+id/cardDpfSoot"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="10dp"
-            android:background="#FFFFFF"
-            android:orientation="vertical"
-            android:padding="16dp">
+            android:layout_marginTop="14dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="4dp">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="● FILTR DPF (SILNIK A20DTH)"
+                android:textColor="#111827"
+                android:textSize="12sp"
+                android:textStyle="bold" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_gravity="center_horizontal"
+                android:text="ECU 7E0 · GM Mode 22"
+                android:textColor="#6B7280"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <!-- Karta nasycenia sadzą DPF -->
+        <LinearLayout
+            android:id="@+id/cardDpfSoot"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:background="#FFFFFF"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            android:padding="14dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
                 android:text="NASYCENIE SADZĄ DPF"
-                android:textColor="#64748B"
+                android:textColor="#6B7280"
                 android:textSize="12sp"
                 android:textStyle="bold" />
 
@@ -357,32 +402,30 @@
                 android:id="@+id/tvDpfSootValue"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_gravity="center_horizontal"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="6dp"
                 android:text="— %"
-                android:textColor="#0F172A"
-                android:textSize="30sp"
+                android:textColor="#111827"
+                android:textSize="32sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/tvDpfStatusHint"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_gravity="center_horizontal"
                 android:layout_marginTop="4dp"
-                android:text="Kliknij kafelek lub połącz BT, aby odczytać"
-                android:textColor="#64748B"
-                android:textSize="12sp" />
+                android:gravity="center"
+                android:text="Auto-odświeżanie po połączeniu BT"
+                android:textColor="#6B7280"
+                android:textSize="11sp" />
 
             <ProgressBar
                 android:id="@+id/dpfProgressBar"
                 style="?android:attr/progressBarStyleHorizontal"
                 android:layout_width="match_parent"
-                android:layout_height="16dp"
+                android:layout_height="12dp"
                 android:layout_marginTop="10dp"
                 android:max="100"
-                android:progress="0"
-                android:progressDrawable="@drawable/dpf_progress_bar" />
+                android:progress="0" />
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -395,7 +438,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:text="0% – czysty"
-                    android:textColor="#64748B"
+                    android:textColor="#6B7280"
                     android:textSize="11sp" />
 
                 <TextView
@@ -404,7 +447,7 @@
                     android:layout_weight="1"
                     android:gravity="center"
                     android:text="70% – szykuj się"
-                    android:textColor="#64748B"
+                    android:textColor="#6B7280"
                     android:textSize="11sp" />
 
                 <TextView
@@ -413,25 +456,27 @@
                     android:layout_weight="1"
                     android:gravity="end"
                     android:text="90%+ – wypalaj"
-                    android:textColor="#64748B"
+                    android:textColor="#6B7280"
                     android:textSize="11sp" />
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Wiersz DPF: Temp. filtra / EGT + Ciśnienie różnicowe -->
+        <!-- Rząd 4: Temp. spalin + Ciśnienie różnicowe -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="10dp"
+            android:layout_marginTop="12dp"
             android:orientation="horizontal">
 
             <LinearLayout
                 android:id="@+id/cardDpfTemp"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="5dp"
+                android:layout_marginEnd="6dp"
                 android:layout_weight="1"
                 android:background="#FFFFFF"
+                android:clickable="true"
+                android:focusable="true"
                 android:orientation="vertical"
                 android:padding="14dp">
 
@@ -439,7 +484,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="TEMP. SPALIN / DPF"
-                    android:textColor="#64748B"
+                    android:textColor="#6B7280"
                     android:textSize="11sp"
                     android:textStyle="bold" />
 
@@ -447,18 +492,18 @@
                     android:id="@+id/tvDpfTempValue"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
+                    android:layout_marginTop="6dp"
                     android:text="— °C"
-                    android:textColor="#0F172A"
-                    android:textSize="22sp"
+                    android:textColor="#111827"
+                    android:textSize="26sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
+                    android:layout_marginTop="8dp"
                     android:text="Wypalanie: ok. 550–650 °C"
-                    android:textColor="#64748B"
+                    android:textColor="#6B7280"
                     android:textSize="12sp" />
             </LinearLayout>
 
@@ -466,9 +511,11 @@
                 android:id="@+id/cardDpfDiff"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="5dp"
+                android:layout_marginStart="6dp"
                 android:layout_weight="1"
                 android:background="#FFFFFF"
+                android:clickable="true"
+                android:focusable="true"
                 android:orientation="vertical"
                 android:padding="14dp">
 
@@ -476,7 +523,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="CIŚN. RÓŻNICOWE DPF"
-                    android:textColor="#64748B"
+                    android:textColor="#6B7280"
                     android:textSize="11sp"
                     android:textStyle="bold" />
 
@@ -484,37 +531,37 @@
                     android:id="@+id/tvDpfDiffValue"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
+                    android:layout_marginTop="6dp"
                     android:text="— kPa"
-                    android:textColor="#0F172A"
-                    android:textSize="22sp"
+                    android:textColor="#111827"
+                    android:textSize="26sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
+                    android:layout_marginTop="8dp"
                     android:text="Jałowy: zwykle &lt; 1–2 kPa"
-                    android:textColor="#64748B"
+                    android:textColor="#6B7280"
                     android:textSize="12sp" />
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Karta przypomnienia DPF -->
+        <!-- Ostrzeżenie DPF -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="10dp"
-            android:background="#FFFBEB"
+            android:layout_marginTop="12dp"
+            android:background="#FEF9C3"
             android:orientation="vertical"
-            android:padding="14dp">
+            android:padding="12dp">
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Filtr DPF – to musisz pilnować"
-                android:textColor="#78350F"
-                android:textSize="15sp"
+                android:textColor="#111827"
+                android:textSize="13sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -522,21 +569,20 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:text="Insignia 2.0 CDTi (A20DTH) · nie przerywaj aktywnej regeneracji DPF."
-                android:textColor="#92400E"
+                android:textColor="#374151"
                 android:textSize="12sp" />
         </LinearLayout>
 
-        <!-- Log diagnostyczny -->
+        <!-- Log -->
         <TextView
             android:id="@+id/tvLog"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
             android:background="#FFFFFF"
-            android:fontFamily="monospace"
             android:padding="10dp"
-            android:text="Gotowy. Kliknij „Połącz BT”, aby wybrać urządzenie z listy."
-            android:textColor="#334155"
-            android:textSize="11sp" />
-
+            android:text="Gotowy do połączenia."
+            android:textColor="#374151"
+            android:textSize="12sp" />
     </LinearLayout>
 </ScrollView>
