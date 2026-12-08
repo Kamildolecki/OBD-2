@@ -18,6 +18,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.insignia.diag.databinding.ActivityMainBinding
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.Job
@@ -28,6 +29,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 class MainActivity : AppCompatActivity() {
+
+    private enum class ThemeMode {
+        LIGHT, DARK, AUTO
+    }
 
     private data class SavedTrip(
         val timestamp: String,
@@ -40,8 +45,15 @@ class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
     private lateinit var elmManager: Elm327Manager
     private var selectedDevice: BluetoothDevice? = null
+    private var lastSavedDeviceAddress: String? = null
+    private var lastSavedDeviceName: String? = null
+    private var isConnectedNow: Boolean = false
+
     private var autoRefreshJob: Job? = null
+    private var themeWatcherJob: Job? = null
     private var isDpfCheckRunning = false
+    private var isSettingsExpanded = false
+    private var themeMode: ThemeMode = ThemeMode.AUTO
 
     private var lastRpm: Double? = null
     private var lastSpeed: Int? = null
@@ -79,6 +91,9 @@ class MainActivity : AppCompatActivity() {
         val bluetoothManager = getSystemService(BluetoothManager::class.java)
         elmManager = Elm327Manager(bluetoothManager?.adapter)
 
+        loadSavedDevice()
+        loadThemeMode()
+
         binding.gaugeRpm.configure(min = 0f, max = 5000f, activeHex = "#111827", dangerZone = true)
         binding.gaugeSpeed.configure(min = 0f, max = 240f, activeHex = "#2563EB", dangerZone = false)
         updateDpfUi(
@@ -91,17 +106,64 @@ class MainActivity : AppCompatActivity() {
         loadTripHistory()
         renderTripHistory()
         updateTripUi()
+        updateConnectionUi()
+        applyThemeNow()
+
+        binding.btnToggleSettings.setOnClickListener {
+            isSettingsExpanded = !isSettingsExpanded
+            binding.layoutSettingsPanel.visibility =
+                if (isSettingsExpanded) View.VISIBLE else View.GONE
+            binding.btnToggleSettings.text =
+                if (isSettingsExpanded) "⚙️ Ustawienia ▲" else "⚙️ Ustawienia ▼"
+        }
 
         binding.btnConnect.setOnClickListener {
             ensurePermissionsAndPickDevice()
+        }
+
+        binding.tvSelectedDevice.setOnClickListener {
+            ensurePermissionsAndPickDevice()
+        }
+
+        binding.btnQuickLastDevice.setOnClickListener {
+            connectToLastSavedDevice()
         }
 
         binding.btnDisconnect.setOnClickListener {
             stopAutoRefresh()
             finalizeCurrentTripIfNeeded("rozłączenie BT")
             elmManager.disconnect()
-            binding.tvStatus.text = "● Nie połączono"
+            isConnectedNow = false
+            updateConnectionUi()
             appendLog("Rozłączono.")
+        }
+
+        binding.btnCycleTheme.setOnClickListener {
+            themeMode = when (themeMode) {
+                ThemeMode.AUTO -> ThemeMode.LIGHT
+                ThemeMode.LIGHT -> ThemeMode.DARK
+                ThemeMode.DARK -> ThemeMode.AUTO
+            }
+            saveThemeMode()
+            applyThemeNow()
+        }
+
+        binding.btnThemeLight.setOnClickListener {
+            themeMode = ThemeMode.LIGHT
+            saveThemeMode()
+            applyThemeNow()
+        }
+
+        binding.btnThemeDark.setOnClickListener {
+            themeMode = ThemeMode.DARK
+            saveThemeMode()
+            applyThemeNow()
+        }
+
+        binding.btnThemeAuto.setOnClickListener {
+            themeMode = ThemeMode.AUTO
+            saveThemeMode()
+            applyThemeNow()
         }
 
         binding.cardRpm.setOnClickListener { fetchRpmOnce() }
@@ -140,7 +202,290 @@ class MainActivity : AppCompatActivity() {
             confirmAndClearTripHistory()
         }
 
+        startThemeWatcher()
         runSplashLoadingAnimation()
+    }
+
+    private fun startThemeWatcher() {
+        themeWatcherJob?.cancel()
+        themeWatcherJob = lifecycleScope.launch {
+            while (isActive) {
+                if (themeMode == ThemeMode.AUTO) {
+                    applyThemeNow()
+                }
+                delay(30_000L)
+            }
+        }
+    }
+
+    private fun isNightBySchedule(): Boolean {
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        // Jak w nawigacji: dzień 06:00–18:59, noc 19:00–05:59
+        return hour >= 19 || hour < 6
+    }
+
+    private fun resolveDarkTheme(): Boolean {
+        return when (themeMode) {
+            ThemeMode.DARK -> true
+            ThemeMode.LIGHT -> false
+            ThemeMode.AUTO -> isNightBySchedule()
+        }
+    }
+
+    private fun loadThemeMode() {
+        val raw = prefs.getString("theme_mode", ThemeMode.AUTO.name) ?: ThemeMode.AUTO.name
+        themeMode = try {
+            ThemeMode.valueOf(raw)
+        } catch (_: Exception) {
+            ThemeMode.AUTO
+        }
+    }
+
+    private fun saveThemeMode() {
+        prefs.edit().putString("theme_mode", themeMode.name).apply()
+    }
+
+    private fun applyThemeNow() {
+        val dark = resolveDarkTheme()
+
+        val bgScreen = Color.parseColor(if (dark) "#0B0F19" else "#F3F4F6")
+        val bgCard = Color.parseColor(if (dark) "#131A2A" else "#FFFFFF")
+        val bgSoft = Color.parseColor(if (dark) "#1E293B" else "#F3F4F6")
+        val textPrimary = Color.parseColor(if (dark) "#F9FAFB" else "#111827")
+        val textSecondary = Color.parseColor(if (dark) "#9CA3AF" else "#6B7280")
+        val textMedium = Color.parseColor(if (dark) "#E5E7EB" else "#374151")
+        val dividerCol = Color.parseColor(if (dark) "#263248" else "#E5E7EB")
+
+        binding.rootFrame.setBackgroundColor(bgScreen)
+        binding.mainScrollView.setBackgroundColor(bgScreen)
+
+        val cards = listOf(
+            binding.cardTopHeader,
+            binding.layoutSettingsPanel,
+            binding.cardRpm,
+            binding.cardSpeed,
+            binding.cardCoolant,
+            binding.cardBoost,
+            binding.cardVoltage,
+            binding.cardOilTemp,
+            binding.cardDpfSoot,
+            binding.cardDpfRegen,
+            binding.cardDpfDistance,
+            binding.cardDpfTemp,
+            binding.cardDpfDiff,
+            binding.cardInstantFuel,
+            binding.cardTripCurrent,
+            binding.cardLastTrip,
+            binding.cardTripHistory,
+            binding.tvLog
+        )
+        cards.forEach { it.setBackgroundColor(bgCard) }
+
+        binding.settingsDivider.setBackgroundColor(dividerCol)
+        binding.tvSelectedDevice.setBackgroundColor(bgSoft)
+        binding.btnCycleTheme.setBackgroundColor(bgSoft)
+        binding.btnDisconnect.setBackgroundTintList(android.content.res.ColorStateList.valueOf(bgSoft))
+        binding.btnResetTrip.setBackgroundTintList(android.content.res.ColorStateList.valueOf(bgSoft))
+        binding.tvFuelPerHour.setBackgroundColor(bgSoft)
+
+        val primaryTexts = listOf(
+            binding.tvAppTitle,
+            binding.tvRpmValue,
+            binding.tvRpmLabel,
+            binding.tvSpeedValue,
+            binding.tvSpeedLabel,
+            binding.tvCoolantValue,
+            binding.tvBoostValue,
+            binding.tvVoltageValue,
+            binding.tvOilTempValue,
+            binding.tvDpfSectionHeader,
+            binding.tvDpfDistanceValue,
+            binding.tvDpfTempValue,
+            binding.tvDpfDiffValue,
+            binding.tvInstantFuel100,
+            binding.tvTripAvgFuel,
+            binding.tvLastTripDistance,
+            binding.tvTripHistoryTitle,
+            binding.tvSelectedDevice,
+            binding.btnCycleTheme
+        )
+        primaryTexts.forEach { it.setTextColor(textPrimary) }
+
+        val secondaryTexts = listOf(
+            binding.tvQuickConnSummary,
+            binding.tvRpmSub,
+            binding.tvSpeedUnit,
+            binding.tvCoolantTitle,
+            binding.tvCoolantHint,
+            binding.tvBoostTitle,
+            binding.tvMapInfo,
+            binding.tvVoltageTitle,
+            binding.tvVoltageHint,
+            binding.tvOilTempTitle,
+            binding.tvOilTempHint,
+            binding.tvDpfSectionSub,
+            binding.tvDpfSootTitle,
+            binding.tvDpfScaleMin,
+            binding.tvDpfScaleMax,
+            binding.tvDpfStatusHint,
+            binding.tvRegenTitle,
+            binding.tvRegenHint,
+            binding.tvDpfDistTitle,
+            binding.tvDpfDistHint,
+            binding.tvDpfTempTitle,
+            binding.tvDpfTempHint,
+            binding.tvDpfDiffTitle,
+            binding.tvDpfDiffHint,
+            binding.tvInstantFuelTitle,
+            binding.tvMafInfo,
+            binding.tvTripCurrentTitle,
+            binding.tvLastTripTitle,
+            binding.tvLastTripHint,
+            binding.tvSettingsBtTitle,
+            binding.tvSettingsThemeTitle,
+            binding.tvThemeHint
+        )
+        secondaryTexts.forEach { it.setTextColor(textSecondary) }
+
+        val mediumTexts = listOf(
+            binding.tvInstantFuelUnit,
+            binding.tvTripElapsedTime,
+            binding.tvTripAvgUnit,
+            binding.tvTripDistance,
+            binding.tvTripFuelUsed,
+            binding.tvLastTripUnit,
+            binding.tvLastTripAvg,
+            binding.tvLastTripFuel,
+            binding.tvLog
+        )
+        mediumTexts.forEach { it.setTextColor(textMedium) }
+
+        if (dark) {
+            binding.cardDpfWarning.setBackgroundColor(Color.parseColor("#3B3212"))
+            binding.tvDpfWarningTitle.setTextColor(Color.parseColor("#FDE047"))
+            binding.tvDpfWarningBody.setTextColor(Color.parseColor("#FEF08A"))
+        } else {
+            binding.cardDpfWarning.setBackgroundColor(Color.parseColor("#FEF9C3"))
+            binding.tvDpfWarningTitle.setTextColor(Color.parseColor("#111827"))
+            binding.tvDpfWarningBody.setTextColor(Color.parseColor("#374151"))
+        }
+
+        val rpmNeedleHex = if (dark) "#F9FAFB" else "#111827"
+        binding.gaugeRpm.configure(min = 0f, max = 5000f, activeHex = rpmNeedleHex, dangerZone = true)
+        binding.gaugeSpeed.configure(min = 0f, max = 240f, activeHex = "#3B82F6", dangerZone = false)
+
+        val modeLabel = when (themeMode) {
+            ThemeMode.LIGHT -> "Jasny"
+            ThemeMode.DARK -> "Ciemny"
+            ThemeMode.AUTO -> if (dark) "Auto (Noc)" else "Auto (Dzień)"
+        }
+        binding.btnCycleTheme.text = when (themeMode) {
+            ThemeMode.LIGHT -> "☀️ Jasny"
+            ThemeMode.DARK -> "🌙 Ciemny"
+            ThemeMode.AUTO -> if (dark) "🌙 Auto (Noc)" else "☀️ Auto (Dzień)"
+        }
+        binding.tvThemeHint.text = "Tryb: $modeLabel · Auto: dzień 06:00–19:00, noc 19:00–06:00"
+
+        val activeBtnTint = Color.parseColor(if (dark) "#2563EB" else "#1D4ED8")
+        val inactiveBtnTint = Color.parseColor(if (dark) "#1E293B" else "#E5E7EB")
+        val inactiveBtnText = Color.parseColor(if (dark) "#D1D5DB" else "#374151")
+
+        listOf(
+            binding.btnThemeLight to (themeMode == ThemeMode.LIGHT),
+            binding.btnThemeDark to (themeMode == ThemeMode.DARK),
+            binding.btnThemeAuto to (themeMode == ThemeMode.AUTO)
+        ).forEach { (btn, selected) ->
+            btn.backgroundTintList = android.content.res.ColorStateList.valueOf(
+                if (selected) activeBtnTint else inactiveBtnTint
+            )
+            btn.setTextColor(if (selected) Color.WHITE else inactiveBtnText)
+        }
+
+        updateConnectionUi()
+        renderTripHistory()
+    }
+
+    private fun loadSavedDevice() {
+        lastSavedDeviceName = prefs.getString("last_bt_name", null)
+        lastSavedDeviceAddress = prefs.getString("last_bt_address", null)
+    }
+
+    private fun saveLastDevice(device: BluetoothDevice) {
+        @SuppressLint("MissingPermission")
+        val name = device.name ?: device.address
+        lastSavedDeviceName = name
+        lastSavedDeviceAddress = device.address
+        prefs.edit()
+            .putString("last_bt_name", name)
+            .putString("last_bt_address", device.address)
+            .apply()
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun connectToLastSavedDevice() {
+        val addr = lastSavedDeviceAddress
+        if (addr.isNullOrBlank()) {
+            ensurePermissionsAndPickDevice()
+            return
+        }
+        val adapter = getSystemService(BluetoothManager::class.java)?.adapter
+        if (adapter == null || !adapter.isEnabled) {
+            appendLog("Włącz Bluetooth w telefonie.")
+            return
+        }
+        val dev = adapter.bondedDevices?.firstOrNull { it.address.equals(addr, ignoreCase = true) }
+        if (dev != null) {
+            selectedDevice = dev
+            connectToDevice(dev)
+        } else {
+            appendLog("Nie znaleziono zapisanego urządzenia ($addr) wśród sparowanych.")
+            ensurePermissionsAndPickDevice()
+        }
+    }
+
+    private fun updateConnectionUi() {
+        val dark = resolveDarkTheme()
+        val displayDevice = selectedDevice?.let {
+            @SuppressLint("MissingPermission")
+            it.name ?: it.address
+        } ?: lastSavedDeviceName
+
+        binding.tvSelectedDevice.text = if (displayDevice != null) {
+            "Ostatnie: $displayDevice ▾"
+        } else {
+            "Ostatnie: brak ▾"
+        }
+
+        binding.btnConnect.text = if (displayDevice != null && !isConnectedNow) {
+            "● Połącz z $displayDevice"
+        } else {
+            "● Połącz BT"
+        }
+
+        if (isConnectedNow) {
+            binding.tvStatus.text = "● Połączono (auto)"
+            binding.tvStatus.setTextColor(Color.parseColor(if (dark) "#4ADE80" else "#15803D"))
+            binding.tvStatus.setBackgroundColor(Color.parseColor(if (dark) "#052E16" else "#DCFCE7"))
+        } else {
+            binding.tvStatus.text = "● Nie połączono"
+            binding.tvStatus.setTextColor(Color.parseColor(if (dark) "#FB7185" else "#E11D48"))
+            binding.tvStatus.setBackgroundColor(Color.parseColor(if (dark) "#3F0D1A" else "#FEF2F2"))
+        }
+
+        val themeShort = when (themeMode) {
+            ThemeMode.LIGHT -> "Jasny"
+            ThemeMode.DARK -> "Ciemny"
+            ThemeMode.AUTO -> if (dark) "Auto·Noc" else "Auto·Dzień"
+        }
+        val connShort = if (isConnectedNow) "● Połączono" else "● Nie połączono"
+        binding.tvQuickConnSummary.text = "$connShort · $themeShort"
+        binding.tvQuickConnSummary.setTextColor(
+            if (isConnectedNow) {
+                Color.parseColor(if (dark) "#4ADE80" else "#16A34A")
+            } else {
+                Color.parseColor(if (dark) "#9CA3AF" else "#6B7280")
+            }
+        )
     }
 
     private fun confirmAndClearTripHistory() {
@@ -224,7 +569,8 @@ class MainActivity : AppCompatActivity() {
 
         val labels = bonded.map { dev ->
             val name = dev.name ?: "Nieznane urządzenie"
-            "$name (${dev.address})"
+            val mark = if (dev.address.equals(lastSavedDeviceAddress, ignoreCase = true)) " ★ ostatnie" else ""
+            "$name (${dev.address})$mark"
         }.toTypedArray()
 
         AlertDialog.Builder(this)
@@ -232,7 +578,8 @@ class MainActivity : AppCompatActivity() {
             .setItems(labels) { _, which ->
                 val chosen = bonded[which]
                 selectedDevice = chosen
-                binding.tvSelectedDevice.text = "Urządzenie: ${chosen.name ?: chosen.address}"
+                saveLastDevice(chosen)
+                updateConnectionUi()
                 connectToDevice(chosen)
             }
             .setNegativeButton("Anuluj", null)
@@ -242,19 +589,22 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("MissingPermission")
     private fun connectToDevice(device: BluetoothDevice) {
         stopAutoRefresh()
+        saveLastDevice(device)
         binding.tvStatus.text = "● Łączenie..."
         appendLog("Łączenie z ${device.name ?: device.address}...")
 
         lifecycleScope.launch {
             val result = elmManager.connect(device)
             result.onSuccess { msg ->
-                binding.tvStatus.text = "● Połączono (pełne auto)"
+                isConnectedNow = true
+                updateConnectionUi()
                 appendLog(msg)
                 elmManager.sendCommand("ATE0")
                 elmManager.sendCommand("ATSP0")
                 startAutoRefresh()
             }.onFailure { err ->
-                binding.tvStatus.text = "● Błąd połączenia"
+                isConnectedNow = false
+                updateConnectionUi()
                 appendLog("Błąd: ${err.message}")
             }
         }
@@ -286,6 +636,7 @@ class MainActivity : AppCompatActivity() {
         if (!elmManager.isConnected() || isDpfCheckRunning) return
         fetchRpmNow()
         fetchSpeedNow()
+        fetchBaroNow()
         fetchMafAndUpdateTripNow()
         fetchCoolantTempNow()
         fetchBoostPressureNow()
@@ -448,6 +799,17 @@ class MainActivity : AppCompatActivity() {
         binding.tvDpfDistanceValue.text = regenDistanceKm?.let { "$it km" } ?: "— km"
     }
 
+    private suspend fun fetchBaroNow() {
+        if (!elmManager.isConnected()) return
+        val res = elmManager.sendCommand("0133")
+        res.onSuccess { raw ->
+            val bytes = extractHexBytes(raw, "41", "33")
+            if (bytes != null && bytes.isNotEmpty()) {
+                lastBaroKpa = bytes[0].coerceIn(50, 120)
+            }
+        }
+    }
+
     private suspend fun fetchMafAndUpdateTripNow() {
         if (!elmManager.isConnected()) return
         val res = elmManager.sendCommand("0110")
@@ -466,8 +828,8 @@ class MainActivity : AppCompatActivity() {
             if (bytes != null && bytes.size >= 2) {
                 val mafGs = ((bytes[0] * 256) + bytes[1]) / 100.0
                 lastMafGs = mafGs
+                binding.tvMafInfo.text = "MAF: ${"%.1f".format(mafGs).replace('.', ',')} g/s · ECU"
 
-                // Szacowanie spalania dla diesla (gęstość ON ~0.835 kg/l, przybliżony AFR ~16.5:1)
                 val fuelGramsPerSec = if (engineOnNow) mafGs / 16.5 else 0.0
                 val litersPerHour = if (engineOnNow) (fuelGramsPerSec * 3600.0) / 835.0 else 0.0
 
@@ -499,6 +861,7 @@ class MainActivity : AppCompatActivity() {
                 )
             } else {
                 lastSampleTimeMs = nowMs
+                binding.tvMafInfo.text = "MAF: brak · ECU"
                 updateInstantAndTripDisplay(
                     engineRunning = engineOnNow,
                     litersPerHour = null,
@@ -513,16 +876,17 @@ class MainActivity : AppCompatActivity() {
         litersPerHour: Double?,
         instant100: Double?
     ) {
+        val dark = resolveDarkTheme()
         if (engineRunning) {
             binding.tvEngineStateBadge.text = "Silnik: Praca"
-            binding.tvEngineStateBadge.setBackgroundColor(Color.parseColor("#DCFCE7"))
-            binding.tvEngineStateBadge.setTextColor(Color.parseColor("#166534"))
+            binding.tvEngineStateBadge.setBackgroundColor(Color.parseColor(if (dark) "#052E16" else "#DCFCE7"))
+            binding.tvEngineStateBadge.setTextColor(Color.parseColor(if (dark) "#4ADE80" else "#166534"))
             binding.tvTripDot.setTextColor(Color.parseColor("#16A34A"))
         } else {
             binding.tvEngineStateBadge.text = "Silnik: Oczekiwanie"
-            binding.tvEngineStateBadge.setBackgroundColor(Color.parseColor("#E5E7EB"))
-            binding.tvEngineStateBadge.setTextColor(Color.parseColor("#374151"))
-            binding.tvTripDot.setTextColor(Color.parseColor("#D1D5DB"))
+            binding.tvEngineStateBadge.setBackgroundColor(Color.parseColor(if (dark) "#1E293B" else "#E5E7EB"))
+            binding.tvEngineStateBadge.setTextColor(Color.parseColor(if (dark) "#D1D5DB" else "#374151"))
+            binding.tvTripDot.setTextColor(Color.parseColor("#6B7280"))
         }
 
         binding.tvFuelPerHour.text = litersPerHour?.let {
@@ -540,6 +904,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateTripUi() {
+        val dark = resolveDarkTheme()
         val mins = (tripElapsedSec / 60L) % 60L
         val hours = tripElapsedSec / 3600L
         binding.tvTripElapsedTime.text = if (hours > 0) {
@@ -561,13 +926,13 @@ class MainActivity : AppCompatActivity() {
         val last = tripHistory.firstOrNull()
         if (last != null) {
             binding.tvLastTripMeta.text = last.timestamp
-            binding.tvLastTripMeta.setTextColor(Color.parseColor("#374151"))
+            binding.tvLastTripMeta.setTextColor(Color.parseColor(if (dark) "#E5E7EB" else "#374151"))
             binding.tvLastTripDistance.text = "%.1f".format(last.distanceKm).replace('.', ',')
             binding.tvLastTripAvg.text = "📊 ${"%.1f".format(last.avgL100).replace('.', ',')} l/100"
             binding.tvLastTripFuel.text = "⛽ ${"%.2f".format(last.fuelLiters).replace('.', ',')} l"
         } else {
             binding.tvLastTripMeta.text = "Brak zapisu"
-            binding.tvLastTripMeta.setTextColor(Color.parseColor("#9CA3AF"))
+            binding.tvLastTripMeta.setTextColor(Color.parseColor(if (dark) "#6B7280" else "#9CA3AF"))
             binding.tvLastTripDistance.text = "—"
             binding.tvLastTripAvg.text = "📊 — l/100"
             binding.tvLastTripFuel.text = "⛽ — l"
@@ -663,13 +1028,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderTripHistory() {
+        val dark = resolveDarkTheme()
         binding.layoutTripHistoryItems.removeAllViews()
         binding.btnClearTripHistory.visibility = if (tripHistory.isEmpty()) View.GONE else View.VISIBLE
 
         if (tripHistory.isEmpty()) {
             val emptyTv = TextView(this).apply {
                 text = "Brak zapisanych tras. Pojawią się tutaj (do 20 ostatnich)."
-                setTextColor(Color.parseColor("#6B7280"))
+                setTextColor(Color.parseColor(if (dark) "#9CA3AF" else "#6B7280"))
                 textSize = 12f
             }
             binding.layoutTripHistoryItems.addView(emptyTv)
@@ -684,11 +1050,15 @@ class MainActivity : AppCompatActivity() {
                     "📊 ${"%.1f".format(trip.avgL100).replace('.', ',')} l/100  |  " +
                     "⛽ ${"%.2f".format(trip.fuelLiters).replace('.', ',')} l  |  " +
                     "⏱️ ${mins} min"
-                setTextColor(Color.parseColor("#111827"))
+                setTextColor(Color.parseColor(if (dark) "#F9FAFB" else "#111827"))
                 textSize = 12f
                 setPadding(16, 12, 16, 12)
                 setBackgroundColor(
-                    if (idx % 2 == 0) Color.parseColor("#F9FAFB") else Color.parseColor("#F3F4F6")
+                    if (dark) {
+                        if (idx % 2 == 0) Color.parseColor("#1A2336") else Color.parseColor("#161E2E")
+                    } else {
+                        if (idx % 2 == 0) Color.parseColor("#F9FAFB") else Color.parseColor("#F3F4F6")
+                    }
                 )
             }
             binding.layoutTripHistoryItems.addView(row)
@@ -861,6 +1231,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         stopAutoRefresh()
+        themeWatcherJob?.cancel()
         finalizeCurrentTripIfNeeded("zamknięcie aplikacji")
         elmManager.disconnect()
         super.onDestroy()
