@@ -436,7 +436,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applyBiggerTypographyAndIcons() {
-        // Lekko powiększone czcionki i delikatne powiększenie ikon/obrazków (scaleX/scaleY) w grupach Olej i Paliwo
         if (::oilGroupToggleBtn.isInitialized) {
             oilGroupToggleBtn.textSize = 15.5f
             tvOilMileageTitle.textSize = 12.5f
@@ -648,7 +647,6 @@ class MainActivity : AppCompatActivity() {
         oilGroupPanel.addView(scaleRow)
         oilGroupPanel.addView(oilTempBox)
 
-        // Umieszczamy grupę "Olej" bezpośrednio POD paliwem i komputerem podróży (za cardTripHistory)
         val tripHistoryCard = binding.cardTripHistory
         val targetParent = tripHistoryCard.parent as? ViewGroup
         if (targetParent != null) {
@@ -1297,7 +1295,19 @@ class MainActivity : AppCompatActivity() {
         val bgCard = Color.parseColor(if (dark) "#131A2A" else "#FFFFFF")
         val bgSubCard = Color.parseColor(if (dark) "#1A2336" else "#F9FAFB")
         val bgSoft = Color.parseColor(if (dark) "#2E3D59" else "#E5E7EB")
-        val bgToggleBtn = Color.parseColor(if (dark) "#192338" else "#FFFFFF")
+        val bgSettingsPanel = Color.parseColor(if (dark) "#1E293B" else "#E2E8F0")
+        val strokeSettingsPanel = Color.parseColor(if (dark) "#3B4D6B" else "#CBD5E1")
+
+        // Fajne akcenty kolorystyczne dla zakładek grup
+        val fuelTabFill = Color.parseColor(if (dark) "#2B1E0D" else "#FEF3C7")
+        val fuelTabStroke = Color.parseColor(if (dark) "#92400E" else "#F59E0B")
+
+        val oilTabFill = Color.parseColor(if (dark) "#2A2110" else "#FFEDD5")
+        val oilTabStroke = Color.parseColor(if (dark) "#9A3412" else "#EA580C")
+
+        val dpfTabFill = Color.parseColor(if (dark) "#0F2638" else "#E0F2FE")
+        val dpfTabStroke = Color.parseColor(if (dark) "#0369A1" else "#0284C7")
+
         val textPrimary = Color.parseColor(if (dark) "#F9FAFB" else "#111827")
         val textSecondary = Color.parseColor(if (dark) "#9CA3AF" else "#6B7280")
         val textMedium = Color.parseColor(if (dark) "#E5E7EB" else "#374151")
@@ -1356,8 +1366,8 @@ class MainActivity : AppCompatActivity() {
         if (::fuelTripGroupToggleBtn.isInitialized) {
             styleRoundedCard(
                 fuelTripGroupToggleBtn,
-                fillColor = bgToggleBtn,
-                strokeColor = dividerCol,
+                fillColor = fuelTabFill,
+                strokeColor = fuelTabStroke,
                 radiusDp = 14f
             )
             fuelTripGroupToggleBtn.backgroundTintList = null
@@ -1367,8 +1377,8 @@ class MainActivity : AppCompatActivity() {
         if (::oilGroupToggleBtn.isInitialized) {
             styleRoundedCard(
                 oilGroupToggleBtn,
-                fillColor = bgToggleBtn,
-                strokeColor = dividerCol,
+                fillColor = oilTabFill,
+                strokeColor = oilTabStroke,
                 radiusDp = 14f
             )
             oilGroupToggleBtn.backgroundTintList = null
@@ -1377,7 +1387,7 @@ class MainActivity : AppCompatActivity() {
             styleRoundedCard(
                 oilGroupPanel,
                 fillColor = bgCard,
-                strokeColor = dividerCol,
+                strokeColor = oilTabStroke,
                 radiusDp = 14f
             )
             styleRoundedCard(
@@ -1397,8 +1407,8 @@ class MainActivity : AppCompatActivity() {
         if (::dpfGroupToggleBtn.isInitialized) {
             styleRoundedCard(
                 dpfGroupToggleBtn,
-                fillColor = bgToggleBtn,
-                strokeColor = dividerCol,
+                fillColor = dpfTabFill,
+                strokeColor = dpfTabStroke,
                 radiusDp = 14f
             )
             dpfGroupToggleBtn.backgroundTintList = null
@@ -1407,8 +1417,8 @@ class MainActivity : AppCompatActivity() {
 
         styleRoundedCard(
             binding.layoutSettingsPanel,
-            fillColor = bgCard,
-            strokeColor = dividerCol
+            fillColor = bgSettingsPanel,
+            strokeColor = strokeSettingsPanel
         )
 
         binding.settingsDivider.setBackgroundColor(settingsDividerCol)
