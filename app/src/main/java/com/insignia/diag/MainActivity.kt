@@ -94,7 +94,7 @@ class MainActivity : AppCompatActivity() {
     private var isSettingsExpanded = false
     private var isFuelTripGroupExpanded = true
     private var isOilGroupExpanded = false
-    private var isDpfGroupExpanded = false
+    private var isDpfGroupExpanded = true
     private var isBtTabExpanded = false
     private var isThemeTabExpanded = false
     private var isSoundTabExpanded = false
@@ -138,13 +138,14 @@ class MainActivity : AppCompatActivity() {
     private lateinit var oilProgressBar: DpfProgressBar
     private lateinit var tvOilScaleMin: TextView
     private lateinit var tvOilScaleMax: TextView
+    private lateinit var oilTempBox: LinearLayout
     private lateinit var tvOilTempCardTitle: TextView
     private lateinit var tvOilTempCardValue: TextView
     private lateinit var tvOilTempCardHint: TextView
 
     // Wysuwana grupa "Filtr DPF"
     private lateinit var dpfGroupToggleBtn: Button
-    private lateinit var dpfGroupPanel: LinearLayout
+    private lateinit var dpfGroupContent: LinearLayout
 
     // Współczynnik kalibracji spalania z MAF dla diesla A20DTH (zależny od EGR i masy wtrysku)
     private val dieselMafFuelFactor = 0.34
@@ -406,7 +407,7 @@ class MainActivity : AppCompatActivity() {
     private fun buildOilGroupViews() {
         val density = resources.displayMetrics.density
         val pad = (14 * density).toInt()
-        val gap = (8 * density).toInt()
+        val gap = (10 * density).toInt()
 
         oilGroupToggleBtn = Button(this).apply {
             text = "🛢️ Olej ▼"
@@ -415,7 +416,7 @@ class MainActivity : AppCompatActivity() {
             setAllCaps(false)
             textSize = 14f
             setTypeface(typeface, Typeface.BOLD)
-            setPadding(pad, (10 * density).toInt(), pad, (10 * density).toInt())
+            setPadding(pad, (12 * density).toInt(), pad, (12 * density).toInt())
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
@@ -462,7 +463,7 @@ class MainActivity : AppCompatActivity() {
 
         tvOilMileagePercent = TextView(this).apply {
             text = "—%"
-            textSize = 18f
+            textSize = 20f
             setTypeface(typeface, Typeface.BOLD)
         }
 
@@ -485,7 +486,7 @@ class MainActivity : AppCompatActivity() {
         oilProgressBar = DpfProgressBar(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                (18 * density).toInt()
+                (20 * density).toInt()
             )
         }
 
@@ -517,7 +518,7 @@ class MainActivity : AppCompatActivity() {
         scaleRow.addView(tvOilScaleMin)
         scaleRow.addView(tvOilScaleMax)
 
-        val tempBox = LinearLayout(this).apply {
+        oilTempBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(
                 (12 * density).toInt(),
@@ -533,12 +534,6 @@ class MainActivity : AppCompatActivity() {
             }
             setOnClickListener { fetchOilTempOnce() }
         }
-        styleRoundedCard(
-            tempBox,
-            fillColor = Color.parseColor("#1A2336"),
-            strokeColor = Color.parseColor("#263248"),
-            radiusDp = 12f
-        )
 
         tvOilTempCardTitle = TextView(this).apply {
             text = "🌡️ TEMPERATURA OLEJU"
@@ -569,43 +564,76 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        tempBox.addView(tvOilTempCardTitle)
-        tempBox.addView(tvOilTempCardValue)
-        tempBox.addView(tvOilTempCardHint)
+        oilTempBox.addView(tvOilTempCardTitle)
+        oilTempBox.addView(tvOilTempCardValue)
+        oilTempBox.addView(tvOilTempCardHint)
 
         oilGroupPanel.addView(mileageHeaderRow)
         oilGroupPanel.addView(tvOilMileageValue)
         oilGroupPanel.addView(oilProgressBar)
         oilGroupPanel.addView(scaleRow)
-        oilGroupPanel.addView(tempBox)
+        oilGroupPanel.addView(oilTempBox)
 
-        val anchorParent = binding.cardOilTemp.parent as? ViewGroup
-        if (anchorParent != null) {
-            val idx = anchorParent.indexOfChild(binding.cardOilTemp)
-            val insertAt = if (idx >= 0) idx + 1 else anchorParent.childCount
-            anchorParent.addView(oilGroupToggleBtn, insertAt)
-            anchorParent.addView(oilGroupPanel, insertAt + 1)
+        // Wstawiamy bezpośrednio nad sekcją DPF (lub za cardOilTemp, jeśli występuje w tym samym kontenerze)
+        val dpfHeader = binding.tvDpfSectionHeader
+        var dpfBlock: View = dpfHeader
+        while (dpfBlock.parent is ViewGroup && (dpfBlock.parent as ViewGroup).childCount > 1) {
+            val parentVg = dpfBlock.parent as ViewGroup
+            if (parentVg.indexOfChild(binding.tvLog) >= 0) break
+            val nextParent = parentVg.parent as? ViewGroup ?: break
+            if (nextParent.indexOfChild(binding.tvLog) >= 0) {
+                dpfBlock = parentVg
+                break
+            }
+            dpfBlock = parentVg
+        }
+
+        val targetParent = dpfBlock.parent as? ViewGroup
+        if (targetParent != null) {
+            val idx = targetParent.indexOfChild(dpfBlock).coerceAtLeast(0)
+            targetParent.addView(oilGroupToggleBtn, idx)
+            targetParent.addView(oilGroupPanel, idx + 1)
         }
     }
 
     private fun buildDpfGroupViews() {
         val density = resources.displayMetrics.density
-        val pad = (14 * density).toInt()
-        val gap = (8 * density).toInt()
+        val pad = (12 * density).toInt()
+        val gap = (10 * density).toInt()
 
-        val dpfAnchorCard = binding.tvDpfSectionHeader.parent as? ViewGroup ?: return
-        val parentOfAnchor = dpfAnchorCard.parent as? ViewGroup ?: return
-        val anchorIndex = parentOfAnchor.indexOfChild(dpfAnchorCard)
-        if (anchorIndex < 0) return
+        // Znajdujemy konkretne karty należące wyłącznie do sekcji DPF
+        val dpfCards = listOf<View>(
+            binding.cardDpfSoot,
+            binding.cardDpfRegen,
+            binding.cardDpfDistance,
+            binding.cardDpfTemp,
+            binding.cardDpfDiff
+        )
+
+        val firstDpfCard = dpfCards.firstOrNull { it.parent is ViewGroup } ?: return
+        val container = firstDpfCard.parent as? ViewGroup ?: return
+
+        // Nagłówek DPF (jeśli jest osobnym widokiem przed cardDpfSoot)
+        val headerCandidate = binding.tvDpfSectionHeader
+        val dpfHeaderView: View? = if (headerCandidate.parent == container) {
+            headerCandidate
+        } else {
+            val p = headerCandidate.parent as? ViewGroup
+            if (p != null && p.parent == container && p.indexOfChild(firstDpfCard) < 0) p else null
+        }
+
+        val insertBaseIndex = dpfHeaderView?.let { container.indexOfChild(it) }
+            ?: container.indexOfChild(firstDpfCard)
+        if (insertBaseIndex < 0) return
 
         dpfGroupToggleBtn = Button(this).apply {
-            text = "🫧 Filtr DPF ▼"
+            text = "🫧 Filtr DPF ▲"
             textAlignment = View.TEXT_ALIGNMENT_TEXT_START
             gravity = Gravity.CENTER_VERTICAL or Gravity.START
             setAllCaps(false)
             textSize = 14f
             setTypeface(typeface, Typeface.BOLD)
-            setPadding(pad, (10 * density).toInt(), pad, (10 * density).toInt())
+            setPadding(pad, (12 * density).toInt(), pad, (12 * density).toInt())
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
@@ -618,33 +646,44 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        dpfGroupPanel = LinearLayout(this).apply {
+        dpfGroupContent = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding((6 * density).toInt(), (8 * density).toInt(), (6 * density).toInt(), (8 * density).toInt())
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply {
                 topMargin = (6 * density).toInt()
             }
-            visibility = View.GONE
         }
 
-        parentOfAnchor.removeView(dpfAnchorCard)
-        dpfGroupPanel.addView(dpfAnchorCard)
+        val viewsToMove = mutableListOf<View>()
+        if (dpfHeaderView != null) {
+            viewsToMove.add(dpfHeaderView)
+        }
+        dpfCards.forEach { card ->
+            if (card.parent == container && !viewsToMove.contains(card)) {
+                viewsToMove.add(card)
+            }
+        }
 
-        parentOfAnchor.addView(dpfGroupToggleBtn, anchorIndex)
-        parentOfAnchor.addView(dpfGroupPanel, anchorIndex + 1)
+        val firstMoveIdx = viewsToMove.minOf { container.indexOfChild(it) }
+        viewsToMove.forEach { v ->
+            container.removeView(v)
+            dpfGroupContent.addView(v)
+        }
+
+        container.addView(dpfGroupToggleBtn, firstMoveIdx)
+        container.addView(dpfGroupContent, firstMoveIdx + 1)
     }
 
     private fun updateDpfGroupState() {
-        if (!::dpfGroupToggleBtn.isInitialized || !::dpfGroupPanel.isInitialized) return
+        if (!::dpfGroupToggleBtn.isInitialized || !::dpfGroupContent.isInitialized) return
         dpfGroupToggleBtn.text = if (isDpfGroupExpanded) {
             "🫧 Filtr DPF ▲"
         } else {
             "🫧 Filtr DPF ▼"
         }
-        dpfGroupPanel.visibility = if (isDpfGroupExpanded) View.VISIBLE else View.GONE
+        dpfGroupContent.visibility = if (isDpfGroupExpanded) View.VISIBLE else View.GONE
     }
 
     private fun updateOilGroupUi() {
@@ -1185,14 +1224,14 @@ class MainActivity : AppCompatActivity() {
 
         val bgScreen = Color.parseColor(if (dark) "#0B0F19" else "#F3F4F6")
         val bgCard = Color.parseColor(if (dark) "#131A2A" else "#FFFFFF")
-        val bgSettingsGroup = Color.parseColor(if (dark) "#1E293B" else "#D1D5DB")
-        val strokeSettingsGroup = Color.parseColor(if (dark) "#3B4D6B" else "#9CA3AF")
-        val bgSoft = Color.parseColor(if (dark) "#2E3D59" else "#F3F4F6")
+        val bgSubCard = Color.parseColor(if (dark) "#1A2336" else "#F9FAFB")
+        val bgSoft = Color.parseColor(if (dark) "#2E3D59" else "#E5E7EB")
+        val bgToggleBtn = Color.parseColor(if (dark) "#192338" else "#FFFFFF")
         val textPrimary = Color.parseColor(if (dark) "#F9FAFB" else "#111827")
         val textSecondary = Color.parseColor(if (dark) "#9CA3AF" else "#6B7280")
         val textMedium = Color.parseColor(if (dark) "#E5E7EB" else "#374151")
         val dividerCol = Color.parseColor(if (dark) "#263248" else "#E5E7EB")
-        val settingsDividerCol = Color.parseColor(if (dark) "#3B4D6B" else "#9CA3AF")
+        val settingsDividerCol = Color.parseColor(if (dark) "#3B4D6B" else "#CBD5E1")
 
         binding.rootFrame.setBackgroundColor(bgScreen)
         binding.mainScrollView.setBackgroundColor(bgScreen)
@@ -1244,13 +1283,26 @@ class MainActivity : AppCompatActivity() {
         )
 
         if (::oilGroupToggleBtn.isInitialized) {
-            oilGroupToggleBtn.backgroundTintList = ColorStateList.valueOf(bgSoft)
+            styleRoundedCard(
+                oilGroupToggleBtn,
+                fillColor = bgToggleBtn,
+                strokeColor = dividerCol,
+                radiusDp = 14f
+            )
+            oilGroupToggleBtn.backgroundTintList = null
             oilGroupToggleBtn.setTextColor(textPrimary)
+
             styleRoundedCard(
                 oilGroupPanel,
-                fillColor = bgSettingsGroup,
-                strokeColor = strokeSettingsGroup,
+                fillColor = bgCard,
+                strokeColor = dividerCol,
                 radiusDp = 14f
+            )
+            styleRoundedCard(
+                oilTempBox,
+                fillColor = bgSubCard,
+                strokeColor = dividerCol,
+                radiusDp = 12f
             )
             tvOilMileageTitle.setTextColor(textSecondary)
             tvOilMileageValue.setTextColor(textPrimary)
@@ -1261,20 +1313,20 @@ class MainActivity : AppCompatActivity() {
         }
 
         if (::dpfGroupToggleBtn.isInitialized) {
-            dpfGroupToggleBtn.backgroundTintList = ColorStateList.valueOf(bgSoft)
-            dpfGroupToggleBtn.setTextColor(textPrimary)
             styleRoundedCard(
-                dpfGroupPanel,
-                fillColor = bgSettingsGroup,
-                strokeColor = strokeSettingsGroup,
+                dpfGroupToggleBtn,
+                fillColor = bgToggleBtn,
+                strokeColor = dividerCol,
                 radiusDp = 14f
             )
+            dpfGroupToggleBtn.backgroundTintList = null
+            dpfGroupToggleBtn.setTextColor(textPrimary)
         }
 
         styleRoundedCard(
             binding.layoutSettingsPanel,
-            fillColor = bgSettingsGroup,
-            strokeColor = strokeSettingsGroup
+            fillColor = bgCard,
+            strokeColor = dividerCol
         )
 
         binding.settingsDivider.setBackgroundColor(settingsDividerCol)
