@@ -2,6 +2,8 @@ package com.insignia.diag
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.content.Context
@@ -20,6 +22,7 @@ import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.insignia.diag.databinding.ActivityMainBinding
@@ -56,6 +59,15 @@ class MainActivity : AppCompatActivity() {
         val durationSec: Long
     )
 
+    companion object {
+        private const val CHANNEL_LIVE_ID = "insignia_live_status_channel"
+        private const val CHANNEL_TRIP_ID = "insignia_trip_channel"
+        private const val CHANNEL_DPF_ID = "insignia_dpf_channel"
+        private const val NOTIF_ID_LIVE_STATUS = 1001
+        private const val NOTIF_ID_DPF_REGEN = 2001
+        private var nextTripNotifId = 3000
+    }
+
     private lateinit var binding: ActivityMainBinding
     private lateinit var elmManager: Elm327Manager
     private var selectedDevice: BluetoothDevice? = null
@@ -65,6 +77,7 @@ class MainActivity : AppCompatActivity() {
 
     private var autoRefreshJob: Job? = null
     private var themeWatcherJob: Job? = null
+    private var reconnectWatchdogJob: Job? = null
     private var isDpfCheckRunning = false
     private var isSettingsExpanded = false
     private var isBtTabExpanded = false
@@ -78,6 +91,11 @@ class MainActivity : AppCompatActivity() {
 
     private var toneGenerator: ToneGenerator? = null
     private var wasRegenActive: Boolean = false
+    private var regenStartSootPercent: Int? = null
+    private var regenStartTimeMs: Long? = null
+    private var lastNotifiedRegenProgress: Int = -1
+    private var lastSootPercent: Int? = null
+    private var lastRegenProgress: Int? = null
     private var highThresholdAlerted: Boolean = false
 
     private var lastRpm: Double? = null
@@ -115,12 +133,24 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+    private val notificationPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) {
+                updateLiveConnectionNotification()
+            } else {
+                appendLog("Powiadomienia systemowe wyłączone w uprawnieniach.")
+            }
+        }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
         binding.tvDpfStatusHint.visibility = View.GONE
+
+        createNotificationChannels()
+        requestNotificationsPermissionIfNeeded()
 
         val bluetoothManager = getSystemService(BluetoothManager::class.java)
         elmManager = Elm327Manager(bluetoothManager?.adapter)
@@ -143,6 +173,7 @@ class MainActivity : AppCompatActivity() {
         renderTripHistory()
         updateTripUi()
         updateConnectionUi()
+        updateLiveConnectionNotification()
         applyThemeNow()
 
         binding.btnToggleSettings.setOnClickListener {
@@ -237,8 +268,14 @@ class MainActivity : AppCompatActivity() {
             elmManager.disconnect()
             isConnectedNow = false
             wasRegenActive = false
+            regenStartSootPercent = null
+            regenStartTimeMs = null
+            lastNotifiedRegenProgress = -1
+            lastRegenProgress = null
+            cancelDpfNotification()
             highThresholdAlerted = false
             updateConnectionUi()
+            updateLiveConnectionNotification()
             playSound(SoundEvent.BT_DISCONNECTED)
             appendLog("Rozłączono.")
         }
@@ -308,7 +345,211 @@ class MainActivity : AppCompatActivity() {
         }
 
         startThemeWatcher()
+        startReconnectWatchdog()
         runSplashLoadingAnimation()
+    }
+
+    private fun startReconnectWatchdog() {
+        reconnectWatchdogJob?.cancel()
+        reconnectWatchdogJob = lifecycleScope.launch {
+            while (isActive) {
+                delay(4_000L)
+                val actuallyConnected = elmManager.isConnected()
+                if (isConnectedNow && !actuallyConnected) {
+                    isConnectedNow = false
+                    updateConnectionUi()
+                    updateLiveConnectionNotification()
+                    if (!lastSavedDeviceAddress.isNullOrBlank()) {
+                        connectToLastSavedDevice()
+                    }
+                } else if (!isConnectedNow && actuallyConnected) {
+                    isConnectedNow = true
+                    updateConnectionUi()
+                    updateLiveConnectionNotification()
+                }
+            }
+        }
+    }
+
+    private fun createNotificationChannels() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+
+        val liveChannel = NotificationChannel(
+            CHANNEL_LIVE_ID,
+            "Status połączenia i jazdy",
+            NotificationManager.IMPORTANCE_LOW
+        ).apply {
+            description = "Stałe powiadomienie o połączeniu aplikacji z autem podczas jazdy"
+        }
+
+        val tripChannel = NotificationChannel(
+            CHANNEL_TRIP_ID,
+            "Trasy i spalanie",
+            NotificationManager.IMPORTANCE_DEFAULT
+        ).apply {
+            description = "Powiadomienia o przejechanej trasie: kilometry, czas i spalone paliwo"
+        }
+
+        val dpfChannel = NotificationChannel(
+            CHANNEL_DPF_ID,
+            "Regeneracja filtra DPF",
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "Powiadomienia o zapełnieniu filtra DPF i postępie wypalania"
+        }
+
+        manager.createNotificationChannel(liveChannel)
+        manager.createNotificationChannel(tripChannel)
+        manager.createNotificationChannel(dpfChannel)
+    }
+
+    private fun requestNotificationsPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+
+    private fun canPostNotifications(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            return ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+        }
+        return true
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun updateLiveConnectionNotification() {
+        if (!canPostNotifications()) return
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+
+        val connected = isConnectedNow || elmManager.isConnected()
+        val devName = selectedDevice?.name ?: selectedDevice?.address ?: lastSavedDeviceName ?: "ELM327"
+        val speedVal = lastSpeed ?: 0
+        val distText = "%.1f km".format(tripDistanceKm).replace('.', ',')
+        val sootText = lastSootPercent?.let { "DPF $it%" } ?: "DPF —"
+        val regenText = lastRegenProgress?.let { " · Wypalanie $it%" } ?: ""
+
+        val title = if (connected) {
+            "Połączono z autem · $devName"
+        } else {
+            "Aplikacja niepołączona · Oczekiwanie na BT"
+        }
+
+        val text = if (connected) {
+            "Jazda aktywna ($speedVal km/h) · Trasa: $distText · $sootText$regenText"
+        } else {
+            "Dotknij aplikację, aby połączyć z adapterem OBD"
+        }
+
+        val notification = NotificationCompat.Builder(this, CHANNEL_LIVE_ID)
+            .setSmallIcon(R.drawable.ic_launcher_insignia)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setOnlyAlertOnce(true)
+            .setOngoing(connected)
+            .setAutoCancel(!connected)
+            .build()
+
+        manager.notify(NOTIF_ID_LIVE_STATUS, notification)
+    }
+
+    private fun formatTripDuration(durationSec: Long): String {
+        val hours = durationSec / 3600L
+        val mins = (durationSec / 60L) % 60L
+        val secs = durationSec % 60L
+        return if (hours > 0) {
+            "%d:%02d:%02d".format(hours, mins, secs)
+        } else {
+            "%02d:%02d".format(mins, secs)
+        }
+    }
+
+    private fun sendTripCompletedNotification(trip: SavedTrip) {
+        if (!canPostNotifications()) return
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+
+        val distText = "%.1f km".format(trip.distanceKm).replace('.', ',')
+        val timeText = formatTripDuration(trip.durationSec)
+        val fuelText = "%.2f l".format(trip.fuelLiters).replace('.', ',')
+        val avgText = "%.1f l/100".format(trip.avgL100).replace('.', ',')
+
+        val body = "Dystans: $distText · Czas: $timeText · Paliwo: $fuelText ($avgText)"
+
+        val notification = NotificationCompat.Builder(this, CHANNEL_TRIP_ID)
+            .setSmallIcon(R.drawable.ic_launcher_insignia)
+            .setContentTitle("Trasa zakończona · $distText")
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setAutoCancel(true)
+            .build()
+
+        val id = nextTripNotifId++
+        if (nextTripNotifId > 3999) nextTripNotifId = 3000
+        manager.notify(id, notification)
+    }
+
+    private fun updateDpfRegenNotification(
+        sootPercent: Int?,
+        regenProgressPercent: Int,
+        egtTempC: Int?
+    ) {
+        if (!canPostNotifications()) return
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+
+        val sootLabel = sootPercent?.let { "$it%" } ?: "—"
+        val progressClamped = regenProgressPercent.coerceIn(0, 100)
+        val egtLabel = egtTempC?.let { " · $it°C" } ?: ""
+
+        val text = "Zapełnienie DPF: $sootLabel · Wypalanie: $progressClamped%$egtLabel"
+
+        val notification = NotificationCompat.Builder(this, CHANNEL_DPF_ID)
+            .setSmallIcon(R.drawable.ic_launcher_insignia)
+            .setContentTitle("Wypalanie DPF: $progressClamped% (zapełnienie $sootLabel)")
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setProgress(100, progressClamped, false)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setOnlyAlertOnce(true)
+            .setOngoing(true)
+            .build()
+
+        manager.notify(NOTIF_ID_DPF_REGEN, notification)
+    }
+
+    private fun sendDpfRegenFinishedNotification(sootPercent: Int?) {
+        if (!canPostNotifications()) return
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+        manager.cancel(NOTIF_ID_DPF_REGEN)
+
+        val sootLabel = sootPercent?.let { "$it%" } ?: "—"
+        val text = "Wypalanie zakończone (100%) · Aktualne zapełnienie DPF: $sootLabel"
+
+        val notification = NotificationCompat.Builder(this, CHANNEL_DPF_ID)
+            .setSmallIcon(R.drawable.ic_launcher_insignia)
+            .setContentTitle("Wypalanie DPF zakończone · Zapełnienie $sootLabel")
+            .setContentText(text)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setAutoCancel(true)
+            .build()
+
+        manager.notify(NOTIF_ID_DPF_REGEN + 1, notification)
+    }
+
+    private fun cancelDpfNotification() {
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+        manager.cancel(NOTIF_ID_DPF_REGEN)
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
@@ -899,6 +1140,7 @@ class MainActivity : AppCompatActivity() {
             result.onSuccess { msg ->
                 isConnectedNow = true
                 updateConnectionUi()
+                updateLiveConnectionNotification()
                 playSound(SoundEvent.BT_CONNECTED)
                 appendLog(msg)
                 elmManager.sendCommand("ATE0")
@@ -908,6 +1150,7 @@ class MainActivity : AppCompatActivity() {
             }.onFailure { err ->
                 isConnectedNow = false
                 updateConnectionUi()
+                updateLiveConnectionNotification()
                 appendLog("Błąd: ${err.message}")
             }
         }
@@ -935,6 +1178,9 @@ class MainActivity : AppCompatActivity() {
                 }
                 if (tick > 0 && tick % 24 == 0 && !isDpfCheckRunning) {
                     runDpfScanSuspend()
+                }
+                if (tick % 8 == 0) {
+                    updateLiveConnectionNotification()
                 }
                 tick++
                 delay(220L)
@@ -1020,6 +1266,7 @@ class MainActivity : AppCompatActivity() {
             elmManager.sendCommand("ATSH 7DF")
             elmManager.sendCommand("ATCR0")
 
+            lastSootPercent = sootPercent
             updateDpfUi(
                 sootPercent = sootPercent,
                 statusByte = statusByte,
@@ -1033,9 +1280,26 @@ class MainActivity : AppCompatActivity() {
             } ?: "— kPa"
 
             evaluateThresholdAlerts(sootPercent = sootPercent, egtTempC = egtTempC)
+            updateLiveConnectionNotification()
         } finally {
             isDpfCheckRunning = false
         }
+    }
+
+    private fun computeRegenProgressPercent(sootPercent: Int?, nowMs: Long): Int {
+        val startSoot = regenStartSootPercent
+        if (sootPercent != null && startSoot != null && startSoot > 15) {
+            val targetFloor = 12
+            val totalDropNeeded = (startSoot - targetFloor).coerceAtLeast(10)
+            val currentDrop = (startSoot - sootPercent).coerceAtLeast(0)
+            val bySoot = ((currentDrop * 100.0) / totalDropNeeded.toDouble()).toInt()
+            return bySoot.coerceIn(1, 99)
+        }
+
+        val startMs = regenStartTimeMs ?: nowMs
+        val elapsedSec = ((nowMs - startMs) / 1000L).coerceAtLeast(0L)
+        val byTime = ((elapsedSec * 100.0) / 780.0).toInt()
+        return byTime.coerceIn(1, 99)
     }
 
     private fun updateDpfUi(
@@ -1065,16 +1329,40 @@ class MainActivity : AppCompatActivity() {
         }
 
         val isRegenActive = (statusByte != null && (statusByte and 0x01) != 0) || ((egtTempC ?: 0) >= 520)
+        val nowMs = System.currentTimeMillis()
+
         if (isRegenActive) {
             if (!wasRegenActive) {
+                wasRegenActive = true
+                regenStartSootPercent = sootPercent
+                regenStartTimeMs = nowMs
+                lastNotifiedRegenProgress = -1
                 playSound(SoundEvent.DPF_REGEN_START)
             }
-            wasRegenActive = true
-            binding.tvRegenStatus.text = "🔥 Aktywna regeneracja"
+
+            val regenProgress = computeRegenProgressPercent(sootPercent = sootPercent, nowMs = nowMs)
+            lastRegenProgress = regenProgress
+            binding.tvRegenStatus.text = "🔥 Regeneracja $regenProgress% (DPF ${if (sootPercent != null) "$pct%" else "—"})"
             binding.tvRegenStatus.setTextColor(Color.parseColor("#EA580C"))
-            binding.tvRegenHint.text = "Trwa wypalanie DPF – nie gaś silnika"
+            binding.tvRegenHint.text = "Wypalanie: $regenProgress% · Zapełnienie: ${if (sootPercent != null) "$pct%" else "—"} · Nie gaś silnika"
+
+            if (lastNotifiedRegenProgress < 0 || kotlin.math.abs(regenProgress - lastNotifiedRegenProgress) >= 5) {
+                lastNotifiedRegenProgress = regenProgress
+                updateDpfRegenNotification(
+                    sootPercent = sootPercent,
+                    regenProgressPercent = regenProgress,
+                    egtTempC = egtTempC
+                )
+            }
         } else {
+            if (wasRegenActive) {
+                sendDpfRegenFinishedNotification(sootPercent = sootPercent)
+            }
             wasRegenActive = false
+            regenStartSootPercent = null
+            regenStartTimeMs = null
+            lastNotifiedRegenProgress = -1
+            lastRegenProgress = null
             binding.tvRegenStatus.text = "● Nieaktywna"
             binding.tvRegenStatus.setTextColor(Color.parseColor("#16A34A"))
             binding.tvRegenHint.text = "Praca normalna filtra"
@@ -1234,22 +1522,26 @@ class MainActivity : AppCompatActivity() {
             appendLog("Brak danych trasy do zapisu.")
             return
         }
-        recordTripToHistory(reason = "ręczny zapis")
+        val saved = recordTripToHistory(reason = "ręczny zapis")
         resetCurrentTrip()
+        sendTripCompletedNotification(saved)
+        updateLiveConnectionNotification()
         playSound(SoundEvent.TRIP_SAVED)
         appendLog("Zapisano trasę do historii (max 20).")
     }
 
     private fun finalizeCurrentTripIfNeeded(reason: String) {
         if (tripDistanceKm >= 0.1 && tripFuelLiters > 0.01) {
-            recordTripToHistory(reason = reason)
+            val saved = recordTripToHistory(reason = reason)
             resetCurrentTrip()
+            sendTripCompletedNotification(saved)
+            updateLiveConnectionNotification()
             playSound(SoundEvent.TRIP_SAVED)
             appendLog("Zapisano trasę ($reason).")
         }
     }
 
-    private fun recordTripToHistory(reason: String) {
+    private fun recordTripToHistory(reason: String): SavedTrip {
         val safeDist = tripDistanceKm.coerceAtLeast(0.1)
         val avg = if (safeDist >= 0.1) (tripFuelLiters * 100.0) / safeDist else 0.0
         val stamp = SimpleDateFormat("dd.MM HH:mm", Locale.getDefault()).format(Date())
@@ -1270,6 +1562,7 @@ class MainActivity : AppCompatActivity() {
         persistTripHistory()
         renderTripHistory()
         updateTripUi()
+        return entry
     }
 
     private fun resetCurrentTrip() {
@@ -1534,8 +1827,11 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         stopAutoRefresh()
         themeWatcherJob?.cancel()
+        reconnectWatchdogJob?.cancel()
         finalizeCurrentTripIfNeeded("zamknięcie aplikacji")
         elmManager.disconnect()
+        isConnectedNow = false
+        updateLiveConnectionNotification()
         toneGenerator?.release()
         toneGenerator = null
         super.onDestroy()
