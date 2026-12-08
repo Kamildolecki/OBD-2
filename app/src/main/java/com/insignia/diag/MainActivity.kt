@@ -38,6 +38,7 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.widget.Button
 import android.widget.LinearLayout
@@ -511,6 +512,18 @@ class MainActivity : AppCompatActivity() {
         runSplashLoadingAnimation()
     }
 
+    override fun onResume() {
+        super.onResume()
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        updateLiveConnectionNotification()
+        updateHomeWidgets()
+    }
+
+    override fun onPause() {
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        super.onPause()
+    }
+
     private fun buildBackdropAndCornerClock() {
         val density = resources.displayMetrics.density
 
@@ -738,8 +751,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         fun fmtVal(v: Float): String = when (metric.unit) {
-            "bar", "V", "l/100", "l/h" -> "%.2f ${metric.unit}".replace('.', ',')
-            else -> "${v.toInt()} ${metric.unit}"
+            "bar", "V", "l/100", "l/h" -> String.format(Locale.getDefault(), "%.2f %s", v, metric.unit).replace('.', ',')
+            else -> String.format(Locale.getDefault(), "%d %s", v.toInt(), metric.unit)
         }
 
         if (values.isEmpty()) {
@@ -749,9 +762,16 @@ class MainActivity : AppCompatActivity() {
             val minV = values.minOrNull() ?: cur
             val maxV = values.maxOrNull() ?: cur
             val avgV = values.average().toFloat()
-            tvChartStatsHeader.text =
-                "${metric.label} · Teraz: ${fmtVal(cur)} · Śr: ${fmtVal(avgV)}\n" +
-                    "Min: ${fmtVal(minV)} · Max: ${fmtVal(maxV)} (${values.size}/100)"
+            tvChartStatsHeader.text = String.format(
+                Locale.getDefault(),
+                "%s · Teraz: %s · Śr: %s\nMin: %s · Max: %s (%d/100)",
+                metric.label,
+                fmtVal(cur),
+                fmtVal(avgV),
+                fmtVal(minV),
+                fmtVal(maxV),
+                values.size
+            )
         }
         tvChartStatsHeader.setTextColor(primary)
 
@@ -2523,10 +2543,10 @@ class MainActivity : AppCompatActivity() {
         val remPct = ecuOilRemainingPercent
 
         if (usedPct != null || remPct != null) {
-            val effectiveUsed = (usedPct ?: (100 - (remPct ?: 0))).coerceIn(0, 100)
-            val effectiveRem = (remPct ?: (100 - effectiveUsed)).coerceIn(0, 100)
-            val remKm = ((effectiveRem / 100.0) * OIL_INTERVAL_MAX_KM).toInt()
-            val usedKm = ((effectiveUsed / 100.0) * OIL_INTERVAL_MAX_KM).toInt()
+            val effectiveRem = (remPct ?: (100 - (usedPct ?: 100))).coerceIn(0, 100)
+            val effectiveUsed = (100 - effectiveRem).coerceIn(0, 100)
+            val remKm = ((effectiveRem / 100.0) * OIL_INTERVAL_MAX_KM).toInt().coerceAtLeast(0)
+            val usedKm = ((effectiveUsed / 100.0) * OIL_INTERVAL_MAX_KM).toInt().coerceAtLeast(0)
 
             oilProgressBar.setDpfPercent(effectiveUsed, threshold = alertSootThreshold)
 
@@ -2540,9 +2560,9 @@ class MainActivity : AppCompatActivity() {
             tvOilMileagePercent.text = "$effectiveUsed%"
             tvOilMileagePercent.setTextColor(pctColor)
 
-            val srcLabel = ecuOilDidSource?.let { " · $it" } ?: ""
+            val srcLabel = ecuOilDidSource?.let { " · PID $it" } ?: ""
             tvOilMileageValue.text =
-                "Pozostało: $effectiveRem% (~$remKm km) · Zużycie: ~$usedKm km / 30 000 km$srcLabel"
+                "Pozostało: $effectiveRem% (~$remKm km) · Zużyto: ~$usedKm km / 30 000 km$srcLabel"
         } else {
             oilProgressBar.setDpfPercent(0, threshold = alertSootThreshold)
             tvOilMileagePercent.text = "—%"
@@ -3069,7 +3089,6 @@ class MainActivity : AppCompatActivity() {
         val dark = resolveDarkTheme()
         binding.cardDpfWarning.visibility = View.GONE
 
-        val bgScreen = Color.parseColor(if (dark) "#0B0F19" else "#F3F4F6")
         val bgCard = Color.parseColor(if (dark) "#131A2A" else "#FFFFFF")
         val bgSubCard = Color.parseColor(if (dark) "#1A2336" else "#F9FAFB")
         val bgSoft = Color.parseColor(if (dark) "#2E3D59" else "#E5E7EB")
@@ -4422,12 +4441,12 @@ class MainActivity : AppCompatActivity() {
         }
         val ratio = rpm / speed.toDouble()
         val candidate = when {
-            ratio in 46.0..68.0 -> "1"
-            ratio in 28.0..41.0 -> "2"
-            ratio in 19.5..26.5 -> "3"
-            ratio in 14.5..19.0 -> "4"
-            ratio in 11.2..14.2 -> "5"
-            ratio in 8.5..11.0 -> "6"
+            ratio in 46.0..75.0 && speed < 35 -> "1"
+            ratio in 28.0..45.9 && speed < 60 -> "2"
+            ratio in 19.5..27.9 && speed < 90 -> "3"
+            ratio in 14.5..19.4 && speed < 120 -> "4"
+            ratio in 11.2..14.4 && speed < 155 -> "5"
+            ratio in 8.0..11.1 && speed >= 55 -> "6"
             else -> "?"
         }
 
