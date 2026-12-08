@@ -136,7 +136,30 @@ class MainActivity : AppCompatActivity() {
                 if (isTripHistoryExpanded) "Ukryj ▲" else "Pokaż ▼"
         }
 
+        binding.btnClearTripHistory.setOnClickListener {
+            confirmAndClearTripHistory()
+        }
+
         runSplashLoadingAnimation()
+    }
+
+    private fun confirmAndClearTripHistory() {
+        if (tripHistory.isEmpty()) {
+            appendLog("Historia tras jest już pusta.")
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Wyczyścić historię tras?")
+            .setMessage("Usunie to wszystkie zapisane trasy (${tripHistory.size}).")
+            .setPositiveButton("Wyczyść") { _, _ ->
+                tripHistory.clear()
+                prefs.edit().remove("trip_history_20").apply()
+                renderTripHistory()
+                updateTripUi()
+                appendLog("Wyczyszczono historię tras.")
+            }
+            .setNegativeButton("Anuluj", null)
+            .show()
     }
 
     private fun runSplashLoadingAnimation() {
@@ -640,14 +663,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderTripHistory() {
-        binding.layoutTripHistoryContainer.removeAllViews()
+        binding.layoutTripHistoryItems.removeAllViews()
+        binding.btnClearTripHistory.visibility = if (tripHistory.isEmpty()) View.GONE else View.VISIBLE
+
         if (tripHistory.isEmpty()) {
             val emptyTv = TextView(this).apply {
                 text = "Brak zapisanych tras. Pojawią się tutaj (do 20 ostatnich)."
                 setTextColor(Color.parseColor("#6B7280"))
                 textSize = 12f
             }
-            binding.layoutTripHistoryContainer.addView(emptyTv)
+            binding.layoutTripHistoryItems.addView(emptyTv)
             return
         }
 
@@ -666,7 +691,7 @@ class MainActivity : AppCompatActivity() {
                     if (idx % 2 == 0) Color.parseColor("#F9FAFB") else Color.parseColor("#F3F4F6")
                 )
             }
-            binding.layoutTripHistoryContainer.addView(row)
+            binding.layoutTripHistoryItems.addView(row)
         }
     }
 
