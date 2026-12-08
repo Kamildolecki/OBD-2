@@ -26,6 +26,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var elmManager: Elm327Manager
     private var selectedDevice: BluetoothDevice? = null
     private var autoRefreshJob: Job? = null
+    private var isDpfCheckRunning = false
 
     private val bluetoothPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { permissions ->
@@ -168,7 +169,9 @@ class MainActivity : AppCompatActivity() {
         stopAutoRefresh()
         autoRefreshJob = lifecycleScope.launch {
             while (isActive && elmManager.isConnected()) {
-                refreshAllOnce()
+                if (!isDpfCheckRunning) {
+                    refreshAllOnce()
+                }
                 delay(1200L)
             }
         }
@@ -180,7 +183,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private suspend fun refreshAllOnce() {
-        if (!elmManager.isConnected()) return
+        if (!elmManager.isConnected() || isDpfCheckRunning) return
         fetchRpmNow()
         fetchSpeedNow()
         fetchCoolantTempNow()
@@ -218,44 +221,56 @@ class MainActivity : AppCompatActivity() {
             appendLog("Najpierw połącz się przez „Połącz BT”.")
             return
         }
+        if (isDpfCheckRunning) return
 
         lifecycleScope.launch {
-            binding.tvDpfStatusHint.text = "Odpytywanie ECU dla DPF..."
+            isDpfCheckRunning = true
+            try {
+                binding.tvDpfStatusHint.text = "Skanowanie DPF (ECU 7E0)..."
+                appendLog("DPF: pauza auto i skan PID...")
 
-            val sootRes = elmManager.sendCommand("22336A")
-            sootRes.onSuccess { raw ->
-                val line = cleanLine(raw)
-                val bytes = extractHexBytes(raw, "62", "33")
-                if (bytes != null && bytes.size >= 2 && bytes[0] == 0x6A) {
-                    val sootPercent = bytes[1].coerceIn(0, 100)
-                    binding.tvDpfSootValue.text = "$sootPercent %"
-                    binding.tvDpfStatusHint.text = "22336A -> $line"
-                    updateDpfProgress(sootPercent)
-                } else {
+                elmManager.sendCommand("ATSH 7E0")
+                elmManager.sendCommand("ATCRA 7E8")
+                delay(150L)
+
+                val candidatePids = listOf(
+                    "22336A",
+                    "2220F2",
+                    "223275",
+                    "223274",
+                    "22114F"
+                )
+
+                val results = mutableListOf<String>()
+                var foundPositive = false
+
+                for (pid in candidatePids) {
+                    val res = elmManager.sendCommand(pid)
+                    res.onSuccess { raw ->
+                        val line = cleanLine(raw)
+                        results.add("$pid=$line")
+                        if (!foundPositive && line.contains("62")) {
+                            foundPositive = true
+                        }
+                    }.onFailure { err ->
+                        results.add("$pid=ERR(${err.message})")
+                    }
+                    delay(120L)
+                }
+
+                // Przywrócenie standardowego nagłówka rozgłoszeniowego i filtru
+                elmManager.sendCommand("ATSH 7DF")
+                elmManager.sendCommand("ATCR0")
+
+                val summary = results.joinToString(" | ")
+                binding.tvDpfStatusHint.text = summary
+                appendLog("DPF scan: $summary")
+                if (!foundPositive) {
                     binding.tvDpfSootValue.text = "Brak"
-                    binding.tvDpfStatusHint.text = "22336A -> $line"
                     updateDpfProgress(0)
                 }
-                appendLog("DPF 22336A: $line")
-            }.onFailure { err ->
-                binding.tvDpfSootValue.text = "Błąd"
-                binding.tvDpfStatusHint.text = "Błąd 22336A: ${err.message}"
-                updateDpfProgress(0)
-                appendLog("Błąd DPF 22336A: ${err.message}")
-            }
-
-            val regenRes = elmManager.sendCommand("2220F2")
-            regenRes.onSuccess { raw ->
-                val line = cleanLine(raw)
-                val bytes = extractHexBytes(raw, "62", "20")
-                if (bytes != null && bytes.size >= 2 && bytes[0] == 0xF2) {
-                    val active = bytes[1] != 0
-                    appendLog("DPF 2220F2 (${if (active) "AKTYWNA" else "Nieaktywna"}): $line")
-                } else {
-                    appendLog("DPF 2220F2: $line")
-                }
-            }.onFailure { err ->
-                appendLog("Błąd DPF 2220F2: ${err.message}")
+            } finally {
+                isDpfCheckRunning = false
             }
         }
     }
