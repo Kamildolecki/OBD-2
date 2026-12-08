@@ -76,13 +76,13 @@ class ArcGaugeView @JvmOverloads constructor(
         val strokeWidth = (min(width, height) * 0.12f).coerceAtLeast(8f)
         val pad = strokeWidth / 2f + 6f
 
-        val diameter = min(width - pad * 2f, (height - pad) * 1.85f).coerceAtLeast(24f)
+        val diameter = min(width - pad * 2f, (height - pad * 2f) * 1.45f).coerceAtLeast(24f)
         val left = (width - diameter) / 2f
-        val top = pad + 4f
+        val top = pad + 2f
         arcRect.set(left, top, left + diameter, top + diameter)
 
-        val startAngle = 195f
-        val sweepTotal = 150f
+        val startAngle = 150f
+        val sweepTotal = 240f
 
         trackPaint.color = trackColor
         trackPaint.strokeWidth = strokeWidth
@@ -110,7 +110,7 @@ class ArcGaugeView @JvmOverloads constructor(
         // Wskazówka
         val cx = arcRect.centerX()
         val cy = arcRect.centerY()
-        val needleLength = diameter * 0.36f
+        val needleLength = diameter * 0.34f
         val angleRad = Math.toRadians((startAngle + valueSweep).toDouble())
         val nx = cx + needleLength * cos(angleRad).toFloat()
         val ny = cy + needleLength * sin(angleRad).toFloat()
