@@ -18,7 +18,10 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.graphics.drawable.ClipDrawable
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.net.Uri
@@ -452,6 +455,64 @@ class MainActivity : AppCompatActivity() {
         runSplashLoadingAnimation()
     }
 
+    private fun showStyledCardDialog(customView: View, cancelable: Boolean = true): AlertDialog {
+        val dialog = AlertDialog.Builder(this)
+            .setView(customView)
+            .setCancelable(cancelable)
+            .create()
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        dialog.show()
+        return dialog
+    }
+
+    private fun styleModernSeekBar(seekBar: SeekBar, accentColor: Int, dark: Boolean) {
+        val density = resources.displayMetrics.density
+        val trackHeight = (8 * density).toInt()
+        val thumbSize = (22 * density).toInt()
+
+        val bgTrack = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = trackHeight / 2f
+            setColor(Color.parseColor(if (dark) "#263248" else "#E2E8F0"))
+            setSize(-1, trackHeight)
+        }
+
+        val progressFill = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = trackHeight / 2f
+            setColor(accentColor)
+            setSize(-1, trackHeight)
+        }
+
+        val clipProgress = ClipDrawable(
+            progressFill,
+            Gravity.START,
+            ClipDrawable.HORIZONTAL
+        )
+
+        val layerDrawable = LayerDrawable(arrayOf(bgTrack, clipProgress)).apply {
+            setId(0, android.R.id.background)
+            setId(1, android.R.id.progress)
+        }
+
+        val thumb = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setSize(thumbSize, thumbSize)
+            setColor(Color.WHITE)
+            setStroke((3 * density).toInt(), accentColor)
+        }
+
+        seekBar.progressDrawable = layerDrawable
+        seekBar.thumb = thumb
+        seekBar.splitTrack = false
+        seekBar.setPadding(
+            (10 * density).toInt(),
+            (8 * density).toInt(),
+            (10 * density).toInt(),
+            (8 * density).toInt()
+        )
+    }
+
     private fun setPanelVisibilityAnimated(view: View, show: Boolean) {
         if (show) {
             if (view.visibility != View.VISIBLE) {
@@ -599,27 +660,107 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showThresholdsDialog() {
+        val dark = resolveDarkTheme()
         val density = resources.displayMetrics.density
-        val pad = (16 * density).toInt()
-        val box = LinearLayout(this).apply {
+        val pad = (18 * density).toInt()
+        val cardPad = (12 * density).toInt()
+
+        val dialogBg = Color.parseColor(if (dark) "#131A2A" else "#FFFFFF")
+        val dialogStroke = Color.parseColor(if (dark) "#334155" else "#CBD5E1")
+        val subCardBg = Color.parseColor(if (dark) "#1A2336" else "#F8FAFC")
+        val subCardStroke = Color.parseColor(if (dark) "#263248" else "#E2E8F0")
+        val textPrimary = Color.parseColor(if (dark) "#F9FAFB" else "#111827")
+        val textSecondary = Color.parseColor(if (dark) "#9CA3AF" else "#64748B")
+
+        val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad, pad, pad)
         }
+        styleRoundedCard(root, fillColor = dialogBg, strokeColor = dialogStroke, radiusDp = 20f)
 
-        fun makeSeekRow(title: String, minVal: Int, maxVal: Int, step: Int, current: Int, onChange: (Int) -> Unit) {
+        val titleTv = TextView(this).apply {
+            text = "🚨 Progi ostrzegawcze"
+            textSize = 18f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(textPrimary)
+        }
+
+        val subTv = TextView(this).apply {
+            text = "Przesuń suwaki, aby ustawić alarm dźwiękowy dla silnika A20DTH."
+            textSize = 12.5f
+            setTextColor(textSecondary)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = (4 * density).toInt()
+                bottomMargin = (12 * density).toInt()
+            }
+        }
+
+        root.addView(titleTv)
+        root.addView(subTv)
+
+        fun makePrettySeekCard(
+            title: String,
+            unit: String,
+            minVal: Int,
+            maxVal: Int,
+            step: Int,
+            current: Int,
+            accentHex: String,
+            onChange: (Int) -> Unit
+        ) {
+            val accentColor = Color.parseColor(accentHex)
             val steps = ((maxVal - minVal) / step).coerceAtLeast(1)
-            val label = TextView(this).apply {
-                text = "$title: $current"
+
+            val itemCard = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(cardPad, (10 * density).toInt(), cardPad, (10 * density).toInt())
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = (9 * density).toInt() }
+            }
+            styleRoundedCard(itemCard, fillColor = subCardBg, strokeColor = subCardStroke, radiusDp = 14f)
+
+            val topRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+
+            val labelTv = TextView(this).apply {
+                text = title
                 textSize = 13.5f
                 setTypeface(typeface, Typeface.BOLD)
+                setTextColor(textPrimary)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             }
+
+            val badgeTv = TextView(this).apply {
+                text = "$current $unit"
+                textSize = 13f
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(accentColor)
+                setPadding((10 * density).toInt(), (3 * density).toInt(), (10 * density).toInt(), (3 * density).toInt())
+            }
+            val badgeFill = Color.argb(36, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor))
+            styleRoundedCard(badgeTv, fillColor = badgeFill, strokeColor = accentColor, radiusDp = 10f)
+
+            topRow.addView(labelTv)
+            topRow.addView(badgeTv)
+
             val sb = SeekBar(this).apply {
                 max = steps
                 progress = ((current - minVal) / step).coerceIn(0, steps)
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = (6 * density).toInt() }
                 setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                     override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                         val v = minVal + (progress * step)
-                        label.text = "$title: $v"
+                        badgeTv.text = "$v $unit"
                         onChange(v)
                     }
 
@@ -627,8 +768,11 @@ class MainActivity : AppCompatActivity() {
                     override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
                 })
             }
-            box.addView(label)
-            box.addView(sb)
+            styleModernSeekBar(sb, accentColor = accentColor, dark = dark)
+
+            itemCard.addView(topRow)
+            itemCard.addView(sb)
+            root.addView(itemCard)
         }
 
         var tmpSoot = alertSootThreshold
@@ -636,15 +780,51 @@ class MainActivity : AppCompatActivity() {
         var tmpOil = alertOilThreshold
         var tmpEgt = alertEgtThreshold
 
-        makeSeekRow("Zapełnienie DPF (%)", 50, 99, 1, tmpSoot) { tmpSoot = it }
-        makeSeekRow("Temp. płynu (°C)", 85, 130, 1, tmpCoolant) { tmpCoolant = it }
-        makeSeekRow("Temp. oleju (°C)", 95, 155, 1, tmpOil) { tmpOil = it }
-        makeSeekRow("Temp. spalin EGT (°C)", 500, 850, 10, tmpEgt) { tmpEgt = it }
+        makePrettySeekCard("🫧 Zapełnienie DPF", "%", 50, 99, 1, tmpSoot, "#F59E0B") { tmpSoot = it }
+        makePrettySeekCard("🌡️ Temp. płynu chłod.", "°C", 85, 130, 1, tmpCoolant, "#3B82F6") { tmpCoolant = it }
+        makePrettySeekCard("🛢️ Temp. oleju silnik.", "°C", 95, 155, 1, tmpOil, "#EA580C") { tmpOil = it }
+        makePrettySeekCard("🔥 Temp. spalin EGT", "°C", 500, 850, 10, tmpEgt, "#EF4444") { tmpEgt = it }
 
-        AlertDialog.Builder(this)
-            .setTitle("Progi ostrzegawcze")
-            .setView(box)
-            .setPositiveButton("Zapisz") { _, _ ->
+        var dialogRef: AlertDialog? = null
+
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = (6 * density).toInt() }
+        }
+
+        val cancelBtn = Button(this).apply {
+            text = "Anuluj"
+            setAllCaps(false)
+            textSize = 14f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(textPrimary)
+            backgroundTintList = null
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                rightMargin = (6 * density).toInt()
+            }
+            setOnClickListener { dialogRef?.dismiss() }
+        }
+        styleRoundedCard(
+            cancelBtn,
+            fillColor = Color.parseColor(if (dark) "#263248" else "#E2E8F0"),
+            strokeColor = subCardStroke,
+            radiusDp = 12f
+        )
+
+        val saveBtn = Button(this).apply {
+            text = "✓ Zapisz progi"
+            setAllCaps(false)
+            textSize = 14f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            backgroundTintList = null
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                leftMargin = (6 * density).toInt()
+            }
+            setOnClickListener {
                 alertSootThreshold = tmpSoot
                 alertCoolantThreshold = tmpCoolant
                 alertOilThreshold = tmpOil
@@ -652,9 +832,21 @@ class MainActivity : AppCompatActivity() {
                 saveCalibrationAndThresholds()
                 updateCalibrationAndThresholdsUi()
                 appendLog("Zaktualizowano progi ostrzegawcze.")
+                dialogRef?.dismiss()
             }
-            .setNegativeButton("Anuluj", null)
-            .show()
+        }
+        styleRoundedCard(
+            saveBtn,
+            fillColor = Color.parseColor("#2563EB"),
+            strokeColor = Color.parseColor("#1D4ED8"),
+            radiusDp = 12f
+        )
+
+        btnRow.addView(cancelBtn)
+        btnRow.addView(saveBtn)
+        root.addView(btnRow)
+
+        dialogRef = showStyledCardDialog(root)
     }
 
     private fun exportTripHistoryToCsv() {
@@ -887,29 +1079,62 @@ class MainActivity : AppCompatActivity() {
     private fun showDtcResultsWindow(codes: List<String>, statusNote: String) {
         val dark = resolveDarkTheme()
         val density = resources.displayMetrics.density
-        val pad = (16 * density).toInt()
+        val pad = (18 * density).toInt()
+        val cardPad = (13 * density).toInt()
 
-        val cardBg = Color.parseColor(if (dark) "#1A2336" else "#F3F4F6")
-        val cardStroke = Color.parseColor(if (dark) "#334155" else "#D1D5DB")
+        val dialogBg = Color.parseColor(if (dark) "#131A2A" else "#FFFFFF")
+        val dialogStroke = Color.parseColor(if (dark) "#334155" else "#CBD5E1")
+        val cardBg = Color.parseColor(if (dark) "#1A2336" else "#F8FAFC")
+        val cardStroke = Color.parseColor(if (dark) "#2E3D59" else "#E2E8F0")
         val textPrimary = Color.parseColor(if (dark) "#F9FAFB" else "#111827")
-        val textSecondary = Color.parseColor(if (dark) "#9CA3AF" else "#4B5563")
-        val saveBtnTint = Color.parseColor(if (dark) "#2563EB" else "#1D4ED8")
-        val clearBtnTint = Color.parseColor(if (dark) "#991B1B" else "#DC2626")
+        val textSecondary = Color.parseColor(if (dark) "#9CA3AF" else "#64748B")
 
         val scrollView = ScrollView(this)
         val rootBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad, pad, pad)
         }
+        styleRoundedCard(rootBox, fillColor = dialogBg, strokeColor = dialogStroke, radiusDp = 20f)
+
+        val headerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        val titleTv = TextView(this).apply {
+            text = "⚠️ Kody błędów DTC"
+            textSize = 18f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(textPrimary)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+
+        val countBadge = TextView(this).apply {
+            text = "${codes.size}"
+            textSize = 13f
+            setTypeface(typeface, Typeface.BOLD)
+            val badgeCol = if (codes.isEmpty()) Color.parseColor("#16A34A") else Color.parseColor("#DC2626")
+            setTextColor(badgeCol)
+            setPadding((10 * density).toInt(), (3 * density).toInt(), (10 * density).toInt(), (3 * density).toInt())
+            val badgeFill = Color.argb(36, Color.red(badgeCol), Color.green(badgeCol), Color.blue(badgeCol))
+            styleRoundedCard(this, fillColor = badgeFill, strokeColor = badgeCol, radiusDp = 10f)
+        }
+
+        headerRow.addView(titleTv)
+        headerRow.addView(countBadge)
+        rootBox.addView(headerRow)
 
         val infoTv = TextView(this).apply {
-            text = "$statusNote\nDotknij dowolny kod, aby wyszukać go w Google."
+            text = "$statusNote · Dotknij błąd, aby wyszukać w Google."
             textSize = 12.5f
             setTextColor(textSecondary)
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = (10 * density).toInt() }
+            ).apply {
+                topMargin = (4 * density).toInt()
+                bottomMargin = (12 * density).toInt()
+            }
         }
         rootBox.addView(infoTv)
 
@@ -921,49 +1146,49 @@ class MainActivity : AppCompatActivity() {
                 textSize = 14f
                 setTypeface(typeface, Typeface.BOLD)
                 setTextColor(textPrimary)
-                setPadding(pad, pad, pad, pad)
+                setPadding(cardPad, cardPad, cardPad, cardPad)
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
                 ).apply { bottomMargin = (12 * density).toInt() }
             }
-            styleRoundedCard(emptyTv, fillColor = cardBg, strokeColor = cardStroke, radiusDp = 12f)
+            styleRoundedCard(emptyTv, fillColor = cardBg, strokeColor = cardStroke, radiusDp = 14f)
             rootBox.addView(emptyTv)
         } else {
             codes.forEachIndexed { idx, code ->
                 val codeRow = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    setPadding(pad, (12 * density).toInt(), pad, (12 * density).toInt())
+                    setPadding(cardPad, (11 * density).toInt(), cardPad, (11 * density).toInt())
                     layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT
                     ).apply { bottomMargin = (8 * density).toInt() }
                     setOnClickListener { openGoogleSearchForDtc(code) }
                 }
-                styleRoundedCard(codeRow, fillColor = cardBg, strokeColor = cardStroke, radiusDp = 12f)
+                styleRoundedCard(codeRow, fillColor = cardBg, strokeColor = cardStroke, radiusDp = 14f)
 
                 val codeTv = TextView(this).apply {
                     text = "${idx + 1}. $code"
                     textSize = 16f
                     setTypeface(typeface, Typeface.BOLD)
                     setTextColor(textPrimary)
-                    layoutParams = LinearLayout.LayoutParams(
-                        0,
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                        1f
-                    )
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 }
 
-                val searchTv = TextView(this).apply {
+                val googlePill = TextView(this).apply {
                     text = "🔎 Google ↗"
-                    textSize = 13f
+                    textSize = 12.5f
                     setTypeface(typeface, Typeface.BOLD)
-                    setTextColor(Color.parseColor(if (dark) "#60A5FA" else "#2563EB"))
+                    val gCol = Color.parseColor(if (dark) "#60A5FA" else "#2563EB")
+                    setTextColor(gCol)
+                    setPadding((10 * density).toInt(), (4 * density).toInt(), (10 * density).toInt(), (4 * density).toInt())
+                    val gFill = Color.argb(32, Color.red(gCol), Color.green(gCol), Color.blue(gCol))
+                    styleRoundedCard(this, fillColor = gFill, strokeColor = gCol, radiusDp = 10f)
                 }
 
                 codeRow.addView(codeTv)
-                codeRow.addView(searchTv)
+                codeRow.addView(googlePill)
                 rootBox.addView(codeRow)
             }
         }
@@ -973,48 +1198,74 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = (6 * density).toInt() }
+            ).apply { topMargin = (4 * density).toInt() }
         }
 
         val btnSaveCodes = Button(this).apply {
-            text = "💾 Zapisz błędy"
+            text = "💾 Zapisz"
             setAllCaps(false)
-            textSize = 13f
+            textSize = 13.5f
+            setTypeface(typeface, Typeface.BOLD)
             setTextColor(Color.WHITE)
-            backgroundTintList = ColorStateList.valueOf(saveBtnTint)
-            layoutParams = LinearLayout.LayoutParams(
-                0,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                1f
-            ).apply { rightMargin = (6 * density).toInt() }
+            backgroundTintList = null
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                rightMargin = (5 * density).toInt()
+            }
             setOnClickListener { saveDtcCodesToFile(codes) }
         }
+        styleRoundedCard(
+            btnSaveCodes,
+            fillColor = Color.parseColor("#2563EB"),
+            strokeColor = Color.parseColor("#1D4ED8"),
+            radiusDp = 12f
+        )
 
         val btnClearInModal = Button(this).apply {
-            text = "🧹 Kasuj błędy"
+            text = "🧹 Kasuj"
             setAllCaps(false)
-            textSize = 13f
+            textSize = 13.5f
+            setTypeface(typeface, Typeface.BOLD)
             setTextColor(Color.WHITE)
-            backgroundTintList = ColorStateList.valueOf(clearBtnTint)
-            layoutParams = LinearLayout.LayoutParams(
-                0,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                1f
-            ).apply { leftMargin = (6 * density).toInt() }
+            backgroundTintList = null
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                leftMargin = (5 * density).toInt()
+                rightMargin = (5 * density).toInt()
+            }
             setOnClickListener { confirmClearDtcCodes(parentDialogToDismiss = dialogRef) }
         }
+        styleRoundedCard(
+            btnClearInModal,
+            fillColor = Color.parseColor("#DC2626"),
+            strokeColor = Color.parseColor("#B91C1C"),
+            radiusDp = 12f
+        )
+
+        val btnCloseModal = Button(this).apply {
+            text = "✕ Zamknij"
+            setAllCaps(false)
+            textSize = 13.5f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(textPrimary)
+            backgroundTintList = null
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                leftMargin = (5 * density).toInt()
+            }
+            setOnClickListener { dialogRef?.dismiss() }
+        }
+        styleRoundedCard(
+            btnCloseModal,
+            fillColor = Color.parseColor(if (dark) "#263248" else "#E2E8F0"),
+            strokeColor = cardStroke,
+            radiusDp = 12f
+        )
 
         actionRow.addView(btnSaveCodes)
         actionRow.addView(btnClearInModal)
+        actionRow.addView(btnCloseModal)
         rootBox.addView(actionRow)
 
         scrollView.addView(rootBox)
-
-        dialogRef = AlertDialog.Builder(this)
-            .setTitle("⚠️ Kody błędów DTC (${codes.size})")
-            .setView(scrollView)
-            .setPositiveButton("Zamknij") { d, _ -> d.dismiss() }
-            .show()
+        dialogRef = showStyledCardDialog(scrollView)
     }
 
     private fun openGoogleSearchForDtc(code: String) {
@@ -1076,7 +1327,7 @@ class MainActivity : AppCompatActivity() {
         while (i + 1 < hexBytes.size) {
             val b1 = hexBytes[i]
             val b2 = hexBytes[i + 1]
-            if ((b1 == 0x43 || b1 == 0x47)) {
+            if (b1 == 0x43 || b1 == 0x47) {
                 i += 1
                 continue
             }
@@ -1106,10 +1357,76 @@ class MainActivity : AppCompatActivity() {
             appendLog("Najpierw połącz się z ELM327.")
             return
         }
-        AlertDialog.Builder(this)
-            .setTitle("Skasować kody błędów DTC (Mode 04)?")
-            .setMessage("Spowoduje to wyczyszczenie zapisanych kodów błędów i zgaszenie kontrolki MIL w ECU.")
-            .setPositiveButton("Kasuj") { _, _ ->
+        val dark = resolveDarkTheme()
+        val density = resources.displayMetrics.density
+        val pad = (18 * density).toInt()
+        val dialogBg = Color.parseColor(if (dark) "#131A2A" else "#FFFFFF")
+        val dialogStroke = Color.parseColor(if (dark) "#334155" else "#CBD5E1")
+        val textPrimary = Color.parseColor(if (dark) "#F9FAFB" else "#111827")
+        val textSecondary = Color.parseColor(if (dark) "#9CA3AF" else "#64748B")
+
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad, pad, pad)
+        }
+        styleRoundedCard(box, fillColor = dialogBg, strokeColor = dialogStroke, radiusDp = 20f)
+
+        val titleTv = TextView(this).apply {
+            text = "🧹 Kasowanie kodów DTC (04)"
+            textSize = 17.5f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(textPrimary)
+        }
+        val msgTv = TextView(this).apply {
+            text = "Spowoduje to wyczyszczenie zapisanych kodów błędów i zgaszenie kontrolki MIL w ECU."
+            textSize = 13f
+            setTextColor(textSecondary)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = (6 * density).toInt()
+                bottomMargin = (14 * density).toInt()
+            }
+        }
+
+        var confirmDialogRef: AlertDialog? = null
+
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+
+        val cancelBtn = Button(this).apply {
+            text = "Anuluj"
+            setAllCaps(false)
+            textSize = 13.5f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(textPrimary)
+            backgroundTintList = null
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                rightMargin = (6 * density).toInt()
+            }
+            setOnClickListener { confirmDialogRef?.dismiss() }
+        }
+        styleRoundedCard(
+            cancelBtn,
+            fillColor = Color.parseColor(if (dark) "#263248" else "#E2E8F0"),
+            strokeColor = dialogStroke,
+            radiusDp = 12f
+        )
+
+        val clearBtn = Button(this).apply {
+            text = "🧹 Kasuj błędy"
+            setAllCaps(false)
+            textSize = 13.5f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            backgroundTintList = null
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                leftMargin = (6 * density).toInt()
+            }
+            setOnClickListener {
+                confirmDialogRef?.dismiss()
                 lifecycleScope.launch {
                     val res = sendTimedObdCommand("04")
                     res.onSuccess {
@@ -1123,8 +1440,21 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             }
-            .setNegativeButton("Anuluj", null)
-            .show()
+        }
+        styleRoundedCard(
+            clearBtn,
+            fillColor = Color.parseColor("#DC2626"),
+            strokeColor = Color.parseColor("#B91C1C"),
+            radiusDp = 12f
+        )
+
+        btnRow.addView(cancelBtn)
+        btnRow.addView(clearBtn)
+        box.addView(titleTv)
+        box.addView(msgTv)
+        box.addView(btnRow)
+
+        confirmDialogRef = showStyledCardDialog(box)
     }
 
     private fun buildFuelTripTabView() {
@@ -2203,7 +2533,9 @@ class MainActivity : AppCompatActivity() {
         if (::tvFuelFactorLabel.isInitialized) {
             tvFuelFactorLabel.setTextColor(textPrimary)
             tvThresholdsSummary.setTextColor(textMedium)
+            styleModernSeekBar(seekBarFuelFactor, Color.parseColor("#10B981"), dark)
         }
+        styleModernSeekBar(binding.seekBarSoundVolume, Color.parseColor("#3B82F6"), dark)
 
         binding.settingsDivider.setBackgroundColor(settingsDividerCol)
         binding.soundDivider.setBackgroundColor(settingsDividerCol)
@@ -2430,18 +2762,97 @@ class MainActivity : AppCompatActivity() {
             appendLog("Historia tras jest już pusta.")
             return
         }
-        AlertDialog.Builder(this)
-            .setTitle("Wyczyścić historię tras?")
-            .setMessage("Usunie to wszystkie zapisane trasy (${tripHistory.size}).")
-            .setPositiveButton("Wyczyść") { _, _ ->
+        val dark = resolveDarkTheme()
+        val density = resources.displayMetrics.density
+        val pad = (18 * density).toInt()
+        val dialogBg = Color.parseColor(if (dark) "#131A2A" else "#FFFFFF")
+        val dialogStroke = Color.parseColor(if (dark) "#334155" else "#CBD5E1")
+        val textPrimary = Color.parseColor(if (dark) "#F9FAFB" else "#111827")
+        val textSecondary = Color.parseColor(if (dark) "#9CA3AF" else "#64748B")
+
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad, pad, pad)
+        }
+        styleRoundedCard(box, fillColor = dialogBg, strokeColor = dialogStroke, radiusDp = 20f)
+
+        val titleTv = TextView(this).apply {
+            text = "🗂️ Wyczyścić historię tras?"
+            textSize = 17.5f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(textPrimary)
+        }
+        val msgTv = TextView(this).apply {
+            text = "Usunie to wszystkie zapisane trasy (${tripHistory.size})."
+            textSize = 13f
+            setTextColor(textSecondary)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = (6 * density).toInt()
+                bottomMargin = (14 * density).toInt()
+            }
+        }
+
+        var dialogRef: AlertDialog? = null
+
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+
+        val cancelBtn = Button(this).apply {
+            text = "Anuluj"
+            setAllCaps(false)
+            textSize = 13.5f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(textPrimary)
+            backgroundTintList = null
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                rightMargin = (6 * density).toInt()
+            }
+            setOnClickListener { dialogRef?.dismiss() }
+        }
+        styleRoundedCard(
+            cancelBtn,
+            fillColor = Color.parseColor(if (dark) "#263248" else "#E2E8F0"),
+            strokeColor = dialogStroke,
+            radiusDp = 12f
+        )
+
+        val clearBtn = Button(this).apply {
+            text = "Wyczyść"
+            setAllCaps(false)
+            textSize = 13.5f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            backgroundTintList = null
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                leftMargin = (6 * density).toInt()
+            }
+            setOnClickListener {
                 tripHistory.clear()
                 prefs.edit().remove("trip_history_20").apply()
                 renderTripHistory()
                 updateTripUi()
                 appendLog("Wyczyszczono historię tras.")
+                dialogRef?.dismiss()
             }
-            .setNegativeButton("Anuluj", null)
-            .show()
+        }
+        styleRoundedCard(
+            clearBtn,
+            fillColor = Color.parseColor("#DC2626"),
+            strokeColor = Color.parseColor("#B91C1C"),
+            radiusDp = 12f
+        )
+
+        btnRow.addView(cancelBtn)
+        btnRow.addView(clearBtn)
+        box.addView(titleTv)
+        box.addView(msgTv)
+        box.addView(btnRow)
+
+        dialogRef = showStyledCardDialog(box)
     }
 
     private fun runSplashLoadingAnimation() {
@@ -2504,23 +2915,94 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        val labels = bonded.map { dev ->
-            val name = dev.name ?: "Nieznane urządzenie"
-            val mark = if (dev.address.equals(lastSavedDeviceAddress, ignoreCase = true)) " ★ ostatnie" else ""
-            "$name (${dev.address})$mark"
-        }.toTypedArray()
+        val dark = resolveDarkTheme()
+        val density = resources.displayMetrics.density
+        val pad = (18 * density).toInt()
+        val dialogBg = Color.parseColor(if (dark) "#131A2A" else "#FFFFFF")
+        val dialogStroke = Color.parseColor(if (dark) "#334155" else "#CBD5E1")
+        val rowBg = Color.parseColor(if (dark) "#1A2336" else "#F8FAFC")
+        val rowStroke = Color.parseColor(if (dark) "#2E3D59" else "#E2E8F0")
+        val textPrimary = Color.parseColor(if (dark) "#F9FAFB" else "#111827")
+        val textSecondary = Color.parseColor(if (dark) "#9CA3AF" else "#64748B")
 
-        AlertDialog.Builder(this)
-            .setTitle("Wybierz urządzenie Bluetooth")
-            .setItems(labels) { _, which ->
-                val chosen = bonded[which]
-                selectedDevice = chosen
-                saveLastDevice(chosen)
-                updateConnectionUi()
-                connectToDevice(chosen)
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad, pad, pad)
+        }
+        styleRoundedCard(box, fillColor = dialogBg, strokeColor = dialogStroke, radiusDp = 20f)
+
+        val titleTv = TextView(this).apply {
+            text = "🔌 Wybierz urządzenie Bluetooth"
+            textSize = 17.5f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(textPrimary)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = (10 * density).toInt() }
+        }
+        box.addView(titleTv)
+
+        var dialogRef: AlertDialog? = null
+
+        bonded.forEach { dev ->
+            val name = dev.name ?: "Nieznane urządzenie"
+            val isLast = dev.address.equals(lastSavedDeviceAddress, ignoreCase = true)
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding((12 * density).toInt(), (10 * density).toInt(), (12 * density).toInt(), (10 * density).toInt())
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = (8 * density).toInt() }
+                setOnClickListener {
+                    dialogRef?.dismiss()
+                    selectedDevice = dev
+                    saveLastDevice(dev)
+                    updateConnectionUi()
+                    connectToDevice(dev)
+                }
             }
-            .setNegativeButton("Anuluj", null)
-            .show()
+            styleRoundedCard(row, fillColor = rowBg, strokeColor = rowStroke, radiusDp = 12f)
+
+            val nameTv = TextView(this).apply {
+                text = if (isLast) "$name ★ ostatnie" else name
+                textSize = 14.5f
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(textPrimary)
+            }
+            val addrTv = TextView(this).apply {
+                text = dev.address
+                textSize = 12f
+                setTextColor(textSecondary)
+            }
+            row.addView(nameTv)
+            row.addView(addrTv)
+            box.addView(row)
+        }
+
+        val cancelBtn = Button(this).apply {
+            text = "Anuluj"
+            setAllCaps(false)
+            textSize = 13.5f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(textPrimary)
+            backgroundTintList = null
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = (4 * density).toInt() }
+            setOnClickListener { dialogRef?.dismiss() }
+        }
+        styleRoundedCard(
+            cancelBtn,
+            fillColor = Color.parseColor(if (dark) "#263248" else "#E2E8F0"),
+            strokeColor = rowStroke,
+            radiusDp = 12f
+        )
+        box.addView(cancelBtn)
+
+        dialogRef = showStyledCardDialog(box)
     }
 
     @SuppressLint("MissingPermission")
