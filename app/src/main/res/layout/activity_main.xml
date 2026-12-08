@@ -375,15 +375,14 @@
                 android:textSize="12sp" />
 
             <ProgressBar
-                android:id="@+id/progressBarDpf"
+                android:id="@+id/dpfProgressBar"
                 style="?android:attr/progressBarStyleHorizontal"
                 android:layout_width="match_parent"
                 android:layout_height="14dp"
-                android:layout_marginTop="12dp"
+                android:layout_marginTop="8dp"
                 android:max="100"
                 android:progress="0"
-                android:progressBackgroundTint="#E2E8F0"
-                android:progressTint="#16A34A" />
+                android:progressDrawable="@drawable/dpf_progress_bar" />
 
             <LinearLayout
                 android:layout_width="match_parent"
