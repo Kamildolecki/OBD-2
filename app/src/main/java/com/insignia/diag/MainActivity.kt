@@ -15,8 +15,13 @@ import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
+import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
@@ -26,6 +31,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.insignia.diag.databinding.ActivityMainBinding
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -80,6 +86,7 @@ class MainActivity : AppCompatActivity() {
     private var reconnectWatchdogJob: Job? = null
     private var isDpfCheckRunning = false
     private var isSettingsExpanded = false
+    private var isFuelSectionExpanded = true
     private var isBtTabExpanded = false
     private var isThemeTabExpanded = false
     private var isSoundTabExpanded = false
@@ -148,6 +155,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         binding.tvDpfStatusHint.visibility = View.GONE
+        binding.cardDpfWarning.visibility = View.GONE
 
         createNotificationChannels()
         requestNotificationsPermissionIfNeeded()
@@ -172,9 +180,17 @@ class MainActivity : AppCompatActivity() {
         loadTripHistory()
         renderTripHistory()
         updateTripUi()
+        updateFuelSectionVisibility()
         updateConnectionUi()
         updateLiveConnectionNotification()
         applyThemeNow()
+
+        val toggleFuelSection = View.OnClickListener {
+            isFuelSectionExpanded = !isFuelSectionExpanded
+            updateFuelSectionVisibility()
+        }
+        binding.tvInstantFuelTitle.setOnClickListener(toggleFuelSection)
+        binding.tvEngineStateBadge.setOnClickListener(toggleFuelSection)
 
         binding.btnToggleSettings.setOnClickListener {
             isSettingsExpanded = !isSettingsExpanded
@@ -349,6 +365,61 @@ class MainActivity : AppCompatActivity() {
         runSplashLoadingAnimation()
     }
 
+    private fun updateFuelSectionVisibility() {
+        val vis = if (isFuelSectionExpanded) View.VISIBLE else View.GONE
+        binding.tvInstantFuel100.visibility = vis
+        binding.tvInstantFuelUnit.visibility = vis
+        binding.tvFuelPerHour.visibility = vis
+        binding.tvMafInfo.visibility = vis
+        binding.tvTripElapsedTime.visibility = vis
+        binding.cardTripCurrent.visibility = vis
+        binding.cardLastTrip.visibility = vis
+        binding.cardTripHistory.visibility = vis
+
+        val arrow = if (isFuelSectionExpanded) "▲" else "▼"
+        binding.tvInstantFuelTitle.text = "🔥 SPALOWANIE / KOMPUTER PODRÓŻY $arrow"
+    }
+
+    private fun saveTripToPhoneFile(index: Int, trip: SavedTrip) {
+        val timeFormatted = formatTripDuration(trip.durationSec)
+        val distText = "%.1f km".format(trip.distanceKm).replace('.', ',')
+        val avgText = "%.1f l/100".format(trip.avgL100).replace('.', ',')
+        val fuelText = "%.2f l".format(trip.fuelLiters).replace('.', ',')
+        val safeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+        val fileName = "Insignia_Trasa_${index + 1}_$safeStamp.txt"
+
+        val content = buildString {
+            appendLine("Insignia Diag (2.0 CDTi A20DTH) - Zapis trasy")
+            appendLine("Pozycja w historii: #${index + 1}")
+            appendLine("Data i powód: ${trip.timestamp}")
+            appendLine("Dystans: $distText")
+            appendLine("Średnie spalanie: $avgText")
+            appendLine("Spalone paliwo: $fuelText")
+            appendLine("Czas trwania: $timeFormatted")
+        }
+
+        try {
+            val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            if (downloadsDir != null && (downloadsDir.exists() || downloadsDir.mkdirs())) {
+                val outFile = File(downloadsDir, fileName)
+                outFile.writeText(content, Charsets.UTF_8)
+                appendLog("Zapisano na telefonie w Pobrane: $fileName")
+                return
+            }
+        } catch (_: Exception) {
+            // Fallback do katalogu aplikacji poniżej
+        }
+
+        try {
+            val fallbackDir = getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS) ?: filesDir
+            val outFile = File(fallbackDir, fileName)
+            outFile.writeText(content, Charsets.UTF_8)
+            appendLog("Zapisano plik trasy: ${outFile.absolutePath}")
+        } catch (err: Exception) {
+            appendLog("Błąd zapisu trasy na telefonie: ${err.message}")
+        }
+    }
+
     private fun startReconnectWatchdog() {
         reconnectWatchdogJob?.cancel()
         reconnectWatchdogJob = lifecycleScope.launch {
@@ -378,7 +449,7 @@ class MainActivity : AppCompatActivity() {
         val liveChannel = NotificationChannel(
             CHANNEL_LIVE_ID,
             "Status połączenia i jazdy",
-            NotificationManager.IMPORTANCE_LOW
+            NotificationManager.IMPORTANCE_DEFAULT
         ).apply {
             description = "Stałe powiadomienie o połączeniu aplikacji z autem podczas jazdy"
         }
@@ -455,7 +526,7 @@ class MainActivity : AppCompatActivity() {
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setOnlyAlertOnce(true)
             .setOngoing(connected)
             .setAutoCancel(!connected)
@@ -756,6 +827,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyThemeNow() {
         val dark = resolveDarkTheme()
+        binding.cardDpfWarning.visibility = View.GONE
 
         val bgScreen = Color.parseColor(if (dark) "#0B0F19" else "#F3F4F6")
         val bgCard = Color.parseColor(if (dark) "#131A2A" else "#FFFFFF")
@@ -887,24 +959,6 @@ class MainActivity : AppCompatActivity() {
         )
         mediumTexts.forEach { it.setTextColor(textMedium) }
 
-        if (dark) {
-            styleRoundedCard(
-                binding.cardDpfWarning,
-                fillColor = Color.parseColor("#3B3212"),
-                strokeColor = Color.parseColor("#713F12")
-            )
-            binding.tvDpfWarningTitle.setTextColor(Color.parseColor("#FDE047"))
-            binding.tvDpfWarningBody.setTextColor(Color.parseColor("#FEF08A"))
-        } else {
-            styleRoundedCard(
-                binding.cardDpfWarning,
-                fillColor = Color.parseColor("#FEF9C3"),
-                strokeColor = Color.parseColor("#FDE047")
-            )
-            binding.tvDpfWarningTitle.setTextColor(Color.parseColor("#111827"))
-            binding.tvDpfWarningBody.setTextColor(Color.parseColor("#374151"))
-        }
-
         val rpmNeedleHex = if (dark) "#F9FAFB" else "#111827"
         binding.gaugeRpm.configure(min = 0f, max = 5000f, activeHex = rpmNeedleHex, dangerZone = true)
         binding.gaugeSpeed.configure(min = 0f, max = 240f, activeHex = "#3B82F6", dangerZone = false)
@@ -941,6 +995,7 @@ class MainActivity : AppCompatActivity() {
             btn.setTextColor(if (selected) Color.WHITE else inactiveBtnText)
         }
 
+        updateFuelSectionVisibility()
         updateSoundUi()
         updateConnectionUi()
         renderTripHistory()
@@ -1625,26 +1680,63 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
+        val density = resources.displayMetrics.density
+        val padH = (12 * density).toInt()
+        val padV = (10 * density).toInt()
+        val rowBg = if (dark) Color.parseColor("#1A2336") else Color.parseColor("#F9FAFB")
+        val rowStroke = if (dark) Color.parseColor("#263248") else Color.parseColor("#E5E7EB")
+        val btnBg = Color.parseColor(if (dark) "#2563EB" else "#1D4ED8")
+
         tripHistory.forEachIndexed { idx, trip ->
-            val row = TextView(this).apply {
+            val rowLayout = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(padH, padV, padH, padV)
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    bottomMargin = (8 * density).toInt()
+                }
+            }
+            styleRoundedCard(rowLayout, fillColor = rowBg, strokeColor = rowStroke, radiusDp = 10f)
+
+            val infoTv = TextView(this).apply {
                 val mins = trip.durationSec / 60L
                 text = "#${idx + 1} · ${trip.timestamp}\n" +
                     "🛣️ ${"%.1f".format(trip.distanceKm).replace('.', ',')} km  |  " +
-                    "📊 ${"%.1f".format(trip.avgL100).replace('.', ',')} l/100  |  " +
+                    "📊 ${"%.1f".format(trip.avgL100).replace('.', ',')} l/100\n" +
                     "⛽ ${"%.2f".format(trip.fuelLiters).replace('.', ',')} l  |  " +
                     "⏱️ ${mins} min"
                 setTextColor(Color.parseColor(if (dark) "#F9FAFB" else "#111827"))
                 textSize = 12f
-                setPadding(16, 12, 16, 12)
-                setBackgroundColor(
-                    if (dark) {
-                        if (idx % 2 == 0) Color.parseColor("#1A2336") else Color.parseColor("#161E2E")
-                    } else {
-                        if (idx % 2 == 0) Color.parseColor("#F9FAFB") else Color.parseColor("#F3F4F6")
-                    }
-                )
+                layoutParams = LinearLayout.LayoutParams(
+                    0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    1f
+                ).apply {
+                    rightMargin = (8 * density).toInt()
+                }
             }
-            binding.layoutTripHistoryItems.addView(row)
+
+            val saveBtn = Button(this).apply {
+                text = "💾 Zapisz"
+                textSize = 11f
+                setTextColor(Color.WHITE)
+                backgroundTintList = ColorStateList.valueOf(btnBg)
+                minWidth = 0
+                minimumWidth = 0
+                minHeight = 0
+                minimumHeight = 0
+                setPadding((10 * density).toInt(), (6 * density).toInt(), (10 * density).toInt(), (6 * density).toInt())
+                setOnClickListener {
+                    saveTripToPhoneFile(idx, trip)
+                }
+            }
+
+            rowLayout.addView(infoTv)
+            rowLayout.addView(saveBtn)
+            binding.layoutTripHistoryItems.addView(rowLayout)
         }
     }
 
