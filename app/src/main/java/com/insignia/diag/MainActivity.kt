@@ -614,7 +614,7 @@ class MainActivity : AppCompatActivity() {
             val emptyTv = TextView(this).apply {
                 text = "Brak zapisanych tras. Pojawią się tutaj (do 20 ostatnich)."
                 setTextColor(Color.parseColor("#6B7280"))
-                textSize = 12sp
+                textSize = 12f
             }
             binding.layoutTripHistoryContainer.addView(emptyTv)
             return
@@ -629,7 +629,7 @@ class MainActivity : AppCompatActivity() {
                     "⛽ ${"%.2f".format(trip.fuelLiters).replace('.', ',')} l  |  " +
                     "⏱️ ${mins} min"
                 setTextColor(Color.parseColor("#111827"))
-                textSize = 12sp
+                textSize = 12f
                 setPadding(16, 12, 16, 12)
                 setBackgroundColor(
                     if (idx % 2 == 0) Color.parseColor("#F9FAFB") else Color.parseColor("#F3F4F6")
