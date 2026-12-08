@@ -395,7 +395,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val activeTint = Color.parseColor(if (dark) "#2563EB" else "#1D4ED8")
-        val inactiveTint = Color.parseColor(if (dark) "#1E293B" else "#E5E7EB")
+        val inactiveTint = Color.parseColor(if (dark) "#273349" else "#F3F4F6")
         val inactiveText = Color.parseColor(if (dark) "#D1D5DB" else "#374151")
 
         if (!effectiveActive) {
@@ -518,18 +518,20 @@ class MainActivity : AppCompatActivity() {
 
         val bgScreen = Color.parseColor(if (dark) "#0B0F19" else "#F3F4F6")
         val bgCard = Color.parseColor(if (dark) "#131A2A" else "#FFFFFF")
-        val bgSoft = Color.parseColor(if (dark) "#1E293B" else "#F3F4F6")
+        val bgSettingsGroup = Color.parseColor(if (dark) "#1B2436" else "#E5E7EB")
+        val strokeSettingsGroup = Color.parseColor(if (dark) "#2E3D59" else "#D1D5DB")
+        val bgSoft = Color.parseColor(if (dark) "#273349" else "#F3F4F6")
         val textPrimary = Color.parseColor(if (dark) "#F9FAFB" else "#111827")
         val textSecondary = Color.parseColor(if (dark) "#9CA3AF" else "#6B7280")
         val textMedium = Color.parseColor(if (dark) "#E5E7EB" else "#374151")
         val dividerCol = Color.parseColor(if (dark) "#263248" else "#E5E7EB")
+        val settingsDividerCol = Color.parseColor(if (dark) "#2E3D59" else "#CBD5E1")
 
         binding.rootFrame.setBackgroundColor(bgScreen)
         binding.mainScrollView.setBackgroundColor(bgScreen)
 
         val cards = listOf(
             binding.cardTopHeader,
-            binding.layoutSettingsPanel,
             binding.cardRpm,
             binding.cardSpeed,
             binding.cardCoolant,
@@ -549,8 +551,14 @@ class MainActivity : AppCompatActivity() {
         )
         cards.forEach { styleRoundedCard(it, fillColor = bgCard, strokeColor = dividerCol) }
 
-        binding.settingsDivider.setBackgroundColor(dividerCol)
-        binding.soundDivider.setBackgroundColor(dividerCol)
+        styleRoundedCard(
+            binding.layoutSettingsPanel,
+            fillColor = bgSettingsGroup,
+            strokeColor = strokeSettingsGroup
+        )
+
+        binding.settingsDivider.setBackgroundColor(settingsDividerCol)
+        binding.soundDivider.setBackgroundColor(settingsDividerCol)
         binding.tvSelectedDevice.setBackgroundColor(bgSoft)
         binding.btnCycleTheme.setBackgroundColor(bgSoft)
         binding.btnDisconnect.backgroundTintList = ColorStateList.valueOf(bgSoft)
@@ -678,7 +686,7 @@ class MainActivity : AppCompatActivity() {
         binding.tvThemeHint.text = "Tryb: $modeLabel · Auto: dzień 06:00–19:00, noc 19:00–06:00"
 
         val activeBtnTint = Color.parseColor(if (dark) "#2563EB" else "#1D4ED8")
-        val inactiveBtnTint = Color.parseColor(if (dark) "#1E293B" else "#E5E7EB")
+        val inactiveBtnTint = Color.parseColor(if (dark) "#273349" else "#F3F4F6")
         val inactiveBtnText = Color.parseColor(if (dark) "#D1D5DB" else "#374151")
 
         listOf(
