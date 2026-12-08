@@ -21,6 +21,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioManager
 import android.media.ToneGenerator
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
@@ -33,6 +34,7 @@ import android.view.animation.DecelerateInterpolator
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.RemoteViews
+import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
@@ -43,6 +45,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.insignia.diag.databinding.ActivityMainBinding
 import java.io.File
+import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -111,13 +114,13 @@ class MainActivity : AppCompatActivity() {
     private var soundVolumePercent: Int = 85
     private var isUpdatingVolumeUi: Boolean = false
 
-    // Własne progi ostrzegawcze (3)
+    // Własne progi ostrzegawcze
     private var alertSootThreshold: Int = 85
     private var alertCoolantThreshold: Int = 105
     private var alertOilThreshold: Int = 125
     private var alertEgtThreshold: Int = 680
 
-    // Jakość połączenia ELM327 (3)
+    // Jakość połączenia ELM327
     private var lastRttMs: Long? = null
     private var obdOkCount: Int = 0
     private var obdErrCount: Int = 0
@@ -139,11 +142,12 @@ class MainActivity : AppCompatActivity() {
     private var lastOilTempC: Int? = null
     private var lastOilSourceLabel: String = "Oczekiwanie na odczyt"
 
-    // Dane diagnostyczne silnika A20DTH (1)
+    // Dane diagnostyczne silnika A20DTH
     private var lastRailPressureBar: Int? = null
     private var lastEgrPercent: Int? = null
     private var lastIatTempC: Int? = null
     private var minCrankVoltage: Double? = null
+    private var lastScannedDtcCodes: List<String> = emptyList()
     private var lastDtcSummary: String = "Brak odczytu DTC (dotknij „Skanuj DTC”)"
 
     // Dane interwału olejowego pobierane z ECU przez ELM327 (skala 0–30 000 km / 0–100%)
@@ -175,7 +179,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var dpfGroupToggleBtn: Button
     private lateinit var dpfGroupContent: LinearLayout
 
-    // Wysuwana grupa "Diagnostyka A20DTH & DTC" (1)
+    // Wysuwana grupa "Diagnostyka A20DTH & DTC"
     private lateinit var diagGroupToggleBtn: Button
     private lateinit var diagGroupPanel: LinearLayout
     private lateinit var tvDiagRailValue: TextView
@@ -186,7 +190,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnScanDtc: Button
     private lateinit var btnClearDtc: Button
 
-    // Kontrolki kalibracji spalania MAF oraz progów w ustawieniach (2 & 3)
+    // Kontrolki kalibracji spalania MAF oraz progów w ustawieniach
     private lateinit var tvFuelFactorLabel: TextView
     private lateinit var seekBarFuelFactor: SeekBar
     private lateinit var btnExportCsv: Button
@@ -514,7 +518,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // Skala 0.20..0.60 -> 40 kroków po 0.01 (progress 0..40)
         seekBarFuelFactor = SeekBar(this).apply {
             max = 40
             progress = ((dieselMafFuelFactor - 0.20) * 100.0).toInt().coerceIn(0, 40)
@@ -782,7 +785,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         btnClearDtc = Button(this).apply {
-            text = "🧹 Kasuj błędy (04)"
+            text = "🧹 Kasuj (04)"
             setAllCaps(false)
             textSize = 13f
             layoutParams = LinearLayout.LayoutParams(
@@ -790,7 +793,7 @@ class MainActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 1f
             ).apply { leftMargin = (6 * density).toInt() }
-            setOnClickListener { confirmClearDtcCodes() }
+            setOnClickListener { confirmClearDtcCodes(parentDialogToDismiss = null) }
         }
 
         btnRow.addView(btnScanDtc)
@@ -857,17 +860,19 @@ class MainActivity : AppCompatActivity() {
     private fun scanDtcCodesOnce() {
         if (!elmManager.isConnected()) {
             appendLog("Najpierw połącz się z ELM327.")
+            showDtcResultsWindow(codes = lastScannedDtcCodes, statusNote = "Tryb podglądu (brak połączenia BT)")
             return
         }
         lifecycleScope.launch {
             val codes = mutableListOf<String>()
             for (modeCmd in listOf("03", "07")) {
-                val res = elmManager.sendCommand(modeCmd)
+                val res = sendTimedObdCommand(modeCmd)
                 res.onSuccess { raw ->
                     codes.addAll(parseStandardDtcCodes(raw))
                 }
             }
             val unique = codes.distinct()
+            lastScannedDtcCodes = unique
             lastDtcSummary = if (unique.isEmpty()) {
                 "Brak zapisanych błędów (03/07)"
             } else {
@@ -875,6 +880,187 @@ class MainActivity : AppCompatActivity() {
             }
             updateDiagGroupUi()
             appendLog("Skan DTC zakończony: $lastDtcSummary")
+            showDtcResultsWindow(codes = unique, statusNote = "Odczytano tryby 03 + 07")
+        }
+    }
+
+    private fun showDtcResultsWindow(codes: List<String>, statusNote: String) {
+        val dark = resolveDarkTheme()
+        val density = resources.displayMetrics.density
+        val pad = (16 * density).toInt()
+
+        val cardBg = Color.parseColor(if (dark) "#1A2336" else "#F3F4F6")
+        val cardStroke = Color.parseColor(if (dark) "#334155" else "#D1D5DB")
+        val textPrimary = Color.parseColor(if (dark) "#F9FAFB" else "#111827")
+        val textSecondary = Color.parseColor(if (dark) "#9CA3AF" else "#4B5563")
+        val saveBtnTint = Color.parseColor(if (dark) "#2563EB" else "#1D4ED8")
+        val clearBtnTint = Color.parseColor(if (dark) "#991B1B" else "#DC2626")
+
+        val scrollView = ScrollView(this)
+        val rootBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad, pad, pad)
+        }
+
+        val infoTv = TextView(this).apply {
+            text = "$statusNote\nDotknij dowolny kod, aby wyszukać go w Google."
+            textSize = 12.5f
+            setTextColor(textSecondary)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = (10 * density).toInt() }
+        }
+        rootBox.addView(infoTv)
+
+        var dialogRef: AlertDialog? = null
+
+        if (codes.isEmpty()) {
+            val emptyTv = TextView(this).apply {
+                text = "✅ Brak aktywnych ani oczekujących kodów błędów."
+                textSize = 14f
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(textPrimary)
+                setPadding(pad, pad, pad, pad)
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = (12 * density).toInt() }
+            }
+            styleRoundedCard(emptyTv, fillColor = cardBg, strokeColor = cardStroke, radiusDp = 12f)
+            rootBox.addView(emptyTv)
+        } else {
+            codes.forEachIndexed { idx, code ->
+                val codeRow = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(pad, (12 * density).toInt(), pad, (12 * density).toInt())
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { bottomMargin = (8 * density).toInt() }
+                    setOnClickListener { openGoogleSearchForDtc(code) }
+                }
+                styleRoundedCard(codeRow, fillColor = cardBg, strokeColor = cardStroke, radiusDp = 12f)
+
+                val codeTv = TextView(this).apply {
+                    text = "${idx + 1}. $code"
+                    textSize = 16f
+                    setTypeface(typeface, Typeface.BOLD)
+                    setTextColor(textPrimary)
+                    layoutParams = LinearLayout.LayoutParams(
+                        0,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        1f
+                    )
+                }
+
+                val searchTv = TextView(this).apply {
+                    text = "🔎 Google ↗"
+                    textSize = 13f
+                    setTypeface(typeface, Typeface.BOLD)
+                    setTextColor(Color.parseColor(if (dark) "#60A5FA" else "#2563EB"))
+                }
+
+                codeRow.addView(codeTv)
+                codeRow.addView(searchTv)
+                rootBox.addView(codeRow)
+            }
+        }
+
+        val actionRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = (6 * density).toInt() }
+        }
+
+        val btnSaveCodes = Button(this).apply {
+            text = "💾 Zapisz błędy"
+            setAllCaps(false)
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            backgroundTintList = ColorStateList.valueOf(saveBtnTint)
+            layoutParams = LinearLayout.LayoutParams(
+                0,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                1f
+            ).apply { rightMargin = (6 * density).toInt() }
+            setOnClickListener { saveDtcCodesToFile(codes) }
+        }
+
+        val btnClearInModal = Button(this).apply {
+            text = "🧹 Kasuj błędy"
+            setAllCaps(false)
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            backgroundTintList = ColorStateList.valueOf(clearBtnTint)
+            layoutParams = LinearLayout.LayoutParams(
+                0,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                1f
+            ).apply { leftMargin = (6 * density).toInt() }
+            setOnClickListener { confirmClearDtcCodes(parentDialogToDismiss = dialogRef) }
+        }
+
+        actionRow.addView(btnSaveCodes)
+        actionRow.addView(btnClearInModal)
+        rootBox.addView(actionRow)
+
+        scrollView.addView(rootBox)
+
+        dialogRef = AlertDialog.Builder(this)
+            .setTitle("⚠️ Kody błędów DTC (${codes.size})")
+            .setView(scrollView)
+            .setPositiveButton("Zamknij") { d, _ -> d.dismiss() }
+            .show()
+    }
+
+    private fun openGoogleSearchForDtc(code: String) {
+        val query = "Opel Insignia 2.0 CDTi A20DTH $code"
+        val encoded = URLEncoder.encode(query, "UTF-8")
+        val uri = Uri.parse("https://www.google.com/search?q=$encoded")
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, uri))
+        } catch (err: Exception) {
+            appendLog("Nie udało się otworzyć przeglądarki: ${err.message}")
+        }
+    }
+
+    private fun saveDtcCodesToFile(codes: List<String>) {
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+        val humanStamp = SimpleDateFormat("dd.MM.yyyy HH:mm:ss", Locale.getDefault()).format(Date())
+        val fileName = "Insignia_DTC_$stamp.txt"
+        val body = buildString {
+            appendLine("Insignia Diag (2.0 CDTi A20DTH) - Raport kodów DTC")
+            appendLine("Data odczytu: $humanStamp")
+            if (codes.isEmpty()) {
+                appendLine("Brak zapisanych/oczekujących błędów DTC.")
+            } else {
+                appendLine("Liczba błędów: ${codes.size}")
+                codes.forEachIndexed { idx, c ->
+                    appendLine("${idx + 1}. $c")
+                }
+            }
+        }
+        try {
+            val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            if (downloadsDir != null && (downloadsDir.exists() || downloadsDir.mkdirs())) {
+                val outFile = File(downloadsDir, fileName)
+                outFile.writeText(body, Charsets.UTF_8)
+                appendLog("Zapisano błędy DTC w Pobrane: $fileName")
+                return
+            }
+        } catch (_: Exception) {
+        }
+        try {
+            val fallbackDir = getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS) ?: filesDir
+            val outFile = File(fallbackDir, fileName)
+            outFile.writeText(body, Charsets.UTF_8)
+            appendLog("Zapisano błędy DTC: ${outFile.absolutePath}")
+        } catch (err: Exception) {
+            appendLog("Błąd zapisu błędów DTC: ${err.message}")
         }
     }
 
@@ -915,7 +1101,7 @@ class MainActivity : AppCompatActivity() {
         return found
     }
 
-    private fun confirmClearDtcCodes() {
+    private fun confirmClearDtcCodes(parentDialogToDismiss: AlertDialog?) {
         if (!elmManager.isConnected()) {
             appendLog("Najpierw połącz się z ELM327.")
             return
@@ -925,11 +1111,13 @@ class MainActivity : AppCompatActivity() {
             .setMessage("Spowoduje to wyczyszczenie zapisanych kodów błędów i zgaszenie kontrolki MIL w ECU.")
             .setPositiveButton("Kasuj") { _, _ ->
                 lifecycleScope.launch {
-                    val res = elmManager.sendCommand("04")
+                    val res = sendTimedObdCommand("04")
                     res.onSuccess {
-                        lastDtcSummary = "Wysłano kasowanie (Mode 04)"
+                        lastScannedDtcCodes = emptyList()
+                        lastDtcSummary = "Skasowano błędy (Mode 04)"
                         updateDiagGroupUi()
                         appendLog("Wysłano komendę kasowania DTC (04).")
+                        parentDialogToDismiss?.dismiss()
                     }.onFailure { err ->
                         appendLog("Błąd kasowania DTC: ${err.message}")
                     }
@@ -2501,7 +2689,6 @@ class MainActivity : AppCompatActivity() {
     private suspend fun fetchDiagSensorsNow() {
         if (!elmManager.isConnected()) return
 
-        // Ciśnienie na listwie paliwowej (PID 0123: ((A*256)+B)*10 kPa -> /100 bar)
         sendTimedObdCommand("0123").onSuccess { raw ->
             val b = extractHexBytes(raw, "41", "23")
             if (b != null && b.size >= 2) {
@@ -2510,7 +2697,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // Temperatura powietrza dolotowego IAT (PID 010F: A - 40)
         sendTimedObdCommand("010F").onSuccess { raw ->
             val b = extractHexBytes(raw, "41", "0F")
             if (b != null && b.isNotEmpty()) {
@@ -2518,7 +2704,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // Pozycja/wysterowanie EGR (PID 012C: A * 100 / 255)
         sendTimedObdCommand("012C").onSuccess { raw ->
             val b = extractHexBytes(raw, "41", "2C")
             if (b != null && b.isNotEmpty()) {
