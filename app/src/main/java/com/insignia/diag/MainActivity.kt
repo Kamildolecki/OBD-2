@@ -9,7 +9,10 @@ import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioManager
@@ -17,6 +20,7 @@ import android.media.ToneGenerator
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.util.AttributeSet
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -2320,7 +2324,6 @@ class MainActivity : AppCompatActivity() {
                         val lifeBytes = parseDidPayload(rawLife, lifeDid)
                         if (lifeBytes != null && lifeBytes.isNotEmpty()) {
                             val rawByte = lifeBytes[0]
-                            // W sterownikach GM Oil Life bywa podawane w % (0..100) lub jako raw/2.55
                             val remainingPct = when {
                                 rawByte in 0..100 -> rawByte
                                 rawByte in 101..255 -> ((rawByte / 255.0) * 100.0).toInt().coerceIn(0, 100)
@@ -2400,5 +2403,65 @@ class MainActivity : AppCompatActivity() {
         toneGenerator?.release()
         toneGenerator = null
         super.onDestroy()
+    }
+}
+
+class DpfProgressBar @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null,
+    defStyleAttr: Int = 0
+) : View(context, attrs, defStyleAttr) {
+
+    private var percentValue: Int = 0
+    private var thresholdValue: Int = 85
+
+    private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.parseColor("#263248")
+    }
+
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.parseColor("#16A34A")
+    }
+
+    private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2f
+        color = Color.parseColor("#3B4D6B")
+    }
+
+    private val rect = RectF()
+
+    fun setDpfPercent(percent: Int, threshold: Int = 85) {
+        percentValue = percent.coerceIn(0, 100)
+        thresholdValue = threshold.coerceIn(1, 100)
+        fillPaint.color = when {
+            percentValue >= thresholdValue -> Color.parseColor("#DC2626")
+            percentValue >= 70 -> Color.parseColor("#EA580C")
+            percentValue >= 50 -> Color.parseColor("#D97706")
+            else -> Color.parseColor("#16A34A")
+        }
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+
+        val radius = h / 2f
+        rect.set(0f, 0f, w, h)
+        canvas.drawRoundRect(rect, radius, radius, trackPaint)
+
+        if (percentValue > 0) {
+            val fillWidth = (w * (percentValue / 100f)).coerceIn(h, w)
+            rect.set(0f, 0f, fillWidth, h)
+            canvas.drawRoundRect(rect, radius, radius, fillPaint)
+        }
+
+        rect.set(1f, 1f, w - 1f, h - 1f)
+        canvas.drawRoundRect(rect, radius, radius, borderPaint)
     }
 }
