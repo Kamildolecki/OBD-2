@@ -543,6 +543,87 @@ class MainActivity : AppCompatActivity() {
         super.onPause()
     }
 
+    // --- Dynamiczne kolory temperatur płynu chłodniczego i oleju ---
+
+    private fun coolantColorForTemp(tempC: Int?, dark: Boolean): Int {
+        if (tempC == null) {
+            return Color.parseColor(if (dark) "#F9FAFB" else "#111827")
+        }
+        val warmThreshold = (alertCoolantThreshold - 5).coerceAtLeast(90)
+        return when {
+            tempC >= alertCoolantThreshold -> Color.parseColor(if (dark) "#F87171" else "#DC2626")
+            tempC >= warmThreshold -> Color.parseColor(if (dark) "#FB923C" else "#EA580C")
+            tempC >= 75 -> Color.parseColor(if (dark) "#4ADE80" else "#15803D")
+            else -> Color.parseColor(if (dark) "#60A5FA" else "#2563EB")
+        }
+    }
+
+    private fun oilColorForTemp(tempC: Int?, dark: Boolean): Int {
+        if (tempC == null) {
+            return Color.parseColor(if (dark) "#F9FAFB" else "#111827")
+        }
+        val warmThreshold = alertOilThreshold.coerceAtMost(125)
+        return when {
+            tempC >= warmThreshold -> Color.parseColor(if (dark) "#F87171" else "#DC2626")
+            tempC >= 110 -> Color.parseColor(if (dark) "#FB923C" else "#EA580C")
+            tempC >= 70 -> Color.parseColor(if (dark) "#4ADE80" else "#15803D")
+            else -> Color.parseColor(if (dark) "#60A5FA" else "#2563EB")
+        }
+    }
+
+    private fun applyThermalAccentToCard(card: View, accentColor: Int?, dark: Boolean) {
+        val bgCard = Color.parseColor(if (dark) "#131A2A" else "#FFFFFF")
+        val neutralStroke = Color.parseColor(if (dark) "#263248" else "#E5E7EB")
+        val stroke = if (accentColor != null) {
+            Color.argb(175, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor))
+        } else {
+            neutralStroke
+        }
+        styleRoundedCard(card, fillColor = bgCard, strokeColor = stroke)
+    }
+
+    private fun refreshThermalIndicatorsUi() {
+        val dark = resolveDarkTheme()
+        val coolantCol = coolantColorForTemp(lastCoolantC, dark)
+        val oilCol = oilColorForTemp(lastOilTempC, dark)
+
+        binding.tvCoolantValue.setTextColor(coolantCol)
+        applyThermalAccentToCard(
+            card = binding.cardCoolant,
+            accentColor = if (lastCoolantC != null) coolantCol else null,
+            dark = dark
+        )
+
+        binding.tvOilTempValue.setTextColor(oilCol)
+        applyThermalAccentToCard(
+            card = binding.cardOilTemp,
+            accentColor = if (lastOilTempC != null) oilCol else null,
+            dark = dark
+        )
+
+        if (::tvOilTempCardValue.isInitialized) {
+            val tempVal = lastOilTempC
+            tvOilTempCardValue.text = if (tempVal != null) {
+                "$tempVal °C  ·  $lastOilSourceLabel"
+            } else {
+                "— °C  ·  $lastOilSourceLabel"
+            }
+            tvOilTempCardValue.setTextColor(oilCol)
+        }
+
+        if (::oilTempBox.isInitialized) {
+            val subCardBg = Color.parseColor(if (dark) "#1A2336" else "#F9FAFB")
+            val stroke = if (lastOilTempC != null) {
+                Color.argb(150, Color.red(oilCol), Color.green(oilCol), Color.blue(oilCol))
+            } else {
+                Color.parseColor(if (dark) "#263248" else "#E5E7EB")
+            }
+            styleRoundedCard(oilTempBox, fillColor = subCardBg, strokeColor = stroke, radiusDp = 12f)
+        }
+    }
+
+    // --- Pozostałe widoki i logika ---
+
     private fun buildMainExtraCards() {
         val density = resources.displayMetrics.density
         val pad = (14 * density).toInt()
@@ -1575,7 +1656,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val subTv = TextView(this).apply {
-            text = "Przesuń suwaki, aby ustawić alarm dźwiękowy dla silnika A20DTH."
+            text = "Przesuń suwaki, aby ustawić alarm dźwiękowy i kolory temperatur dla silnika A20DTH."
             textSize = 12.5f
             setTextColor(textSecondary)
             layoutParams = LinearLayout.LayoutParams(
@@ -1720,6 +1801,7 @@ class MainActivity : AppCompatActivity() {
                 alertEgtThreshold = tmpEgt
                 saveCalibrationAndThresholds()
                 updateCalibrationAndThresholdsUi()
+                refreshThermalIndicatorsUi()
                 appendLog("Zaktualizowano progi ostrzegawcze.")
                 dialogRef?.dismiss()
             }
@@ -2753,20 +2835,7 @@ class MainActivity : AppCompatActivity() {
             tvOilMileageValue.text = "Brak odczytu interwału oleju z ELM327 (skala 0–30 000 km)"
         }
 
-        val tempVal = lastOilTempC
-        tvOilTempCardValue.text = if (tempVal != null) {
-            "$tempVal °C  ·  $lastOilSourceLabel"
-        } else {
-            "— °C  ·  $lastOilSourceLabel"
-        }
-        tvOilTempCardValue.setTextColor(
-            when {
-                tempVal == null -> Color.parseColor(if (dark) "#F9FAFB" else "#111827")
-                tempVal >= alertOilThreshold -> Color.parseColor("#DC2626")
-                tempVal >= 110 -> Color.parseColor("#EA580C")
-                else -> Color.parseColor(if (dark) "#4ADE80" else "#15803D")
-            }
-        )
+        refreshThermalIndicatorsUi()
     }
 
     private fun updateFuelTripGroupState(animated: Boolean = true) {
@@ -3452,10 +3521,8 @@ class MainActivity : AppCompatActivity() {
             binding.tvRpmLabel,
             binding.tvSpeedValue,
             binding.tvSpeedLabel,
-            binding.tvCoolantValue,
             binding.tvBoostValue,
             binding.tvVoltageValue,
-            binding.tvOilTempValue,
             binding.tvDpfSectionHeader,
             binding.tvDpfDistanceValue,
             binding.tvDpfTempValue,
@@ -3578,6 +3645,7 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
+        refreshThermalIndicatorsUi()
         updateFuelTripGroupState(animated = false)
         updateOilGroupUi(animated = false)
         updateDpfGroupState(animated = false)
@@ -4050,7 +4118,6 @@ class MainActivity : AppCompatActivity() {
         if (!elmManager.isConnected() || isDpfCheckRunning) return
         isDpfCheckRunning = true
         try {
-            // Standardowy EGT z Mode 01 (0178 / 017C) przed przełączeniem nagłówka na 7E0
             var egtTempC: Int? = null
             for (stdEgtPid in listOf("0178", "017C", "013C")) {
                 val stdRes = sendTimedObdCommand(stdEgtPid)
@@ -4790,6 +4857,7 @@ class MainActivity : AppCompatActivity() {
                 val temp = bytes[0] - 40
                 lastCoolantC = temp
                 binding.tvCoolantValue.text = "$temp °C"
+                refreshThermalIndicatorsUi()
                 evaluateThresholdAlerts(sootPercent = null, egtTempC = null)
                 "Auto • Płyn chłodniczy: $temp °C"
             } else {
@@ -4873,7 +4941,6 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
 
-                // Odczyt żywotności oleju: unikamy fałszywego 1% / 99% przy zakłóconej ramce w trakcie jazdy
                 val oilLifeDids = listOf("221311", "221312", "221114", "220045")
                 for (lifeDid in oilLifeDids) {
                     if (!elmManager.isConnected()) break
@@ -4916,11 +4983,13 @@ class MainActivity : AppCompatActivity() {
             lastOilTempC = finalTemp
             lastOilSourceLabel = sourceInfo
             binding.tvOilTempValue.text = "$finalTemp °C"
+            refreshThermalIndicatorsUi()
             evaluateThresholdAlerts(sootPercent = null, egtTempC = null)
             appendLog("Auto • Temp. oleju: $finalTemp °C ($sourceInfo)")
         } else if (lastOilTempC == null) {
             lastOilSourceLabel = "Brak odczytu z ECU"
             binding.tvOilTempValue.text = "Brak"
+            refreshThermalIndicatorsUi()
         }
         updateOilGroupUi(animated = false)
     }
