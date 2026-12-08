@@ -378,8 +378,8 @@
                 android:id="@+id/dpfProgressBar"
                 style="?android:attr/progressBarStyleHorizontal"
                 android:layout_width="match_parent"
-                android:layout_height="14dp"
-                android:layout_marginTop="8dp"
+                android:layout_height="16dp"
+                android:layout_marginTop="10dp"
                 android:max="100"
                 android:progress="0"
                 android:progressDrawable="@drawable/dpf_progress_bar" />
