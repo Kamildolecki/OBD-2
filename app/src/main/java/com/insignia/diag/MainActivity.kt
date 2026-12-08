@@ -86,7 +86,7 @@ class MainActivity : AppCompatActivity() {
     private var reconnectWatchdogJob: Job? = null
     private var isDpfCheckRunning = false
     private var isSettingsExpanded = false
-    private var isFuelSectionExpanded = true
+    private var isFuelTripGroupExpanded = true
     private var isBtTabExpanded = false
     private var isThemeTabExpanded = false
     private var isSoundTabExpanded = false
@@ -156,6 +156,7 @@ class MainActivity : AppCompatActivity() {
 
         binding.tvDpfStatusHint.visibility = View.GONE
         binding.cardDpfWarning.visibility = View.GONE
+        binding.tvInstantFuelTitle.text = "🔥 SPALANIE CHWILOWE"
 
         createNotificationChannels()
         requestNotificationsPermissionIfNeeded()
@@ -180,17 +181,17 @@ class MainActivity : AppCompatActivity() {
         loadTripHistory()
         renderTripHistory()
         updateTripUi()
-        updateFuelSectionVisibility()
+        updateFuelTripGroupState()
         updateConnectionUi()
         updateLiveConnectionNotification()
         applyThemeNow()
 
-        val toggleFuelSection = View.OnClickListener {
-            isFuelSectionExpanded = !isFuelSectionExpanded
-            updateFuelSectionVisibility()
+        val toggleFuelTripGroup = View.OnClickListener {
+            isFuelTripGroupExpanded = !isFuelTripGroupExpanded
+            updateFuelTripGroupState()
         }
-        binding.tvInstantFuelTitle.setOnClickListener(toggleFuelSection)
-        binding.tvEngineStateBadge.setOnClickListener(toggleFuelSection)
+        binding.tvEngineStateBadge.setOnClickListener(toggleFuelTripGroup)
+        (binding.tvEngineStateBadge.parent as? View)?.setOnClickListener(toggleFuelTripGroup)
 
         binding.btnToggleSettings.setOnClickListener {
             isSettingsExpanded = !isSettingsExpanded
@@ -365,19 +366,24 @@ class MainActivity : AppCompatActivity() {
         runSplashLoadingAnimation()
     }
 
-    private fun updateFuelSectionVisibility() {
-        val vis = if (isFuelSectionExpanded) View.VISIBLE else View.GONE
-        binding.tvInstantFuel100.visibility = vis
-        binding.tvInstantFuelUnit.visibility = vis
-        binding.tvFuelPerHour.visibility = vis
-        binding.tvMafInfo.visibility = vis
-        binding.tvTripElapsedTime.visibility = vis
+    private fun updateFuelTripGroupState() {
+        val vis = if (isFuelTripGroupExpanded) View.VISIBLE else View.GONE
+        binding.cardInstantFuel.visibility = vis
         binding.cardTripCurrent.visibility = vis
         binding.cardLastTrip.visibility = vis
         binding.cardTripHistory.visibility = vis
 
-        val arrow = if (isFuelSectionExpanded) "▲" else "▼"
-        binding.tvInstantFuelTitle.text = "🔥 SPALOWANIE / KOMPUTER PODRÓŻY $arrow"
+        val arrow = if (isFuelTripGroupExpanded) "▲" else "▼"
+        val parentHeader = binding.tvEngineStateBadge.parent as? ViewGroup
+        if (parentHeader != null) {
+            for (i in 0 until parentHeader.childCount) {
+                val child = parentHeader.getChildAt(i)
+                if (child is TextView && child != binding.tvEngineStateBadge) {
+                    child.text = "⛽ PALIWO I KOMPUTER PODRÓŻY $arrow"
+                    break
+                }
+            }
+        }
     }
 
     private fun saveTripToPhoneFile(index: Int, trip: SavedTrip) {
@@ -814,11 +820,21 @@ class MainActivity : AppCompatActivity() {
         prefs.edit().putString("theme_mode", themeMode.name).apply()
     }
 
-    private fun styleRoundedCard(view: View, fillColor: Int, strokeColor: Int, radiusDp: Float = 14f) {
+    private fun styleRoundedCard(
+        view: View,
+        fillColor: Int,
+        strokeColor: Int,
+        radiusDp: Float = 14f,
+        topRadiusDp: Float? = null,
+        bottomRadiusDp: Float? = null
+    ) {
         val density = resources.displayMetrics.density
+        val base = radiusDp * density
+        val t = (topRadiusDp ?: radiusDp) * density
+        val b = (bottomRadiusDp ?: radiusDp) * density
         val drawable = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = radiusDp * density
+            cornerRadii = floatArrayOf(t, t, t, t, b, b, b, b)
             setColor(fillColor)
             setStroke((1f * density).toInt().coerceAtLeast(1), strokeColor)
         }
@@ -856,13 +872,39 @@ class MainActivity : AppCompatActivity() {
             binding.cardDpfDistance,
             binding.cardDpfTemp,
             binding.cardDpfDiff,
-            binding.cardInstantFuel,
-            binding.cardTripCurrent,
-            binding.cardLastTrip,
-            binding.cardTripHistory,
             binding.tvLog
         )
         cards.forEach { styleRoundedCard(it, fillColor = bgCard, strokeColor = dividerCol) }
+
+        // Łączymy spalanie chwilowe, od włączenia silnika, ostatnią trasę i historię w jedną spójną grupę
+        styleRoundedCard(
+            binding.cardInstantFuel,
+            fillColor = bgCard,
+            strokeColor = dividerCol,
+            topRadiusDp = 14f,
+            bottomRadiusDp = 4f
+        )
+        styleRoundedCard(
+            binding.cardTripCurrent,
+            fillColor = bgCard,
+            strokeColor = dividerCol,
+            topRadiusDp = 4f,
+            bottomRadiusDp = 4f
+        )
+        styleRoundedCard(
+            binding.cardLastTrip,
+            fillColor = bgCard,
+            strokeColor = dividerCol,
+            topRadiusDp = 4f,
+            bottomRadiusDp = 4f
+        )
+        styleRoundedCard(
+            binding.cardTripHistory,
+            fillColor = bgCard,
+            strokeColor = dividerCol,
+            topRadiusDp = 4f,
+            bottomRadiusDp = 14f
+        )
 
         styleRoundedCard(
             binding.layoutSettingsPanel,
@@ -995,7 +1037,7 @@ class MainActivity : AppCompatActivity() {
             btn.setTextColor(if (selected) Color.WHITE else inactiveBtnText)
         }
 
-        updateFuelSectionVisibility()
+        updateFuelTripGroupState()
         updateSoundUi()
         updateConnectionUi()
         renderTripHistory()
