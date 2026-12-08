@@ -135,6 +135,37 @@ class MainActivity : AppCompatActivity() {
             binding.tvTripHistoryToggleLabel.text =
                 if (isTripHistoryExpanded) "Ukryj ▲" else "Pokaż ▼"
         }
+
+        runSplashLoadingAnimation()
+    }
+
+    private fun runSplashLoadingAnimation() {
+        binding.layoutSplashOverlay.visibility = View.VISIBLE
+        binding.layoutSplashOverlay.alpha = 1f
+        binding.splashGreenBar.setDpfPercent(0, threshold = 85)
+        binding.tvSplashPercent.text = "0%"
+
+        lifecycleScope.launch {
+            for (pct in 0..100 step 2) {
+                binding.splashGreenBar.setDpfPercent(pct, threshold = 85)
+                binding.tvSplashPercent.text = "$pct%"
+                binding.tvSplashStatus.text = when {
+                    pct < 35 -> "Inicjalizacja zegarów i BT..."
+                    pct < 75 -> "Ładowanie profili DPF (A20DTH)..."
+                    pct < 100 -> "Przygotowanie komputera podróży..."
+                    else -> "Gotowe!"
+                }
+                delay(24L)
+            }
+            binding.layoutSplashOverlay.animate()
+                .alpha(0f)
+                .setDuration(220L)
+                .withEndAction {
+                    binding.layoutSplashOverlay.visibility = View.GONE
+                    binding.layoutSplashOverlay.alpha = 1f
+                }
+                .start()
+        }
     }
 
     private fun ensurePermissionsAndPickDevice() {
