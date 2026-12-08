@@ -5,6 +5,8 @@ import android.annotation.SuppressLint
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.result.contract.ActivityResultContracts
@@ -43,6 +45,8 @@ class MainActivity : AppCompatActivity() {
         val bluetoothManager = getSystemService(BluetoothManager::class.java)
         elmManager = Elm327Manager(bluetoothManager?.adapter)
 
+        updateDpfSootGauge(null)
+
         binding.btnConnect.setOnClickListener {
             ensurePermissionsAndPickDevice()
         }
@@ -54,29 +58,15 @@ class MainActivity : AppCompatActivity() {
             appendLog("Rozłączono.")
         }
 
-        binding.cardRpm.setOnClickListener {
-            fetchRpmOnce()
-        }
-
-        binding.cardSpeed.setOnClickListener {
-            fetchSpeedOnce()
-        }
-
-        binding.cardCoolant.setOnClickListener {
-            fetchCoolantTempOnce()
-        }
-
-        binding.cardBoost.setOnClickListener {
-            fetchBoostPressureOnce()
-        }
-
-        binding.cardVoltage.setOnClickListener {
-            fetchVoltageOnce()
-        }
-
-        binding.cardOilTemp.setOnClickListener {
-            fetchOilTempOnce()
-        }
+        binding.cardRpm.setOnClickListener { lifecycleScope.launch { fetchRpmNow() } }
+        binding.cardSpeed.setOnClickListener { lifecycleScope.launch { fetchSpeedNow() } }
+        binding.cardCoolant.setOnClickListener { lifecycleScope.launch { fetchCoolantTempNow() } }
+        binding.cardBoost.setOnClickListener { lifecycleScope.launch { fetchBoostPressureNow() } }
+        binding.cardVoltage.setOnClickListener { lifecycleScope.launch { fetchVoltageNow() } }
+        binding.cardOilTemp.setOnClickListener { lifecycleScope.launch { fetchOilTempNow() } }
+        binding.cardDpfSoot.setOnClickListener { lifecycleScope.launch { fetchDpfSootNow() } }
+        binding.cardDpfTemp.setOnClickListener { lifecycleScope.launch { fetchDpfTempNow() } }
+        binding.cardDpfDiff.setOnClickListener { lifecycleScope.launch { fetchDpfDiffNow() } }
     }
 
     private fun ensurePermissionsAndPickDevice() {
@@ -140,6 +130,7 @@ class MainActivity : AppCompatActivity() {
                 appendLog(msg)
                 elmManager.sendCommand("ATE0")
                 elmManager.sendCommand("ATSP0")
+                elmManager.sendCommand("ATSH7DF")
                 startAutoRefresh()
             }.onFailure { err ->
                 binding.tvStatus.text = "● Błąd połączenia"
@@ -152,7 +143,14 @@ class MainActivity : AppCompatActivity() {
         stopAutoRefresh()
         autoRefreshJob = lifecycleScope.launch {
             while (isActive && elmManager.isConnected()) {
-                refreshAllOnce()
+                fetchRpmNow()
+                fetchSpeedNow()
+                fetchCoolantTempNow()
+                fetchBoostPressureNow()
+                fetchVoltageNow()
+                fetchOilTempNow()
+                fetchDpfSootNow()
+                fetchDpfTempNow()
                 delay(1200L)
             }
         }
@@ -163,38 +161,33 @@ class MainActivity : AppCompatActivity() {
         autoRefreshJob = null
     }
 
-    private suspend fun refreshAllOnce() {
-        if (!elmManager.isConnected()) return
-        fetchRpmNow()
-        fetchSpeedNow()
-        fetchCoolantTempNow()
-        fetchBoostPressureNow()
-        fetchVoltageNow()
-        fetchOilTempNow()
-    }
+    private fun updateDpfSootGauge(percent: Int?) {
+        if (percent == null) {
+            binding.tvDpfSootValue.text = "— %"
+            binding.progressBarDpf.progress = 0
+            binding.progressBarDpf.progressTintList = ColorStateList.valueOf(Color.parseColor("#94A3B8"))
+            binding.tvDpfStatusHint.text = "Oczekiwanie na odczyt DPF z ECU..."
+            return
+        }
 
-    private fun fetchRpmOnce() {
-        lifecycleScope.launch { fetchRpmNow() }
-    }
+        val clamped = percent.coerceIn(0, 100)
+        binding.tvDpfSootValue.text = "$clamped %"
+        binding.progressBarDpf.progress = clamped
 
-    private fun fetchSpeedOnce() {
-        lifecycleScope.launch { fetchSpeedNow() }
-    }
-
-    private fun fetchCoolantTempOnce() {
-        lifecycleScope.launch { fetchCoolantTempNow() }
-    }
-
-    private fun fetchBoostPressureOnce() {
-        lifecycleScope.launch { fetchBoostPressureNow() }
-    }
-
-    private fun fetchVoltageOnce() {
-        lifecycleScope.launch { fetchVoltageNow() }
-    }
-
-    private fun fetchOilTempOnce() {
-        lifecycleScope.launch { fetchOilTempNow() }
+        when {
+            clamped >= 90 -> {
+                binding.progressBarDpf.progressTintList = ColorStateList.valueOf(Color.parseColor("#DC2626"))
+                binding.tvDpfStatusHint.text = "90%+ — czas na wypalenie DPF!"
+            }
+            clamped >= 70 -> {
+                binding.progressBarDpf.progressTintList = ColorStateList.valueOf(Color.parseColor("#D97706"))
+                binding.tvDpfStatusHint.text = "70–89% — zbliża się regeneracja"
+            }
+            else -> {
+                binding.progressBarDpf.progressTintList = ColorStateList.valueOf(Color.parseColor("#16A34A"))
+                binding.tvDpfStatusHint.text = "Poniżej 70% — filtr w normie"
+            }
+        }
     }
 
     private suspend fun fetchRpmNow() {
@@ -274,10 +267,65 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private suspend fun queryObd(command: String, onParsed: (String) -> String) {
-        if (!elmManager.isConnected()) {
-            return
+    private suspend fun fetchDpfSootNow() {
+        if (!elmManager.isConnected()) return
+        elmManager.sendCommand("ATSH7E0")
+        val res = elmManager.sendCommand("22336A")
+        elmManager.sendCommand("ATSH7DF")
+
+        res.onSuccess { raw ->
+            val bytes = extractHexBytes(raw, "62", "336A")
+            if (bytes != null && bytes.isNotEmpty()) {
+                val soot = bytes[0].coerceIn(0, 100)
+                updateDpfSootGauge(soot)
+                appendLog("DPF 22336A -> $soot% | ${cleanLine(raw)}")
+            } else {
+                binding.tvDpfStatusHint.text = "Sprawdź ramkę DPF w logu poniżej"
+                appendLog("DPF 22336A raw: ${cleanLine(raw)}")
+            }
+        }.onFailure { err ->
+            appendLog("Błąd DPF (22336A): ${err.message}")
         }
+    }
+
+    private suspend fun fetchDpfTempNow() {
+        queryObd("0178") { raw ->
+            val bytes = extractHexBytes(raw, "41", "78")
+            if (bytes != null && bytes.size >= 2) {
+                val egt1 = ((bytes[0] * 256) + bytes[1]) / 10.0 - 40.0
+                val formatted = "%.0f".format(egt1)
+                binding.tvDpfTempValue.text = "$formatted °C"
+                "Temp. spalin (0178): $formatted °C"
+            } else {
+                binding.tvDpfTempValue.text = "Brak"
+                "0178: ${cleanLine(raw)}"
+            }
+        }
+    }
+
+    private suspend fun fetchDpfDiffNow() {
+        if (!elmManager.isConnected()) return
+        elmManager.sendCommand("ATSH7E0")
+        val res = elmManager.sendCommand("22336B")
+        elmManager.sendCommand("ATSH7DF")
+
+        res.onSuccess { raw ->
+            val bytes = extractHexBytes(raw, "62", "336B")
+            if (bytes != null && bytes.size >= 2) {
+                val kpa = ((bytes[0] * 256) + bytes[1]) / 10.0
+                binding.tvDpfDiffValue.text = "${"%.1f".format(kpa)} kPa"
+                appendLog("DPF różnica (22336B): ${"%.1f".format(kpa)} kPa")
+            } else {
+                binding.tvDpfDiffValue.text = "Sprawdź"
+                appendLog("DPF 22336B raw: ${cleanLine(raw)}")
+            }
+        }.onFailure { err ->
+            appendLog("Błąd 22336B: ${err.message}")
+        }
+    }
+
+    private suspend fun queryObd(command: String, onParsed: (String) -> String) {
+        if (!elmManager.isConnected()) return
         val res = elmManager.sendCommand(command)
         res.onSuccess { raw ->
             appendLog(onParsed(raw))
