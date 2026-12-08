@@ -59,41 +59,16 @@ class MainActivity : AppCompatActivity() {
             appendLog("Rozłączono.")
         }
 
-        binding.cardRpm.setOnClickListener {
-            fetchRpmOnce()
-        }
-
-        binding.cardSpeed.setOnClickListener {
-            fetchSpeedOnce()
-        }
-
-        binding.cardCoolant.setOnClickListener {
-            fetchCoolantTempOnce()
-        }
-
-        binding.cardBoost.setOnClickListener {
-            fetchBoostPressureOnce()
-        }
-
-        binding.cardVoltage.setOnClickListener {
-            fetchVoltageOnce()
-        }
-
-        binding.cardOilTemp.setOnClickListener {
-            fetchOilTempOnce()
-        }
-
-        binding.cardDpfSoot.setOnClickListener {
-            checkDpfOnce()
-        }
-
-        binding.cardDpfTemp.setOnClickListener {
-            checkDpfOnce()
-        }
-
-        binding.cardDpfDiff.setOnClickListener {
-            checkDpfOnce()
-        }
+        // Kliknięcia kafelków nadal działają jako wymuszenie natychmiastowego odświeżenia
+        binding.cardRpm.setOnClickListener { fetchRpmOnce() }
+        binding.cardSpeed.setOnClickListener { fetchSpeedOnce() }
+        binding.cardCoolant.setOnClickListener { fetchCoolantTempOnce() }
+        binding.cardBoost.setOnClickListener { fetchBoostPressureOnce() }
+        binding.cardVoltage.setOnClickListener { fetchVoltageOnce() }
+        binding.cardOilTemp.setOnClickListener { fetchOilTempOnce() }
+        binding.cardDpfSoot.setOnClickListener { checkDpfOnce() }
+        binding.cardDpfTemp.setOnClickListener { checkDpfOnce() }
+        binding.cardDpfDiff.setOnClickListener { checkDpfOnce() }
     }
 
     private fun ensurePermissionsAndPickDevice() {
@@ -153,7 +128,7 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val result = elmManager.connect(device)
             result.onSuccess { msg ->
-                binding.tvStatus.text = "● Połączono (auto)"
+                binding.tvStatus.text = "● Połączono (pełne auto)"
                 appendLog(msg)
                 elmManager.sendCommand("ATE0")
                 elmManager.sendCommand("ATSP0")
@@ -168,10 +143,16 @@ class MainActivity : AppCompatActivity() {
     private fun startAutoRefresh() {
         stopAutoRefresh()
         autoRefreshJob = lifecycleScope.launch {
+            var tick = 0
             while (isActive && elmManager.isConnected()) {
                 if (!isDpfCheckRunning) {
                     refreshAllOnce()
                 }
+                // Co 7 cykli (~8–9 s) automatycznie odśwież DPF bez klikania
+                if (tick % 7 == 0 && !isDpfCheckRunning) {
+                    runDpfScanSuspend()
+                }
+                tick++
                 delay(1200L)
             }
         }
@@ -224,98 +205,98 @@ class MainActivity : AppCompatActivity() {
         if (isDpfCheckRunning) return
 
         lifecycleScope.launch {
-            isDpfCheckRunning = true
-            try {
-                binding.tvDpfStatusHint.text = "Skanowanie DPF (ECU 7E0)..."
-                appendLog("DPF: pauza auto i skan PID...")
-
-                elmManager.sendCommand("ATSH 7E0")
-                elmManager.sendCommand("ATCRA 7E8")
-                delay(150L)
-
-                val candidatePids = listOf(
-                    "223275",
-                    "223274",
-                    "223270",
-                    "223271",
-                    "223272",
-                    "223273",
-                    "223276",
-                    "223277",
-                    "223278",
-                    "223279",
-                    "22327A",
-                    "221141",
-                    "221142",
-                    "221143",
-                    "221144",
-                    "22114F",
-                    "22324B",
-                    "22324C",
-                    "22336A",
-                    "2220F2"
-                )
-
-                val positiveHits = mutableListOf<String>()
-                var sootPercent: Int? = null
-                var statusByte: Int? = null
-
-                for (pid in candidatePids) {
-                    val res = elmManager.sendCommand(pid)
-                    res.onSuccess { raw ->
-                        val line = cleanLine(raw)
-                        val bytes = parseDidPayload(raw, pid)
-                        if (bytes != null && bytes.isNotEmpty()) {
-                            val hexPayload = bytes.joinToString(" ") { b ->
-                                "%02X".format(b)
-                            }
-                            positiveHits.add("$pid=[$hexPayload]")
-
-                            when (pid.uppercase()) {
-                                "223275" -> sootPercent = bytes[0].coerceIn(0, 100)
-                                "223274" -> statusByte = bytes[0]
-                            }
-                        } else if (line.contains("62")) {
-                            positiveHits.add("$pid=$line")
-                        }
-                    }.onFailure { err ->
-                        appendLog("DPF $pid err: ${err.message}")
-                    }
-                    delay(110L)
-                }
-
-                // Przywrócenie standardowego nagłówka rozgłoszeniowego i filtru
-                elmManager.sendCommand("ATSH 7DF")
-                elmManager.sendCommand("ATCR0")
-
-                if (sootPercent != null) {
-                    val pct = sootPercent!!
-                    binding.tvDpfSootValue.text = "$pct %"
-                    updateDpfProgress(pct)
-                } else {
-                    binding.tvDpfSootValue.text = "Brak"
-                    updateDpfProgress(0)
-                }
-
-                val hitsText = if (positiveHits.isEmpty()) {
-                    "Brak odpowiedzi 62"
-                } else {
-                    positiveHits.joinToString(" | ")
-                }
-                val statusInfo = statusByte?.let { " | 223274=0x${"%02X".format(it)}" } ?: ""
-
-                binding.tvDpfStatusHint.text = "$hitsText$statusInfo"
-                appendLog("DPF OK: $hitsText$statusInfo")
-            } finally {
-                isDpfCheckRunning = false
-            }
+            runDpfScanSuspend()
         }
     }
 
-    /**
-     * Dla komendy w formacie "22XXYY" szuka odpowiedzi "62 XX YY <dane...>"
-     * i zwraca listę bajtów danych po identyfikatorze DID.
-     */
+    private suspend fun runDpfScanSuspend() {
+        if (!elmManager.isConnected() || isDpfCheckRunning) return
+        isDpfCheckRunning = true
+        try {
+            binding.tvDpfStatusHint.text = "Auto-skan DPF (ECU 7E0)..."
+
+            elmManager.sendCommand("ATSH 7E0")
+            elmManager.sendCommand("ATCRA 7E8")
+            delay(150L)
+
+            val candidatePids = listOf(
+                "223275",
+                "223274",
+                "223270",
+                "223271",
+                "223272",
+                "223273",
+                "223276",
+                "223277",
+                "223278",
+                "223279",
+                "22327A",
+                "221141",
+                "221142",
+                "221143",
+                "221144",
+                "22114F",
+                "22324B",
+                "22324C",
+                "22336A",
+                "2220F2"
+            )
+
+            val positiveHits = mutableListOf<String>()
+            var sootPercent: Int? = null
+            var statusByte: Int? = null
+
+            for (pid in candidatePids) {
+                if (!elmManager.isConnected()) break
+                val res = elmManager.sendCommand(pid)
+                res.onSuccess { raw ->
+                    val line = cleanLine(raw)
+                    val bytes = parseDidPayload(raw, pid)
+                    if (bytes != null && bytes.isNotEmpty()) {
+                        val hexPayload = bytes.joinToString(" ") { b ->
+                            "%02X".format(b)
+                        }
+                        positiveHits.add("$pid=[$hexPayload]")
+
+                        when (pid.uppercase()) {
+                            "223275" -> sootPercent = bytes[0].coerceIn(0, 100)
+                            "223274" -> statusByte = bytes[0]
+                        }
+                    } else if (line.contains("62")) {
+                        positiveHits.add("$pid=$line")
+                    }
+                }.onFailure { err ->
+                    appendLog("DPF $pid err: ${err.message}")
+                }
+                delay(110L)
+            }
+
+            elmManager.sendCommand("ATSH 7DF")
+            elmManager.sendCommand("ATCR0")
+
+            if (sootPercent != null) {
+                val pct = sootPercent!!
+                binding.tvDpfSootValue.text = "$pct %"
+                updateDpfProgress(pct)
+            } else {
+                binding.tvDpfSootValue.text = "Brak"
+                updateDpfProgress(0)
+            }
+
+            val hitsText = if (positiveHits.isEmpty()) {
+                "Brak odpowiedzi 62"
+            } else {
+                positiveHits.joinToString(" | ")
+            }
+            val statusInfo = statusByte?.let { " | 223274=0x${"%02X".format(it)}" } ?: ""
+
+            binding.tvDpfStatusHint.text = "$hitsText$statusInfo"
+            appendLog("Auto DPF: $hitsText$statusInfo")
+        } finally {
+            isDpfCheckRunning = false
+        }
+    }
+
     private fun parseDidPayload(raw: String, pid: String): List<Int>? {
         val cleanPid = pid.trim().uppercase()
         if (cleanPid.length != 6 || !cleanPid.startsWith("22")) return null
