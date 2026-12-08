@@ -4798,7 +4798,7 @@ class TelemetryBackdropView @JvmOverloads constructor(
                 windshieldBaseX, windshieldBaseY
             )
             lineTo(hoodTipX - carW * 0.04f, hoodTipY - carH * 0.04f)
-            quadraticTo(hoodTipX + 6f, hoodTipY + 2f, frontBottomX, baseY - carH * 0.16f)
+            quadTo(hoodTipX + 6f, hoodTipY + 2f, frontBottomX, baseY - carH * 0.16f)
             lineTo(rearBottomX, baseY - carH * 0.18f)
             close()
         }
@@ -4819,7 +4819,7 @@ class TelemetryBackdropView @JvmOverloads constructor(
 
         val creasePath = Path().apply {
             moveTo(startX + carW * 0.12f, baseY - carH * 0.45f)
-            quadraticTo(startX + carW * 0.52f, baseY - carH * 0.48f, startX + carW * 0.90f, baseY - carH * 0.36f)
+            quadTo(startX + carW * 0.52f, baseY - carH * 0.48f, startX + carW * 0.90f, baseY - carH * 0.36f)
         }
         canvas.drawPath(creasePath, carStrokePaint)
 
