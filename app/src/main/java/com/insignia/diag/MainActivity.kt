@@ -633,11 +633,68 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { showThresholdsDialog() }
         }
 
+        val btnConfigureWidgets = Button(this).apply {
+            text = "🧩 Wybierz parametry widgetów"
+            setAllCaps(false)
+            textSize = 13f
+            setPadding(pad, (10 * density).toInt(), pad, (10 * density).toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = (6 * density).toInt()
+            }
+            setOnClickListener { openWidgetSelectorDialog() }
+        }
+
         container.addView(tvFuelFactorLabel)
         container.addView(seekBarFuelFactor)
         container.addView(btnExportCsv)
         container.addView(tvThresholdsSummary)
         container.addView(btnEditThresholds)
+        container.addView(btnConfigureWidgets)
+    }
+
+    private fun openWidgetSelectorDialog() {
+        val manager = AppWidgetManager.getInstance(this) ?: return
+        val targets: List<Triple<String, Class<out AppWidgetProvider>, String>> = listOf(
+            Triple("1x1", Widget1x1Provider::class.java, "1x1"),
+            Triple("1x2", Widget1x2Provider::class.java, "1x2"),
+            Triple("2x1", Widget2x1Provider::class.java, "2x1"),
+            Triple("4x1", InsigniaDiagWidgetProvider::class.java, "4x1"),
+            Triple("2x2", Widget2x2Provider::class.java, "2x2"),
+            Triple("2x3", Widget2x3Provider::class.java, "2x3"),
+            Triple("4x2", Widget4x2Provider::class.java, "4x2"),
+            Triple("3x3", Widget3x3Provider::class.java, "3x3"),
+            Triple("4x4", Widget4x4Provider::class.java, "4x4")
+        )
+
+        val activeWidgets = mutableListOf<Triple<String, Int, String>>()
+        targets.forEach { (label, clazz, tag) ->
+            val ids = manager.getAppWidgetIds(ComponentName(this, clazz))
+            ids.forEach { id ->
+                activeWidgets.add(Triple("Widget $label (#$id)", id, tag))
+            }
+        }
+
+        if (activeWidgets.isEmpty()) {
+            appendLog("Brak dodanych widgetów na pulpicie. Dodaj widget na ekran i spróbuj ponownie.")
+            return
+        }
+
+        val labels = activeWidgets.map { it.first }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Wybierz widget do konfiguracji")
+            .setItems(labels) { _, which ->
+                val (_, widgetId, tag) = activeWidgets[which]
+                val intent = Intent(this, WidgetConfigActivity::class.java).apply {
+                    putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
+                    putExtra("size_tag", tag)
+                }
+                startActivity(intent)
+            }
+            .setNegativeButton("Anuluj", null)
+            .show()
     }
 
     private fun updateCalibrationAndThresholdsUi() {
