@@ -146,7 +146,7 @@ class MainActivity : AppCompatActivity() {
         binding.tvSplashPercent.text = "0%"
 
         lifecycleScope.launch {
-            for (pct in 0..100 step 2) {
+            for (pct in 0..100) {
                 binding.splashGreenBar.setDpfPercent(pct, threshold = 85)
                 binding.tvSplashPercent.text = "$pct%"
                 binding.tvSplashStatus.text = when {
@@ -155,11 +155,11 @@ class MainActivity : AppCompatActivity() {
                     pct < 100 -> "Przygotowanie komputera podróży..."
                     else -> "Gotowe!"
                 }
-                delay(24L)
+                delay(if (pct == 100) 250L else 55L)
             }
             binding.layoutSplashOverlay.animate()
                 .alpha(0f)
-                .setDuration(220L)
+                .setDuration(300L)
                 .withEndAction {
                     binding.layoutSplashOverlay.visibility = View.GONE
                     binding.layoutSplashOverlay.alpha = 1f
