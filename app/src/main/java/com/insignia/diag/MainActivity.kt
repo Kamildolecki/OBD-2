@@ -17,6 +17,7 @@ import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.ClipDrawable
@@ -75,6 +76,17 @@ class MainActivity : AppCompatActivity() {
         TRIP_SAVED
     }
 
+    private enum class ChartMetric(val label: String, val unit: String, val accentHex: String) {
+        SPEED("Prędkość", "km/h", "#3B82F6"),
+        FUEL_100("Spalanie", "l/100", "#10B981"),
+        FUEL_H("Spalanie/h", "l/h", "#F97316"),
+        EGT("EGT", "°C", "#EF4444"),
+        DPF("DPF", "%", "#0284C7"),
+        BOOST("Doładowanie", "bar", "#06B6D4"),
+        RAIL("Rail", "bar", "#F59E0B"),
+        VOLTAGE("Napięcie", "V", "#8B5CF6")
+    }
+
     private data class SavedTrip(
         val timestamp: String,
         val distanceKm: Double,
@@ -120,6 +132,7 @@ class MainActivity : AppCompatActivity() {
     private var isOilGroupExpanded = false
     private var isDpfGroupExpanded = true
     private var isDiagGroupExpanded = false
+    private var isChartGroupExpanded = true
     private var isBtTabExpanded = false
     private var isThemeTabExpanded = false
     private var isSoundTabExpanded = false
@@ -151,6 +164,17 @@ class MainActivity : AppCompatActivity() {
     private var lastRegenProgress: Int? = null
     private var highThresholdAlerted: Boolean = false
     private val dpfRegenHistory = mutableListOf<DpfRegenRecord>()
+
+    private val chartSeries = mutableMapOf<ChartMetric, ArrayDeque<Float>>().apply {
+        ChartMetric.entries.forEach { put(it, ArrayDeque()) }
+    }
+    private var selectedChartMetric: ChartMetric = ChartMetric.SPEED
+
+    private lateinit var chartGroupToggleBtn: Button
+    private lateinit var chartGroupPanel: LinearLayout
+    private lateinit var tvChartStatsHeader: TextView
+    private lateinit var telemetryChartView: TelemetryChartView
+    private val chartMetricButtons = mutableMapOf<ChartMetric, Button>()
 
     private var lastRpm: Double? = null
     private var lastSpeed: Int? = null
@@ -258,6 +282,7 @@ class MainActivity : AppCompatActivity() {
         buildDpfStatsUi()
         buildOilGroupViews()
         buildDiagGroupViews()
+        buildLiveChartsUi()
         enhanceSettingsWithCalibrationAndThresholds()
         applyBiggerTypographyAndIcons()
 
@@ -291,6 +316,7 @@ class MainActivity : AppCompatActivity() {
         updateDpfStatsUi()
         updateDiagGroupState(animated = false)
         updateDiagGroupUi()
+        updateLiveChartsUi(animated = false)
         updateCalibrationAndThresholdsUi()
         updateConnectionUi()
         updateLiveConnectionNotification()
@@ -475,6 +501,207 @@ class MainActivity : AppCompatActivity() {
         startThemeWatcher()
         startReconnectWatchdog()
         runSplashLoadingAnimation()
+    }
+
+    private fun pushChartSample(metric: ChartMetric, value: Float) {
+        val queue = chartSeries[metric] ?: return
+        if (queue.size >= 100) {
+            queue.removeFirst()
+        }
+        queue.addLast(value)
+        if (metric == selectedChartMetric) {
+            refreshSelectedChartView()
+        }
+    }
+
+    private fun buildLiveChartsUi() {
+        val density = resources.displayMetrics.density
+        val pad = (14 * density).toInt()
+        val gap = (10 * density).toInt()
+
+        chartGroupToggleBtn = Button(this).apply {
+            text = "📈 Wykresy i statystyki na żywo ▲"
+            textAlignment = View.TEXT_ALIGNMENT_TEXT_START
+            gravity = Gravity.CENTER_VERTICAL or Gravity.START
+            setAllCaps(false)
+            textSize = 15.5f
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(pad, (13 * density).toInt(), pad, (13 * density).toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = gap
+            }
+            setOnClickListener {
+                isChartGroupExpanded = !isChartGroupExpanded
+                updateLiveChartsUi(animated = true)
+            }
+        }
+
+        chartGroupPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad, pad, pad)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = (6 * density).toInt()
+            }
+        }
+
+        val metrics = ChartMetric.entries
+        val rows = listOf(
+            metrics.slice(0..2),
+            metrics.slice(3..5),
+            metrics.slice(6..7)
+        )
+
+        rows.forEachIndexed { rowIdx, rowMetrics ->
+            val rowLayout = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    if (rowIdx > 0) topMargin = (6 * density).toInt()
+                }
+            }
+            rowMetrics.forEachIndexed { colIdx, metric ->
+                val btn = Button(this).apply {
+                    text = metric.label
+                    setAllCaps(false)
+                    textSize = 11.5f
+                    setTypeface(typeface, Typeface.BOLD)
+                    backgroundTintList = null
+                    minHeight = 0
+                    minimumHeight = 0
+                    setPadding((6 * density).toInt(), (7 * density).toInt(), (6 * density).toInt(), (7 * density).toInt())
+                    layoutParams = LinearLayout.LayoutParams(
+                        0,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        1f
+                    ).apply {
+                        if (colIdx > 0) leftMargin = (6 * density).toInt()
+                    }
+                    setOnClickListener {
+                        selectedChartMetric = metric
+                        refreshSelectedChartView()
+                    }
+                }
+                chartMetricButtons[metric] = btn
+                rowLayout.addView(btn)
+            }
+            chartGroupPanel.addView(rowLayout)
+        }
+
+        tvChartStatsHeader = TextView(this).apply {
+            textSize = 12.5f
+            setTypeface(typeface, Typeface.BOLD)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = (10 * density).toInt()
+                bottomMargin = (6 * density).toInt()
+            }
+        }
+
+        telemetryChartView = TelemetryChartView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                (180 * density).toInt()
+            )
+        }
+
+        chartGroupPanel.addView(tvChartStatsHeader)
+        chartGroupPanel.addView(telemetryChartView)
+
+        val parent = binding.tvLog.parent as? ViewGroup
+        if (parent != null) {
+            val idx = parent.indexOfChild(binding.tvLog)
+            parent.addView(chartGroupToggleBtn, idx)
+            parent.addView(chartGroupPanel, idx + 1)
+        }
+    }
+
+    private fun updateLiveChartsUi(animated: Boolean = true) {
+        if (!::chartGroupToggleBtn.isInitialized || !::chartGroupPanel.isInitialized) return
+        val dark = resolveDarkTheme()
+        val primary = Color.parseColor(if (dark) "#F9FAFB" else "#111827")
+        val chartFill = Color.parseColor(if (dark) "#0F172A" else "#EFF6FF")
+        val chartStroke = Color.parseColor(if (dark) "#334155" else "#93C5FD")
+
+        chartGroupToggleBtn.text = if (isChartGroupExpanded) {
+            "📈 Wykresy i statystyki na żywo ▲"
+        } else {
+            "📈 Wykresy i statystyki na żywo ▼"
+        }
+        styleRoundedCard(chartGroupToggleBtn, fillColor = chartFill, strokeColor = chartStroke, radiusDp = 14f)
+        chartGroupToggleBtn.backgroundTintList = null
+        chartGroupToggleBtn.setTextColor(primary)
+
+        styleRoundedCard(
+            chartGroupPanel,
+            fillColor = Color.parseColor(if (dark) "#131A2A" else "#FFFFFF"),
+            strokeColor = chartStroke,
+            radiusDp = 14f
+        )
+
+        if (animated) {
+            setPanelVisibilityAnimated(chartGroupPanel, isChartGroupExpanded)
+        } else {
+            chartGroupPanel.visibility = if (isChartGroupExpanded) View.VISIBLE else View.GONE
+        }
+        refreshSelectedChartView()
+    }
+
+    private fun refreshSelectedChartView() {
+        if (!::telemetryChartView.isInitialized || !::tvChartStatsHeader.isInitialized) return
+        val dark = resolveDarkTheme()
+        val metric = selectedChartMetric
+        val values = chartSeries[metric]?.toList().orEmpty()
+        val accent = Color.parseColor(metric.accentHex)
+        val primary = Color.parseColor(if (dark) "#F9FAFB" else "#111827")
+        val inactiveBg = Color.parseColor(if (dark) "#1E293B" else "#F1F5F9")
+        val inactiveStroke = Color.parseColor(if (dark) "#334155" else "#CBD5E1")
+
+        chartMetricButtons.forEach { (m, btn) ->
+            val selected = m == metric
+            val mColor = Color.parseColor(m.accentHex)
+            styleRoundedCard(
+                btn,
+                fillColor = if (selected) mColor else inactiveBg,
+                strokeColor = if (selected) mColor else inactiveStroke,
+                radiusDp = 10f
+            )
+            btn.setTextColor(if (selected) Color.WHITE else primary)
+        }
+
+        fun fmtVal(v: Float): String = when (metric.unit) {
+            "bar", "V", "l/100", "l/h" -> "%.2f ${metric.unit}".replace('.', ',')
+            else -> "${v.toInt()} ${metric.unit}"
+        }
+
+        if (values.isEmpty()) {
+            tvChartStatsHeader.text = "${metric.label}: brak próbek · Połącz BT i uruchom odczyt"
+        } else {
+            val cur = values.last()
+            val minV = values.minOrNull() ?: cur
+            val maxV = values.maxOrNull() ?: cur
+            val avgV = values.average().toFloat()
+            tvChartStatsHeader.text =
+                "${metric.label} · Teraz: ${fmtVal(cur)} · Śr: ${fmtVal(avgV)}\n" +
+                    "Min: ${fmtVal(minV)} · Max: ${fmtVal(maxV)} (${values.size}/100)"
+        }
+        tvChartStatsHeader.setTextColor(primary)
+
+        telemetryChartView.setSeries(
+            points = values,
+            unit = metric.unit,
+            lineColor = accent,
+            darkTheme = dark
+        )
     }
 
     private fun loadDpfRegenHistory() {
@@ -3071,6 +3298,7 @@ class MainActivity : AppCompatActivity() {
         updateDpfStatsUi()
         updateDiagGroupState(animated = false)
         updateDiagGroupUi()
+        updateLiveChartsUi(animated = false)
         updateCalibrationAndThresholdsUi()
         updateSoundUi()
         updateConnectionUi()
@@ -3552,6 +3780,9 @@ class MainActivity : AppCompatActivity() {
             elmManager.sendCommand("ATCR0")
 
             lastSootPercent = sootPercent
+            egtTempC?.let { pushChartSample(ChartMetric.EGT, it.toFloat()) }
+            sootPercent?.let { pushChartSample(ChartMetric.DPF, it.toFloat()) }
+
             updateDpfUi(
                 sootPercent = sootPercent,
                 statusByte = statusByte,
@@ -3579,7 +3810,9 @@ class MainActivity : AppCompatActivity() {
             val b = extractHexBytes(raw, "41", "23")
             if (b != null && b.size >= 2) {
                 val kpa = ((b[0] * 256) + b[1]) * 10
-                lastRailPressureBar = (kpa / 100).coerceIn(0, 2500)
+                val bar = (kpa / 100).coerceIn(0, 2500)
+                lastRailPressureBar = bar
+                pushChartSample(ChartMetric.RAIL, bar.toFloat())
             }
         }
 
@@ -3785,6 +4018,13 @@ class MainActivity : AppCompatActivity() {
                     (litersPerHour * 100.0) / speedVal.toDouble()
                 } else {
                     null
+                }
+
+                if (engineOnNow) {
+                    pushChartSample(ChartMetric.FUEL_H, litersPerHour.toFloat())
+                    instant100?.let {
+                        pushChartSample(ChartMetric.FUEL_100, it.coerceIn(0.0, 30.0).toFloat())
+                    }
                 }
 
                 updateInstantAndTripDisplay(
@@ -4138,6 +4378,7 @@ class MainActivity : AppCompatActivity() {
             if (bytes != null && bytes.isNotEmpty()) {
                 val speed = bytes[0]
                 lastSpeed = speed
+                pushChartSample(ChartMetric.SPEED, speed.toFloat())
                 binding.tvSpeedValue.text = speed.toString()
                 binding.gaugeSpeed.setValue(speed.toFloat())
                 updateGearEstimate()
@@ -4170,6 +4411,7 @@ class MainActivity : AppCompatActivity() {
                 val mapKpa = bytes[0]
                 val refBaro = lastBaroKpa ?: 101
                 val boostBar = (mapKpa - refBaro) / 100.0
+                pushChartSample(ChartMetric.BOOST, boostBar.toFloat())
                 val formattedBar = "%+.2f".format(boostBar).replace('.', ',')
                 binding.tvBoostValue.text = "$formattedBar bar"
                 binding.tvMapInfo.text = "MAP: $mapKpa kPa · baro: $refBaro kPa"
@@ -4187,6 +4429,7 @@ class MainActivity : AppCompatActivity() {
             val numericV = Regex("([0-9]+(?:[.,][0-9]+)?)")
                 .find(line)?.groupValues?.get(1)?.replace(',', '.')?.toDoubleOrNull()
             if (numericV != null && numericV in 5.0..18.0) {
+                pushChartSample(ChartMetric.VOLTAGE, numericV.toFloat())
                 if ((lastRpm ?: 0.0) in 400.0..1400.0 || minCrankVoltage == null) {
                     val prevMin = minCrankVoltage
                     minCrankVoltage = if (prevMin == null) numericV else kotlin.math.min(prevMin, numericV)
@@ -4331,6 +4574,115 @@ class MainActivity : AppCompatActivity() {
         toneGenerator?.release()
         toneGenerator = null
         super.onDestroy()
+    }
+}
+
+class TelemetryChartView @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null,
+    defStyleAttr: Int = 0
+) : View(context, attrs, defStyleAttr) {
+
+    private var points: List<Float> = emptyList()
+    private var unit: String = ""
+    private var lineColor: Int = Color.parseColor("#3B82F6")
+    private var darkTheme: Boolean = true
+
+    private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+    private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.5f
+    }
+    private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 4.5f
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2f
+    }
+    private val axisTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = 24f
+        textAlign = Paint.Align.RIGHT
+    }
+    private val emptyTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = 32f
+        textAlign = Paint.Align.CENTER
+    }
+    private val rect = RectF()
+
+    fun setSeries(points: List<Float>, unit: String, lineColor: Int, darkTheme: Boolean) {
+        this.points = points
+        this.unit = unit
+        this.lineColor = lineColor
+        this.darkTheme = darkTheme
+        invalidate()
+    }
+
+    private fun fmtAxis(v: Float): String = when (unit) {
+        "bar", "V", "l/100", "l/h" -> "%.1f".format(v).replace('.', ',')
+        else -> "${v.toInt()}"
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+
+        bgPaint.color = Color.parseColor(if (darkTheme) "#0B1120" else "#F8FAFC")
+        gridPaint.color = Color.parseColor(if (darkTheme) "#1E293B" else "#E2E8F0")
+        borderPaint.color = Color.parseColor(if (darkTheme) "#334155" else "#CBD5E1")
+        linePaint.color = lineColor
+        axisTextPaint.color = Color.parseColor(if (darkTheme) "#94A3B8" else "#64748B")
+        emptyTextPaint.color = Color.parseColor(if (darkTheme) "#94A3B8" else "#64748B")
+
+        rect.set(0f, 0f, w, h)
+        canvas.drawRoundRect(rect, 24f, 24f, bgPaint)
+
+        val leftAxisSpace = 86f
+        val padRight = 20f
+        val padTop = 22f
+        val padBottom = 22f
+        val plotLeft = leftAxisSpace
+        val plotRight = (w - padRight).coerceAtLeast(plotLeft + 10f)
+        val plotW = plotRight - plotLeft
+        val plotH = (h - padTop - padBottom).coerceAtLeast(1f)
+
+        val rawMin = points.minOrNull() ?: 0f
+        val rawMax = points.maxOrNull() ?: 1f
+        val span = (rawMax - rawMin).takeIf { it > 0.001f } ?: 1f
+
+        for (i in 0..3) {
+            val frac = i / 3f
+            val y = padTop + (plotH * frac)
+            canvas.drawLine(plotLeft, y, plotRight, y, gridPaint)
+            if (points.size >= 2) {
+                val axisVal = rawMax - (span * frac)
+                canvas.drawText(fmtAxis(axisVal), plotLeft - 10f, y + 8f, axisTextPaint)
+            }
+        }
+
+        if (points.size < 2) {
+            canvas.drawText("Zbieranie danych do wykresu...", (plotLeft + plotRight) / 2f, h / 2f + 10f, emptyTextPaint)
+            canvas.drawRoundRect(rect.apply { inset(1.5f, 1.5f) }, 24f, 24f, borderPaint)
+            return
+        }
+
+        val path = Path()
+        points.forEachIndexed { idx, v ->
+            val x = plotLeft + (plotW * idx.toFloat() / (points.size - 1).coerceAtLeast(1).toFloat())
+            val norm = ((v - rawMin) / span).coerceIn(0f, 1f)
+            val y = padTop + plotH - (norm * plotH)
+            if (idx == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+
+        canvas.drawPath(path, linePaint)
+        canvas.drawRoundRect(rect.apply { inset(1.5f, 1.5f) }, 24f, 24f, borderPaint)
     }
 }
 
