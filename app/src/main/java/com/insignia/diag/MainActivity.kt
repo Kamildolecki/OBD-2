@@ -268,7 +268,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvOilMileageTitle: TextView
     private lateinit var tvOilMileagePercent: TextView
     private lateinit var tvOilMileageValue: TextView
-    private lateinit var oilProgressBar: DpfProgressBar
+    private lateinit var oilProgressBar: DpfBarView
     private lateinit var tvOilScaleMin: TextView
     private lateinit var tvOilScaleMax: TextView
     private lateinit var oilTempBox: LinearLayout
@@ -3153,7 +3153,9 @@ class MainActivity : AppCompatActivity() {
             tvOilTempCardTitle.textSize = 12.5f
             tvOilTempCardValue.textSize = 22.5f
             tvOilTempCardHint.textSize = 12f
-            oilProgressBar.scaleY = 1.15f
+            if (::oilProgressBar.isInitialized) {
+                oilProgressBar.scaleY = 1.15f
+            }
         }
 
         binding.tvInstantFuelTitle.textSize = 13f
@@ -3263,7 +3265,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        oilProgressBar = DpfProgressBar(this).apply {
+        oilProgressBar = DpfBarView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 (22 * density).toInt()
@@ -6038,7 +6040,7 @@ open class BaseInsigniaWidgetProvider(
             views.setTextViewText(R.id.tvWidgetFuel, "Spalanie: $avgTxt · $fhTxt")
             views.setTextViewText(
                 R.id.tvWidgetTrip,
-                "Trasa: ${"%.1f".format(tripKm).replace('.', ',')} km"
+                "Trasa: ${"%.1f km".format(tripKm).replace('.', ',')}"
             )
             applyFieldVisibility(context, appWidgetId, views)
             bindOpenIntent(context, appWidgetId, views)
@@ -6047,7 +6049,7 @@ open class BaseInsigniaWidgetProvider(
     }
 }
 
-class InsigniaDiagWidgetProvider : BaseInsigniaWidgetProvider(R.layout.widget_insignia_diag, "4x1") {
+class InsigniaDiagWidgetProvider : BaseInsigniaWidgetProvider(R.layout.widget_insignia_4x1, "4x1") {
     companion object {
         fun pushAllWidgets(
             context: Context,
@@ -6062,21 +6064,21 @@ class InsigniaDiagWidgetProvider : BaseInsigniaWidgetProvider(R.layout.widget_in
             tripAvgL100: Double?,
             fuelPerHour: Double?
         ) {
-            val providers: List<BaseInsigniaWidgetProvider> = listOf(
-                InsigniaDiagWidgetProvider(),
-                Widget1x1Provider(),
-                Widget1x2Provider(),
-                Widget2x1Provider(),
-                Widget2x2Provider(),
-                Widget2x3Provider(),
-                Widget4x2Provider(),
-                Widget3x3Provider(),
-                Widget4x4Provider()
+            val providers: List<Pair<Class<out BaseInsigniaWidgetProvider>, BaseInsigniaWidgetProvider>> = listOf(
+                Widget1x1Provider::class.java to Widget1x1Provider(),
+                Widget1x2Provider::class.java to Widget1x2Provider(),
+                Widget2x1Provider::class.java to Widget2x1Provider(),
+                InsigniaDiagWidgetProvider::class.java to InsigniaDiagWidgetProvider(),
+                Widget2x2Provider::class.java to Widget2x2Provider(),
+                Widget2x3Provider::class.java to Widget2x3Provider(),
+                Widget4x2Provider::class.java to Widget4x2Provider(),
+                Widget3x3Provider::class.java to Widget3x3Provider(),
+                Widget4x4Provider::class.java to Widget4x4Provider()
             )
-            providers.forEach { provider ->
-                val ids = appWidgetManager.getAppWidgetIds(ComponentName(context, provider::class.java))
+            providers.forEach { (clazz, instance) ->
+                val ids = appWidgetManager.getAppWidgetIds(ComponentName(context, clazz))
                 if (ids.isNotEmpty()) {
-                    provider.applyTelemetry(
+                    instance.applyTelemetry(
                         context = context,
                         appWidgetManager = appWidgetManager,
                         appWidgetIds = ids,
