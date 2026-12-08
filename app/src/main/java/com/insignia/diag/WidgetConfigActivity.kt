@@ -135,7 +135,12 @@ class WidgetConfigActivity : AppCompatActivity() {
         WidgetFieldConfig.ALL_FIELDS.forEach { (key, label) ->
             val rowCard = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
-                setPadding((12 * density).toInt(), (8 * density).toInt(), (12 * density).toInt(), (8 * density).toInt())
+                setPadding(
+                    (12 * density).toInt(),
+                    (8 * density).toInt(),
+                    (12 * density).toInt(),
+                    (8 * density).toInt()
+                )
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
@@ -198,6 +203,7 @@ class WidgetConfigActivity : AppCompatActivity() {
                     "1x1" -> Widget1x1Provider()
                     "1x2" -> Widget1x2Provider()
                     "2x1" -> Widget2x1Provider()
+                    "4x1" -> InsigniaDiagWidgetProvider()
                     "2x2" -> Widget2x2Provider()
                     "2x3" -> Widget2x3Provider()
                     "4x2" -> Widget4x2Provider()
