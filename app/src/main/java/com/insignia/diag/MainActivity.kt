@@ -6,6 +6,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProvider
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.content.ComponentName
@@ -117,13 +118,11 @@ class MainActivity : AppCompatActivity() {
     private var soundVolumePercent: Int = 85
     private var isUpdatingVolumeUi: Boolean = false
 
-    // Własne progi ostrzegawcze
     private var alertSootThreshold: Int = 85
     private var alertCoolantThreshold: Int = 105
     private var alertOilThreshold: Int = 125
     private var alertEgtThreshold: Int = 680
 
-    // Jakość połączenia ELM327
     private var lastRttMs: Long? = null
     private var obdOkCount: Int = 0
     private var obdErrCount: Int = 0
@@ -145,7 +144,6 @@ class MainActivity : AppCompatActivity() {
     private var lastOilTempC: Int? = null
     private var lastOilSourceLabel: String = "Oczekiwanie na odczyt"
 
-    // Dane diagnostyczne silnika A20DTH
     private var lastRailPressureBar: Int? = null
     private var lastEgrPercent: Int? = null
     private var lastIatTempC: Int? = null
@@ -153,7 +151,6 @@ class MainActivity : AppCompatActivity() {
     private var lastScannedDtcCodes: List<String> = emptyList()
     private var lastDtcSummary: String = "Brak odczytu DTC (dotknij „Skanuj DTC”)"
 
-    // Dane interwału olejowego pobierane z ECU przez ELM327 (skala 0–30 000 km / 0–100%)
     private var ecuOilRemainingPercent: Int? = null
     private var ecuOilUsedPercent: Int? = null
     private var ecuOilDidSource: String? = null
@@ -161,10 +158,8 @@ class MainActivity : AppCompatActivity() {
     private var lastEstimatedGear: String? = null
     private var gearStableCount: Int = 0
 
-    // Jednolita zakładka dla grupy "Paliwo i komputer podróży"
     private lateinit var fuelTripGroupToggleBtn: Button
 
-    // Wysuwana grupa "Olej"
     private lateinit var oilGroupToggleBtn: Button
     private lateinit var oilGroupPanel: LinearLayout
     private lateinit var tvOilMileageTitle: TextView
@@ -178,11 +173,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvOilTempCardValue: TextView
     private lateinit var tvOilTempCardHint: TextView
 
-    // Wysuwana grupa "Filtr DPF"
     private lateinit var dpfGroupToggleBtn: Button
     private lateinit var dpfGroupContent: LinearLayout
 
-    // Wysuwana grupa "Diagnostyka A20DTH & DTC"
     private lateinit var diagGroupToggleBtn: Button
     private lateinit var diagGroupPanel: LinearLayout
     private lateinit var tvDiagRailValue: TextView
@@ -193,17 +186,14 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnScanDtc: Button
     private lateinit var btnClearDtc: Button
 
-    // Kontrolki kalibracji spalania MAF oraz progów w ustawieniach
     private lateinit var tvFuelFactorLabel: TextView
     private lateinit var seekBarFuelFactor: SeekBar
     private lateinit var btnExportCsv: Button
     private lateinit var tvThresholdsSummary: TextView
     private lateinit var btnEditThresholds: Button
 
-    // Współczynnik kalibracji spalania z MAF dla diesla A20DTH (regulowany w zakresie 0.20–0.60)
     private var dieselMafFuelFactor: Double = 0.34
 
-    // Stan komputera podróży ("od włączenia silnika")
     private var isEngineRunning = false
     private var lastSampleTimeMs: Long? = null
     private var tripDistanceKm: Double = 0.0
@@ -2063,19 +2053,22 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateHomeWidgets() {
         val manager = AppWidgetManager.getInstance(this) ?: return
-        val component = ComponentName(this, InsigniaDiagWidgetProvider::class.java)
-        val ids = manager.getAppWidgetIds(component)
-        if (ids.isNotEmpty()) {
-            InsigniaDiagWidgetProvider.pushWidgetData(
-                context = this,
-                appWidgetManager = manager,
-                appWidgetIds = ids,
-                connected = isConnectedNow || elmManager.isConnected(),
-                sootPercent = lastSootPercent,
-                coolantC = lastCoolantC,
-                tripKm = tripDistanceKm
-            )
-        }
+        val connected = isConnectedNow || elmManager.isConnected()
+        InsigniaDiagWidgetProvider.pushAllWidgets(
+            context = this,
+            appWidgetManager = manager,
+            connected = connected,
+            sootPercent = lastSootPercent,
+            coolantC = lastCoolantC,
+            oilTempC = lastOilTempC,
+            rpm = lastRpm,
+            speedKmh = lastSpeed,
+            tripKm = tripDistanceKm,
+            tripAvgL100 = if (tripDistanceKm >= 0.1) (tripFuelLiters * 100.0) / tripDistanceKm else null,
+            fuelPerHour = lastMafGs?.let { maf ->
+                if ((lastRpm ?: 0.0) >= 400.0) (((maf / 16.5) * 3600.0) / 835.0) * dieselMafFuelFactor else 0.0
+            }
+        )
     }
 
     private fun formatTripDuration(durationSec: Long): String {
@@ -3879,7 +3872,10 @@ class MainActivity : AppCompatActivity() {
     }
 }
 
-class InsigniaDiagWidgetProvider : android.appwidget.AppWidgetProvider() {
+open class BaseInsigniaWidgetProvider(
+    private val layoutResId: Int,
+    private val sizeTag: String
+) : AppWidgetProvider() {
 
     override fun onUpdate(
         context: Context,
@@ -3889,62 +3885,126 @@ class InsigniaDiagWidgetProvider : android.appwidget.AppWidgetProvider() {
         val prefs = context.getSharedPreferences("insignia_diag_prefs", Context.MODE_PRIVATE)
         val devName = prefs.getString("last_bt_name", "ELM327") ?: "ELM327"
         appWidgetIds.forEach { appWidgetId ->
-            val views = RemoteViews(context.packageName, R.layout.widget_insignia_diag)
-            views.setTextViewText(R.id.tvWidgetTitle, "Insignia · $devName")
+            val views = RemoteViews(context.packageName, layoutResId)
+            views.setTextViewText(R.id.tvWidgetTitle, "Insignia · $devName ($sizeTag)")
             views.setTextViewText(R.id.tvWidgetStatus, "Dotknij, aby otworzyć")
-            val intent = Intent(context, MainActivity::class.java)
-            val pi = PendingIntent.getActivity(
-                context,
-                appWidgetId,
-                intent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            views.setOnClickPendingIntent(R.id.widgetRoot, pi)
+            bindOpenIntent(context, appWidgetId, views)
             appWidgetManager.updateAppWidget(appWidgetId, views)
         }
     }
 
+    protected fun bindOpenIntent(context: Context, appWidgetId: Int, views: RemoteViews) {
+        val intent = Intent(context, MainActivity::class.java)
+        val pi = PendingIntent.getActivity(
+            context,
+            appWidgetId + sizeTag.hashCode(),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        views.setOnClickPendingIntent(R.id.widgetRoot, pi)
+    }
+
+    fun applyTelemetry(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetIds: IntArray,
+        connected: Boolean,
+        sootPercent: Int?,
+        coolantC: Int?,
+        oilTempC: Int?,
+        rpm: Double?,
+        speedKmh: Int?,
+        tripKm: Double,
+        tripAvgL100: Double?,
+        fuelPerHour: Double?
+    ) {
+        appWidgetIds.forEach { appWidgetId ->
+            val views = RemoteViews(context.packageName, layoutResId)
+            views.setTextViewText(
+                R.id.tvWidgetStatus,
+                if (connected) "● Połączono" else "● Niepołączono"
+            )
+            views.setTextViewText(
+                R.id.tvWidgetDpf,
+                "DPF: ${sootPercent?.let { "$it%" } ?: "—"}"
+            )
+            views.setTextViewText(
+                R.id.tvWidgetCoolant,
+                "Płyn: ${coolantC?.let { "$it°C" } ?: "—"}"
+            )
+            views.setTextViewText(
+                R.id.tvWidgetTrip,
+                "Trasa: ${"%.1f km".format(tripKm).replace('.', ',')}"
+            )
+            try {
+                views.setTextViewText(
+                    R.id.tvWidgetOil,
+                    "Olej: ${oilTempC?.let { "$it°C" } ?: "—"}"
+                )
+                views.setTextViewText(
+                    R.id.tvWidgetRpmSpeed,
+                    "${rpm?.let { "%.0f obr".format(it) } ?: "—"} · ${speedKmh?.let { "$it km/h" } ?: "—"}"
+                )
+                views.setTextViewText(
+                    R.id.tvWidgetFuel,
+                    "Śr: ${tripAvgL100?.let { "%.1f l/100".format(it).replace('.', ',') } ?: "—"} · ${fuelPerHour?.let { "%.1f l/h".format(it).replace('.', ',') } ?: "—"}"
+                )
+            } catch (_: Exception) {
+            }
+            bindOpenIntent(context, appWidgetId, views)
+            appWidgetManager.updateAppWidget(appWidgetId, views)
+        }
+    }
+}
+
+class InsigniaDiagWidgetProvider : BaseInsigniaWidgetProvider(R.layout.widget_insignia_diag, "4x1") {
     companion object {
-        fun pushWidgetData(
+        fun pushAllWidgets(
             context: Context,
             appWidgetManager: AppWidgetManager,
-            appWidgetIds: IntArray,
             connected: Boolean,
             sootPercent: Int?,
             coolantC: Int?,
-            tripKm: Double
+            oilTempC: Int?,
+            rpm: Double?,
+            speedKmh: Int?,
+            tripKm: Double,
+            tripAvgL100: Double?,
+            fuelPerHour: Double?
         ) {
-            appWidgetIds.forEach { appWidgetId ->
-                val views = RemoteViews(context.packageName, R.layout.widget_insignia_diag)
-                views.setTextViewText(
-                    R.id.tvWidgetStatus,
-                    if (connected) "● Połączono" else "● Niepołączono"
-                )
-                views.setTextViewText(
-                    R.id.tvWidgetDpf,
-                    "DPF: ${sootPercent?.let { "$it%" } ?: "—"}"
-                )
-                views.setTextViewText(
-                    R.id.tvWidgetCoolant,
-                    "Płyn: ${coolantC?.let { "$it°C" } ?: "—"}"
-                )
-                views.setTextViewText(
-                    R.id.tvWidgetTrip,
-                    "Trasa: ${"%.1f km".format(tripKm).replace('.', ',')}"
-                )
-                val intent = Intent(context, MainActivity::class.java)
-                val pi = PendingIntent.getActivity(
-                    context,
-                    appWidgetId,
-                    intent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                )
-                views.setOnClickPendingIntent(R.id.widgetRoot, pi)
-                appWidgetManager.updateAppWidget(appWidgetId, views)
+            val providers: List<Pair<Class<out AppWidgetProvider>, BaseInsigniaWidgetProvider>> = listOf(
+                Widget1x1Provider::class.java to Widget1x1Provider(),
+                Widget1x2Provider::class.java to Widget1x2Provider(),
+                Widget2x1Provider::class.java to Widget2x1Provider(),
+                InsigniaDiagWidgetProvider::class.java to InsigniaDiagWidgetProvider(),
+                Widget2x2Provider::class.java to Widget2x2Provider(),
+                Widget2x3Provider::class.java to Widget2x3Provider(),
+                Widget4x2Provider::class.java to Widget4x2Provider(),
+                Widget3x3Provider::class.java to Widget3x3Provider(),
+                Widget4x4Provider::class.java to Widget4x4Provider()
+            )
+            providers.forEach { (clazz, instance) ->
+                val ids = appWidgetManager.getAppWidgetIds(ComponentName(context, clazz))
+                if (ids.isNotEmpty()) {
+                    instance.applyTelemetry(
+                        context, appWidgetManager, ids, connected,
+                        sootPercent, coolantC, oilTempC, rpm, speedKmh,
+                        tripKm, tripAvgL100, fuelPerHour
+                    )
+                }
             }
         }
     }
 }
+
+class Widget1x1Provider : BaseInsigniaWidgetProvider(R.layout.widget_insignia_1x1, "1x1")
+class Widget1x2Provider : BaseInsigniaWidgetProvider(R.layout.widget_insignia_1x2, "1x2")
+class Widget2x1Provider : BaseInsigniaWidgetProvider(R.layout.widget_insignia_2x1, "2x1")
+class Widget2x2Provider : BaseInsigniaWidgetProvider(R.layout.widget_insignia_2x2, "2x2")
+class Widget2x3Provider : BaseInsigniaWidgetProvider(R.layout.widget_insignia_2x3, "2x3")
+class Widget4x2Provider : BaseInsigniaWidgetProvider(R.layout.widget_insignia_4x2, "4x2")
+class Widget3x3Provider : BaseInsigniaWidgetProvider(R.layout.widget_insignia_3x3, "3x3")
+class Widget4x4Provider : BaseInsigniaWidgetProvider(R.layout.widget_insignia_4x4, "4x4")
 
 class DpfProgressBar @JvmOverloads constructor(
     context: Context,
