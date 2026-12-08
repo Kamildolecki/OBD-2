@@ -42,6 +42,7 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.RemoteViews
 import android.widget.ScrollView
@@ -90,6 +91,25 @@ class MainActivity : AppCompatActivity() {
         BOOST("Doładowanie", "bar", "#06B6D4"),
         RAIL("Rail", "bar", "#F59E0B"),
         VOLTAGE("Napięcie", "V", "#8B5CF6")
+    }
+
+    private enum class MainTileId(
+        val key: String,
+        val defaultTitle: String,
+        val defaultHint: String,
+        val defaultVisible: Boolean
+    ) {
+        RPM("rpm", "Obroty silnika", "OBR./MIN ×1000: 0,0", true),
+        SPEED("speed", "Prędkość", "KM/H", true),
+        COOLANT("coolant", "🌡️ PŁYN CHŁODNICZY", "Norma pracy: 85–95 °C", true),
+        BOOST("boost", "💨 DOŁADOWANIE TURBO", "MAP: — kPa · baro: —", true),
+        VOLTAGE("voltage", "🔋 NAPIĘCIE / ALTERNATOR", "Akumulator / ładowanie", true),
+        OIL_TEMP("oil_temp", "🛢️ TEMP. OLEJU", "Optymalna: 90–108 °C", true),
+        FUEL_TANK("fuel_tank", "⛽ PALIWO W BAKU", "Zbiornik 70 l · PID 012F", true),
+        IAT("iat", "🌬️ TEMP. W DOLOCIE", "Czujnik IAT · PID 010F", true),
+        RAIL("rail", "⛽ CIŚNIENIE RAIL", "Listwa CR · PID 0123", false),
+        EGR("egr", "♻️ ZAWÓR EGR", "Otwarcie · PID 012C", false),
+        MAF("maf", "🌪️ PRZEPŁYW MAF", "Przepływomierz · PID 0110", false)
     }
 
     private data class SavedTrip(
@@ -185,16 +205,37 @@ class MainActivity : AppCompatActivity() {
     private lateinit var telemetryChartView: TelemetryChartView
     private val chartMetricButtons = mutableMapOf<ChartMetric, Button>()
 
-    // Nowe kafelki w sekcji głównej: Paliwo w baku oraz Temp. w dolocie (IAT)
-    private lateinit var mainExtraRow: LinearLayout
+    // Kontener i kafelki sekcji głównej (zarządzane przez układ użytkownika)
+    private lateinit var mainTilesHost: LinearLayout
     private lateinit var cardMainFuelTank: LinearLayout
     private lateinit var tvMainFuelTankTitle: TextView
     private lateinit var tvMainFuelTankValue: TextView
     private lateinit var tvMainFuelTankHint: TextView
+
     private lateinit var cardMainIat: LinearLayout
     private lateinit var tvMainIatTitle: TextView
     private lateinit var tvMainIatValue: TextView
     private lateinit var tvMainIatHint: TextView
+
+    private lateinit var cardMainRail: LinearLayout
+    private lateinit var tvMainRailTitle: TextView
+    private lateinit var tvMainRailValue: TextView
+    private lateinit var tvMainRailHint: TextView
+
+    private lateinit var cardMainEgr: LinearLayout
+    private lateinit var tvMainEgrTitle: TextView
+    private lateinit var tvMainEgrValue: TextView
+    private lateinit var tvMainEgrHint: TextView
+
+    private lateinit var cardMainMaf: LinearLayout
+    private lateinit var tvMainMafTitle: TextView
+    private lateinit var tvMainMafValue: TextView
+    private lateinit var tvMainMafHint: TextView
+
+    private val mainTileViews = mutableMapOf<MainTileId, View>()
+    private val activeMainTiles = mutableListOf<MainTileId>()
+    private val customMainTileTitles = mutableMapOf<MainTileId, String>()
+    private val customMainTileHints = mutableMapOf<MainTileId, String>()
 
     private var lastRpm: Double? = null
     private var lastSpeed: Int? = null
@@ -300,7 +341,7 @@ class MainActivity : AppCompatActivity() {
         binding.cardDpfWarning.visibility = View.GONE
         binding.tvInstantFuelTitle.text = "🔥 SPALANIE CHWILOWE"
 
-        buildMainExtraCards()
+        setupMainTilesSystem()
         buildFuelTripTabView()
         buildDpfGroupViews()
         loadDpfRegenHistory()
@@ -543,6 +584,807 @@ class MainActivity : AppCompatActivity() {
         super.onPause()
     }
 
+    // --- Etap 1: Konfigurowalne kafelki sekcji głównej (długie przytrzymanie) ---
+
+    private fun makeSmallMainCard(
+        emojiTitle: String,
+        initialValue: String,
+        initialHint: String,
+        onClick: () -> Unit
+    ): Triple<LinearLayout, TextView, Pair<TextView, TextView>> {
+        val density = resources.displayMetrics.density
+        val pad = (14 * density).toInt()
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad, pad, pad)
+            setOnClickListener { onClick() }
+        }
+
+        val titleTv = TextView(this).apply {
+            text = emojiTitle
+            textSize = 11.5f
+            setTypeface(typeface, Typeface.BOLD)
+        }
+
+        val valueTv = TextView(this).apply {
+            text = initialValue
+            textSize = 20f
+            setTypeface(typeface, Typeface.BOLD)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = (4 * density).toInt()
+            }
+        }
+
+        val hintTv = TextView(this).apply {
+            text = initialHint
+            textSize = 11.5f
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = (2 * density).toInt()
+            }
+        }
+
+        card.addView(titleTv)
+        card.addView(valueTv)
+        card.addView(hintTv)
+        return Triple(card, titleTv, valueTv to hintTv)
+    }
+
+    private fun setupMainTilesSystem() {
+        val rpmRow = binding.cardRpm.parent as? ViewGroup
+        val coolantRow = binding.cardCoolant.parent as? ViewGroup
+        val voltageRow = binding.cardVoltage.parent as? ViewGroup
+        val mainContainer = rpmRow?.parent as? ViewGroup ?: return
+        val insertIdx = mainContainer.indexOfChild(rpmRow).coerceAtLeast(0)
+
+        rpmRow.removeView(binding.cardRpm)
+        rpmRow.removeView(binding.cardSpeed)
+        coolantRow?.removeView(binding.cardCoolant)
+        coolantRow?.removeView(binding.cardBoost)
+        voltageRow?.removeView(binding.cardVoltage)
+        voltageRow?.removeView(binding.cardOilTemp)
+
+        mainContainer.removeView(rpmRow)
+        if (coolantRow != null && coolantRow.parent == mainContainer) {
+            mainContainer.removeView(coolantRow)
+        }
+        if (voltageRow != null && voltageRow.parent == mainContainer) {
+            mainContainer.removeView(voltageRow)
+        }
+
+        mainTilesHost = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+        mainContainer.addView(mainTilesHost, insertIdx)
+
+        val fuelParts = makeSmallMainCard(
+            emojiTitle = MainTileId.FUEL_TANK.defaultTitle,
+            initialValue = "— l (—%)",
+            initialHint = MainTileId.FUEL_TANK.defaultHint
+        ) {
+            lifecycleScope.launch { fetchFuelTankLevelNow() }
+        }
+        cardMainFuelTank = fuelParts.first
+        tvMainFuelTankTitle = fuelParts.second
+        tvMainFuelTankValue = fuelParts.third.first
+        tvMainFuelTankHint = fuelParts.third.second
+
+        val iatParts = makeSmallMainCard(
+            emojiTitle = MainTileId.IAT.defaultTitle,
+            initialValue = "— °C",
+            initialHint = MainTileId.IAT.defaultHint
+        ) {
+            lifecycleScope.launch { fetchDiagSensorsNow() }
+        }
+        cardMainIat = iatParts.first
+        tvMainIatTitle = iatParts.second
+        tvMainIatValue = iatParts.third.first
+        tvMainIatHint = iatParts.third.second
+
+        val railParts = makeSmallMainCard(
+            emojiTitle = MainTileId.RAIL.defaultTitle,
+            initialValue = "— bar",
+            initialHint = MainTileId.RAIL.defaultHint
+        ) {
+            lifecycleScope.launch { fetchDiagSensorsNow() }
+        }
+        cardMainRail = railParts.first
+        tvMainRailTitle = railParts.second
+        tvMainRailValue = railParts.third.first
+        tvMainRailHint = railParts.third.second
+
+        val egrParts = makeSmallMainCard(
+            emojiTitle = MainTileId.EGR.defaultTitle,
+            initialValue = "—%",
+            initialHint = MainTileId.EGR.defaultHint
+        ) {
+            lifecycleScope.launch { fetchDiagSensorsNow() }
+        }
+        cardMainEgr = egrParts.first
+        tvMainEgrTitle = egrParts.second
+        tvMainEgrValue = egrParts.third.first
+        tvMainEgrHint = egrParts.third.second
+
+        val mafParts = makeSmallMainCard(
+            emojiTitle = MainTileId.MAF.defaultTitle,
+            initialValue = "— g/s",
+            initialHint = MainTileId.MAF.defaultHint
+        ) {
+            lifecycleScope.launch { fetchMafAndUpdateTripNow() }
+        }
+        cardMainMaf = mafParts.first
+        tvMainMafTitle = mafParts.second
+        tvMainMafValue = mafParts.third.first
+        tvMainMafHint = mafParts.third.second
+
+        mainTileViews[MainTileId.RPM] = binding.cardRpm
+        mainTileViews[MainTileId.SPEED] = binding.cardSpeed
+        mainTileViews[MainTileId.COOLANT] = binding.cardCoolant
+        mainTileViews[MainTileId.BOOST] = binding.cardBoost
+        mainTileViews[MainTileId.VOLTAGE] = binding.cardVoltage
+        mainTileViews[MainTileId.OIL_TEMP] = binding.cardOilTemp
+        mainTileViews[MainTileId.FUEL_TANK] = cardMainFuelTank
+        mainTileViews[MainTileId.IAT] = cardMainIat
+        mainTileViews[MainTileId.RAIL] = cardMainRail
+        mainTileViews[MainTileId.EGR] = cardMainEgr
+        mainTileViews[MainTileId.MAF] = cardMainMaf
+
+        mainTileViews.forEach { (tileId, cardView) ->
+            cardView.isLongClickable = true
+            cardView.setOnLongClickListener {
+                showMainTileActionDialog(tileId)
+                true
+            }
+        }
+
+        loadMainTilesConfig()
+        applyCustomLabelsToMainTiles()
+        rebuildMainTilesGrid()
+    }
+
+    private fun loadMainTilesConfig() {
+        activeMainTiles.clear()
+        customMainTileTitles.clear()
+        customMainTileHints.clear()
+
+        val savedOrder = prefs.getString("main_tiles_order", null)
+        if (!savedOrder.isNullOrBlank()) {
+            savedOrder.split(",")
+                .mapNotNull { key -> MainTileId.entries.firstOrNull { it.key == key.trim() } }
+                .distinct()
+                .forEach { activeMainTiles.add(it) }
+        }
+
+        if (activeMainTiles.isEmpty()) {
+            MainTileId.entries.filter { it.defaultVisible }.forEach { activeMainTiles.add(it) }
+        }
+
+        MainTileId.entries.forEach { id ->
+            val t = prefs.getString("main_tile_title_${id.key}", null)
+            if (!t.isNullOrBlank()) {
+                customMainTileTitles[id] = t
+            }
+            val h = prefs.getString("main_tile_hint_${id.key}", null)
+            if (!h.isNullOrBlank()) {
+                customMainTileHints[id] = h
+            }
+        }
+    }
+
+    private fun saveMainTilesConfig() {
+        val editor = prefs.edit()
+        editor.putString("main_tiles_order", activeMainTiles.joinToString(",") { it.key })
+        MainTileId.entries.forEach { id ->
+            val t = customMainTileTitles[id]
+            if (t.isNullOrBlank()) editor.remove("main_tile_title_${id.key}")
+            else editor.putString("main_tile_title_${id.key}", t)
+
+            val h = customMainTileHints[id]
+            if (h.isNullOrBlank()) editor.remove("main_tile_hint_${id.key}")
+            else editor.putString("main_tile_hint_${id.key}", h)
+        }
+        editor.apply()
+    }
+
+    private fun getEffectiveTileTitle(id: MainTileId): String {
+        return customMainTileTitles[id]?.takeIf { it.isNotBlank() } ?: id.defaultTitle
+    }
+
+    private fun getEffectiveTileHint(id: MainTileId): String {
+        return customMainTileHints[id]?.takeIf { it.isNotBlank() } ?: id.defaultHint
+    }
+
+    private fun applyCustomLabelsToMainTiles() {
+        binding.tvRpmLabel.text = getEffectiveTileTitle(MainTileId.RPM)
+        customMainTileHints[MainTileId.RPM]?.let { binding.tvRpmSub.text = it }
+
+        binding.tvSpeedLabel.text = getEffectiveTileTitle(MainTileId.SPEED)
+        customMainTileHints[MainTileId.SPEED]?.let { binding.tvSpeedUnit.text = it }
+
+        binding.tvCoolantTitle.text = getEffectiveTileTitle(MainTileId.COOLANT)
+        binding.tvCoolantHint.text = getEffectiveTileHint(MainTileId.COOLANT)
+
+        binding.tvBoostTitle.text = getEffectiveTileTitle(MainTileId.BOOST)
+        customMainTileHints[MainTileId.BOOST]?.let { binding.tvMapInfo.text = it }
+
+        binding.tvVoltageTitle.text = getEffectiveTileTitle(MainTileId.VOLTAGE)
+        binding.tvVoltageHint.text = getEffectiveTileHint(MainTileId.VOLTAGE)
+
+        binding.tvOilTempTitle.text = getEffectiveTileTitle(MainTileId.OIL_TEMP)
+        binding.tvOilTempHint.text = getEffectiveTileHint(MainTileId.OIL_TEMP)
+
+        if (::tvMainFuelTankTitle.isInitialized) {
+            tvMainFuelTankTitle.text = getEffectiveTileTitle(MainTileId.FUEL_TANK)
+            tvMainFuelTankHint.text = getEffectiveTileHint(MainTileId.FUEL_TANK)
+        }
+        if (::tvMainIatTitle.isInitialized) {
+            tvMainIatTitle.text = getEffectiveTileTitle(MainTileId.IAT)
+            tvMainIatHint.text = getEffectiveTileHint(MainTileId.IAT)
+        }
+        if (::tvMainRailTitle.isInitialized) {
+            tvMainRailTitle.text = getEffectiveTileTitle(MainTileId.RAIL)
+            tvMainRailHint.text = getEffectiveTileHint(MainTileId.RAIL)
+        }
+        if (::tvMainEgrTitle.isInitialized) {
+            tvMainEgrTitle.text = getEffectiveTileTitle(MainTileId.EGR)
+            tvMainEgrHint.text = getEffectiveTileHint(MainTileId.EGR)
+        }
+        if (::tvMainMafTitle.isInitialized) {
+            tvMainMafTitle.text = getEffectiveTileTitle(MainTileId.MAF)
+            tvMainMafHint.text = getEffectiveTileHint(MainTileId.MAF)
+        }
+    }
+
+    private fun rebuildMainTilesGrid() {
+        if (!::mainTilesHost.isInitialized) return
+        val density = resources.displayMetrics.density
+        val gap = (10 * density).toInt()
+        val halfGap = (5 * density).toInt()
+
+        mainTileViews.values.forEach { v ->
+            (v.parent as? ViewGroup)?.removeView(v)
+        }
+        mainTilesHost.removeAllViews()
+
+        val rows = activeMainTiles.chunked(2)
+        rows.forEach { pair ->
+            val rowLayout = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    topMargin = gap
+                }
+            }
+
+            pair.forEachIndexed { idx, tileId ->
+                val card = mainTileViews[tileId] ?: return@forEachIndexed
+                card.visibility = View.VISIBLE
+                card.layoutParams = LinearLayout.LayoutParams(
+                    0,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    1f
+                ).apply {
+                    if (pair.size == 2) {
+                        if (idx == 0) rightMargin = halfGap else leftMargin = halfGap
+                    }
+                }
+                rowLayout.addView(card)
+            }
+
+            mainTilesHost.addView(rowLayout)
+        }
+    }
+
+    private fun showMainTileActionDialog(tileId: MainTileId) {
+        val dark = resolveDarkTheme()
+        val density = resources.displayMetrics.density
+        val pad = (18 * density).toInt()
+        val dialogBg = Color.parseColor(if (dark) "#131A2A" else "#FFFFFF")
+        val dialogStroke = Color.parseColor(if (dark) "#334155" else "#CBD5E1")
+        val rowBg = Color.parseColor(if (dark) "#1A2336" else "#F8FAFC")
+        val rowStroke = Color.parseColor(if (dark) "#2E3D59" else "#E2E8F0")
+        val textPrimary = Color.parseColor(if (dark) "#F9FAFB" else "#111827")
+        val textSecondary = Color.parseColor(if (dark) "#9CA3AF" else "#64748B")
+
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad, pad, pad)
+        }
+        styleRoundedCard(box, fillColor = dialogBg, strokeColor = dialogStroke, radiusDp = 20f)
+
+        val titleTv = TextView(this).apply {
+            text = "🧩 Kafelek: ${getEffectiveTileTitle(tileId)}"
+            textSize = 17f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(textPrimary)
+        }
+        val subTv = TextView(this).apply {
+            text = "Sekcja główna · Pozycja ${activeMainTiles.indexOf(tileId) + 1} z ${activeMainTiles.size}"
+            textSize = 12.5f
+            setTextColor(textSecondary)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = (3 * density).toInt()
+                bottomMargin = (12 * density).toInt()
+            }
+        }
+        box.addView(titleTv)
+        box.addView(subTv)
+
+        var dialogRef: AlertDialog? = null
+
+        fun addActionButton(label: String, accentBg: Int? = null, textColor: Int = textPrimary, onClick: () -> Unit) {
+            val btn = Button(this).apply {
+                text = label
+                textAlignment = View.TEXT_ALIGNMENT_TEXT_START
+                gravity = Gravity.CENTER_VERTICAL or Gravity.START
+                setAllCaps(false)
+                textSize = 14f
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(textColor)
+                backgroundTintList = null
+                setPadding((14 * density).toInt(), (11 * density).toInt(), (14 * density).toInt(), (11 * density).toInt())
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = (8 * density).toInt() }
+                setOnClickListener {
+                    dialogRef?.dismiss()
+                    onClick()
+                }
+            }
+            styleRoundedCard(
+                btn,
+                fillColor = accentBg ?: rowBg,
+                strokeColor = accentBg ?: rowStroke,
+                radiusDp = 12f
+            )
+            box.addView(btn)
+        }
+
+        addActionButton("⇄ Zamień miejscami z innym kafelkiem") {
+            showSwapMainTileDialog(tileId)
+        }
+
+        addActionButton("✏️ Edytuj nazwę i opis kafelka") {
+            showEditMainTileDialog(tileId)
+        }
+
+        val hiddenTiles = MainTileId.entries.filter { !activeMainTiles.contains(it) }
+        if (hiddenTiles.isNotEmpty()) {
+            addActionButton("➕ Dodaj kafelek (${hiddenTiles.size} dostępnych)") {
+                showAddMainTileDialog(insertAfter = tileId)
+            }
+        }
+
+        if (activeMainTiles.size > 1) {
+            addActionButton(
+                label = "🗑️ Ukryj / usuń ten kafelek z ekranu",
+                accentBg = Color.parseColor(if (dark) "#3F151D" else "#FEE2E2"),
+                textColor = Color.parseColor(if (dark) "#FCA5A5" else "#B91C1C")
+            ) {
+                activeMainTiles.remove(tileId)
+                saveMainTilesConfig()
+                rebuildMainTilesGrid()
+                appendLog("Ukryto kafelek: ${getEffectiveTileTitle(tileId)}")
+            }
+        }
+
+        addActionButton("↺ Przywróć domyślny układ sekcji głównej") {
+            activeMainTiles.clear()
+            MainTileId.entries.filter { it.defaultVisible }.forEach { activeMainTiles.add(it) }
+            customMainTileTitles.clear()
+            customMainTileHints.clear()
+            saveMainTilesConfig()
+            applyCustomLabelsToMainTiles()
+            rebuildMainTilesGrid()
+            applyThemeNow()
+            appendLog("Przywrócono domyślny układ sekcji głównej.")
+        }
+
+        val closeBtn = Button(this).apply {
+            text = "Anuluj"
+            setAllCaps(false)
+            textSize = 13.5f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(textSecondary)
+            backgroundTintList = null
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = (2 * density).toInt() }
+            setOnClickListener { dialogRef?.dismiss() }
+        }
+        styleRoundedCard(
+            closeBtn,
+            fillColor = Color.parseColor(if (dark) "#1E293B" else "#F1F5F9"),
+            strokeColor = rowStroke,
+            radiusDp = 12f
+        )
+        box.addView(closeBtn)
+
+        dialogRef = showStyledCardDialog(box)
+    }
+
+    private fun showSwapMainTileDialog(sourceTile: MainTileId) {
+        val candidates = activeMainTiles.filter { it != sourceTile }
+        if (candidates.isEmpty()) return
+
+        val dark = resolveDarkTheme()
+        val density = resources.displayMetrics.density
+        val pad = (18 * density).toInt()
+        val dialogBg = Color.parseColor(if (dark) "#131A2A" else "#FFFFFF")
+        val dialogStroke = Color.parseColor(if (dark) "#334155" else "#CBD5E1")
+        val rowBg = Color.parseColor(if (dark) "#1A2336" else "#F8FAFC")
+        val rowStroke = Color.parseColor(if (dark) "#2E3D59" else "#E2E8F0")
+        val textPrimary = Color.parseColor(if (dark) "#F9FAFB" else "#111827")
+
+        val scroll = ScrollView(this)
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad, pad, pad)
+        }
+        styleRoundedCard(box, fillColor = dialogBg, strokeColor = dialogStroke, radiusDp = 20f)
+
+        val titleTv = TextView(this).apply {
+            text = "⇄ Zamień „${getEffectiveTileTitle(sourceTile)}” z:"
+            textSize = 16.5f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(textPrimary)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = (12 * density).toInt() }
+        }
+        box.addView(titleTv)
+
+        var dialogRef: AlertDialog? = null
+
+        candidates.forEach { targetTile ->
+            val pos = activeMainTiles.indexOf(targetTile) + 1
+            val btn = Button(this).apply {
+                text = "#$pos · ${getEffectiveTileTitle(targetTile)}"
+                textAlignment = View.TEXT_ALIGNMENT_TEXT_START
+                gravity = Gravity.CENTER_VERTICAL or Gravity.START
+                setAllCaps(false)
+                textSize = 14f
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(textPrimary)
+                backgroundTintList = null
+                setPadding((14 * density).toInt(), (11 * density).toInt(), (14 * density).toInt(), (11 * density).toInt())
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = (8 * density).toInt() }
+                setOnClickListener {
+                    val idxA = activeMainTiles.indexOf(sourceTile)
+                    val idxB = activeMainTiles.indexOf(targetTile)
+                    if (idxA != -1 && idxB != -1) {
+                        activeMainTiles[idxA] = targetTile
+                        activeMainTiles[idxB] = sourceTile
+                        saveMainTilesConfig()
+                        rebuildMainTilesGrid()
+                        appendLog("Zamieniono miejscami: ${getEffectiveTileTitle(sourceTile)} ↔ ${getEffectiveTileTitle(targetTile)}")
+                    }
+                    dialogRef?.dismiss()
+                }
+            }
+            styleRoundedCard(btn, fillColor = rowBg, strokeColor = rowStroke, radiusDp = 12f)
+            box.addView(btn)
+        }
+
+        scroll.addView(box)
+        dialogRef = showStyledCardDialog(scroll)
+    }
+
+    private fun showEditMainTileDialog(tileId: MainTileId) {
+        val dark = resolveDarkTheme()
+        val density = resources.displayMetrics.density
+        val pad = (18 * density).toInt()
+        val dialogBg = Color.parseColor(if (dark) "#131A2A" else "#FFFFFF")
+        val dialogStroke = Color.parseColor(if (dark) "#334155" else "#CBD5E1")
+        val inputBg = Color.parseColor(if (dark) "#1A2336" else "#F8FAFC")
+        val inputStroke = Color.parseColor(if (dark) "#3B4D6B" else "#CBD5E1")
+        val textPrimary = Color.parseColor(if (dark) "#F9FAFB" else "#111827")
+        val textSecondary = Color.parseColor(if (dark) "#9CA3AF" else "#64748B")
+
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad, pad, pad)
+        }
+        styleRoundedCard(box, fillColor = dialogBg, strokeColor = dialogStroke, radiusDp = 20f)
+
+        val titleTv = TextView(this).apply {
+            text = "✏️ Edycja kafelka"
+            textSize = 17.5f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(textPrimary)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = (10 * density).toInt() }
+        }
+        box.addView(titleTv)
+
+        val lblTitle = TextView(this).apply {
+            text = "Nazwa kafelka"
+            textSize = 12.5f
+            setTextColor(textSecondary)
+        }
+        val etTitle = EditText(this).apply {
+            setText(getEffectiveTileTitle(tileId))
+            setTextColor(textPrimary)
+            textSize = 14.5f
+            setPadding((12 * density).toInt(), (10 * density).toInt(), (12 * density).toInt(), (10 * density).toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = (4 * density).toInt()
+                bottomMargin = (10 * density).toInt()
+            }
+        }
+        styleRoundedCard(etTitle, fillColor = inputBg, strokeColor = inputStroke, radiusDp = 12f)
+
+        val lblHint = TextView(this).apply {
+            text = "Opis / norma pod wartością"
+            textSize = 12.5f
+            setTextColor(textSecondary)
+        }
+        val etHint = EditText(this).apply {
+            setText(getEffectiveTileHint(tileId))
+            setTextColor(textPrimary)
+            textSize = 14f
+            setPadding((12 * density).toInt(), (10 * density).toInt(), (12 * density).toInt(), (10 * density).toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = (4 * density).toInt()
+                bottomMargin = (14 * density).toInt()
+            }
+        }
+        styleRoundedCard(etHint, fillColor = inputBg, strokeColor = inputStroke, radiusDp = 12f)
+
+        box.addView(lblTitle)
+        box.addView(etTitle)
+        box.addView(lblHint)
+        box.addView(etHint)
+
+        var dialogRef: AlertDialog? = null
+
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+
+        val resetBtn = Button(this).apply {
+            text = "Domyślne"
+            setAllCaps(false)
+            textSize = 13.5f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(textPrimary)
+            backgroundTintList = null
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                rightMargin = (6 * density).toInt()
+            }
+            setOnClickListener {
+                customMainTileTitles.remove(tileId)
+                customMainTileHints.remove(tileId)
+                saveMainTilesConfig()
+                applyCustomLabelsToMainTiles()
+                updateMainExtraCardsUi()
+                appendLog("Przywrócono domyślne napisy dla: ${tileId.defaultTitle}")
+                dialogRef?.dismiss()
+            }
+        }
+        styleRoundedCard(
+            resetBtn,
+            fillColor = Color.parseColor(if (dark) "#263248" else "#E2E8F0"),
+            strokeColor = inputStroke,
+            radiusDp = 12f
+        )
+
+        val saveBtn = Button(this).apply {
+            text = "✓ Zapisz"
+            setAllCaps(false)
+            textSize = 13.5f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            backgroundTintList = null
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                leftMargin = (6 * density).toInt()
+            }
+            setOnClickListener {
+                val newTitle = etTitle.text.toString().trim()
+                val newHint = etHint.text.toString().trim()
+                if (newTitle.isNotEmpty() && newTitle != tileId.defaultTitle) {
+                    customMainTileTitles[tileId] = newTitle
+                } else {
+                    customMainTileTitles.remove(tileId)
+                }
+                if (newHint.isNotEmpty() && newHint != tileId.defaultHint) {
+                    customMainTileHints[tileId] = newHint
+                } else {
+                    customMainTileHints.remove(tileId)
+                }
+                saveMainTilesConfig()
+                applyCustomLabelsToMainTiles()
+                updateMainExtraCardsUi()
+                appendLog("Zapisano ustawienia kafelka: ${getEffectiveTileTitle(tileId)}")
+                dialogRef?.dismiss()
+            }
+        }
+        styleRoundedCard(
+            saveBtn,
+            fillColor = Color.parseColor("#2563EB"),
+            strokeColor = Color.parseColor("#1D4ED8"),
+            radiusDp = 12f
+        )
+
+        btnRow.addView(resetBtn)
+        btnRow.addView(saveBtn)
+        box.addView(btnRow)
+
+        dialogRef = showStyledCardDialog(box)
+    }
+
+    private fun showAddMainTileDialog(insertAfter: MainTileId) {
+        val available = MainTileId.entries.filter { !activeMainTiles.contains(it) }
+        if (available.isEmpty()) return
+
+        val dark = resolveDarkTheme()
+        val density = resources.displayMetrics.density
+        val pad = (18 * density).toInt()
+        val dialogBg = Color.parseColor(if (dark) "#131A2A" else "#FFFFFF")
+        val dialogStroke = Color.parseColor(if (dark) "#334155" else "#CBD5E1")
+        val rowBg = Color.parseColor(if (dark) "#1A2336" else "#F8FAFC")
+        val rowStroke = Color.parseColor(if (dark) "#2E3D59" else "#E2E8F0")
+        val textPrimary = Color.parseColor(if (dark) "#F9FAFB" else "#111827")
+        val textSecondary = Color.parseColor(if (dark) "#9CA3AF" else "#64748B")
+
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad, pad, pad)
+        }
+        styleRoundedCard(box, fillColor = dialogBg, strokeColor = dialogStroke, radiusDp = 20f)
+
+        val titleTv = TextView(this).apply {
+            text = "➕ Dodaj kafelek do sekcji głównej"
+            textSize = 17f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(textPrimary)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = (12 * density).toInt() }
+        }
+        box.addView(titleTv)
+
+        var dialogRef: AlertDialog? = null
+
+        available.forEach { newTile ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding((14 * density).toInt(), (10 * density).toInt(), (14 * density).toInt(), (10 * density).toInt())
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = (8 * density).toInt() }
+                setOnClickListener {
+                    val anchorIdx = activeMainTiles.indexOf(insertAfter)
+                    if (anchorIdx != -1 && anchorIdx + 1 <= activeMainTiles.size) {
+                        activeMainTiles.add(anchorIdx + 1, newTile)
+                    } else {
+                        activeMainTiles.add(newTile)
+                    }
+                    saveMainTilesConfig()
+                    applyCustomLabelsToMainTiles()
+                    rebuildMainTilesGrid()
+                    applyThemeNow()
+                    appendLog("Dodano kafelek: ${getEffectiveTileTitle(newTile)}")
+                    dialogRef?.dismiss()
+                }
+            }
+            styleRoundedCard(row, fillColor = rowBg, strokeColor = rowStroke, radiusDp = 12f)
+
+            val tTv = TextView(this).apply {
+                text = getEffectiveTileTitle(newTile)
+                textSize = 14.5f
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(textPrimary)
+            }
+            val hTv = TextView(this).apply {
+                text = getEffectiveTileHint(newTile)
+                textSize = 12f
+                setTextColor(textSecondary)
+            }
+            row.addView(tTv)
+            row.addView(hTv)
+            box.addView(row)
+        }
+
+        dialogRef = showStyledCardDialog(box)
+    }
+
+    private fun updateMainExtraCardsUi() {
+        val dark = resolveDarkTheme()
+        val primary = Color.parseColor(if (dark) "#F9FAFB" else "#111827")
+
+        if (::tvMainFuelTankValue.isInitialized) {
+            val pct = lastFuelLevelPercent
+            if (pct != null) {
+                val liters = (pct / 100.0) * INSIGNIA_TANK_LITERS
+                tvMainFuelTankValue.text = "${"%.1f".format(liters).replace('.', ',')} l ($pct%)"
+                tvMainFuelTankValue.setTextColor(
+                    when {
+                        pct <= 12 -> Color.parseColor("#DC2626")
+                        pct <= 22 -> Color.parseColor("#EA580C")
+                        else -> primary
+                    }
+                )
+                tvMainFuelTankHint.text = customMainTileHints[MainTileId.FUEL_TANK] ?: "Pozostało w baku (70 l)"
+            } else {
+                tvMainFuelTankValue.text = "— l (—%)"
+                tvMainFuelTankValue.setTextColor(primary)
+                tvMainFuelTankHint.text = getEffectiveTileHint(MainTileId.FUEL_TANK)
+            }
+        }
+
+        if (::tvMainIatValue.isInitialized) {
+            val iat = lastIatTempC
+            if (iat != null) {
+                tvMainIatValue.text = "$iat °C"
+                tvMainIatValue.setTextColor(
+                    when {
+                        iat >= 55 -> Color.parseColor("#EA580C")
+                        iat <= 0 -> Color.parseColor(if (dark) "#60A5FA" else "#2563EB")
+                        else -> primary
+                    }
+                )
+                tvMainIatHint.text = customMainTileHints[MainTileId.IAT] ?: "Powietrze za intercoolerem"
+            } else {
+                tvMainIatValue.text = "— °C"
+                tvMainIatValue.setTextColor(primary)
+                tvMainIatHint.text = getEffectiveTileHint(MainTileId.IAT)
+            }
+        }
+
+        if (::tvMainRailValue.isInitialized) {
+            val rail = lastRailPressureBar
+            tvMainRailValue.text = rail?.let { "$it bar" } ?: "— bar"
+            tvMainRailValue.setTextColor(primary)
+            tvMainRailHint.text = getEffectiveTileHint(MainTileId.RAIL)
+        }
+
+        if (::tvMainEgrValue.isInitialized) {
+            val egr = lastEgrPercent
+            tvMainEgrValue.text = egr?.let { "$it%" } ?: "—%"
+            tvMainEgrValue.setTextColor(primary)
+            tvMainEgrHint.text = getEffectiveTileHint(MainTileId.EGR)
+        }
+
+        if (::tvMainMafValue.isInitialized) {
+            val maf = lastMafGs
+            tvMainMafValue.text = maf?.let { "${"%.1f".format(it).replace('.', ',')} g/s" } ?: "— g/s"
+            tvMainMafValue.setTextColor(primary)
+            tvMainMafHint.text = getEffectiveTileHint(MainTileId.MAF)
+        }
+    }
+
     // --- Dynamiczne kolory temperatur płynu chłodniczego i oleju ---
 
     private fun coolantColorForTemp(tempC: Int?, dark: Boolean): Int {
@@ -623,167 +1465,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     // --- Pozostałe widoki i logika ---
-
-    private fun buildMainExtraCards() {
-        val density = resources.displayMetrics.density
-        val pad = (14 * density).toInt()
-        val gap = (10 * density).toInt()
-
-        val voltageRow = binding.cardVoltage.parent as? ViewGroup
-        val mainContainer = voltageRow?.parent as? ViewGroup ?: return
-        val insertIdx = mainContainer.indexOfChild(voltageRow) + 1
-
-        mainExtraRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply {
-                topMargin = gap
-            }
-        }
-
-        cardMainFuelTank = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(pad, pad, pad, pad)
-            layoutParams = LinearLayout.LayoutParams(
-                0,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                1f
-            ).apply {
-                rightMargin = (5 * density).toInt()
-            }
-            setOnClickListener {
-                lifecycleScope.launch { fetchFuelTankLevelNow() }
-            }
-        }
-
-        tvMainFuelTankTitle = TextView(this).apply {
-            text = "⛽ PALIWO W BAKU"
-            textSize = 11.5f
-            setTypeface(typeface, Typeface.BOLD)
-        }
-
-        tvMainFuelTankValue = TextView(this).apply {
-            text = "— l (—%)"
-            textSize = 20f
-            setTypeface(typeface, Typeface.BOLD)
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply {
-                topMargin = (4 * density).toInt()
-            }
-        }
-
-        tvMainFuelTankHint = TextView(this).apply {
-            text = "Zbiornik 70 l · PID 012F"
-            textSize = 11.5f
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply {
-                topMargin = (2 * density).toInt()
-            }
-        }
-
-        cardMainFuelTank.addView(tvMainFuelTankTitle)
-        cardMainFuelTank.addView(tvMainFuelTankValue)
-        cardMainFuelTank.addView(tvMainFuelTankHint)
-
-        cardMainIat = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(pad, pad, pad, pad)
-            layoutParams = LinearLayout.LayoutParams(
-                0,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                1f
-            ).apply {
-                leftMargin = (5 * density).toInt()
-            }
-            setOnClickListener {
-                lifecycleScope.launch { fetchDiagSensorsNow() }
-            }
-        }
-
-        tvMainIatTitle = TextView(this).apply {
-            text = "🌬️ TEMP. W DOLOCIE"
-            textSize = 11.5f
-            setTypeface(typeface, Typeface.BOLD)
-        }
-
-        tvMainIatValue = TextView(this).apply {
-            text = "— °C"
-            textSize = 20f
-            setTypeface(typeface, Typeface.BOLD)
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply {
-                topMargin = (4 * density).toInt()
-            }
-        }
-
-        tvMainIatHint = TextView(this).apply {
-            text = "Czujnik IAT · PID 010F"
-            textSize = 11.5f
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply {
-                topMargin = (2 * density).toInt()
-            }
-        }
-
-        cardMainIat.addView(tvMainIatTitle)
-        cardMainIat.addView(tvMainIatValue)
-        cardMainIat.addView(tvMainIatHint)
-
-        mainExtraRow.addView(cardMainFuelTank)
-        mainExtraRow.addView(cardMainIat)
-        mainContainer.addView(mainExtraRow, insertIdx)
-    }
-
-    private fun updateMainExtraCardsUi() {
-        if (!::tvMainFuelTankValue.isInitialized || !::tvMainIatValue.isInitialized) return
-        val dark = resolveDarkTheme()
-        val primary = Color.parseColor(if (dark) "#F9FAFB" else "#111827")
-
-        val pct = lastFuelLevelPercent
-        if (pct != null) {
-            val liters = (pct / 100.0) * INSIGNIA_TANK_LITERS
-            tvMainFuelTankValue.text = "${"%.1f".format(liters).replace('.', ',')} l ($pct%)"
-            tvMainFuelTankValue.setTextColor(
-                when {
-                    pct <= 12 -> Color.parseColor("#DC2626")
-                    pct <= 22 -> Color.parseColor("#EA580C")
-                    else -> primary
-                }
-            )
-            tvMainFuelTankHint.text = "Pozostało w baku (70 l)"
-        } else {
-            tvMainFuelTankValue.text = "— l (—%)"
-            tvMainFuelTankValue.setTextColor(primary)
-            tvMainFuelTankHint.text = "Zbiornik 70 l · PID 012F"
-        }
-
-        val iat = lastIatTempC
-        if (iat != null) {
-            tvMainIatValue.text = "$iat °C"
-            tvMainIatValue.setTextColor(
-                when {
-                    iat >= 55 -> Color.parseColor("#EA580C")
-                    iat <= 0 -> Color.parseColor(if (dark) "#60A5FA" else "#2563EB")
-                    else -> primary
-                }
-            )
-            tvMainIatHint.text = "Powietrze za intercoolerem"
-        } else {
-            tvMainIatValue.text = "— °C"
-            tvMainIatValue.setTextColor(primary)
-            tvMainIatHint.text = "Czujnik IAT · PID 010F"
-        }
-    }
 
     private fun buildBackdropAndCornerClock() {
         val density = resources.displayMetrics.density
@@ -3385,13 +4066,17 @@ class MainActivity : AppCompatActivity() {
         )
         cards.forEach { styleRoundedCard(it, fillColor = bgCard, strokeColor = dividerCol) }
 
-        if (::cardMainFuelTank.isInitialized && ::cardMainIat.isInitialized) {
-            styleRoundedCard(cardMainFuelTank, fillColor = bgCard, strokeColor = dividerCol)
-            styleRoundedCard(cardMainIat, fillColor = bgCard, strokeColor = dividerCol)
-            tvMainFuelTankTitle.setTextColor(textSecondary)
-            tvMainFuelTankHint.setTextColor(textSecondary)
-            tvMainIatTitle.setTextColor(textSecondary)
-            tvMainIatHint.setTextColor(textSecondary)
+        if (::cardMainFuelTank.isInitialized) {
+            listOf(cardMainFuelTank, cardMainIat, cardMainRail, cardMainEgr, cardMainMaf).forEach {
+                styleRoundedCard(it, fillColor = bgCard, strokeColor = dividerCol)
+            }
+            listOf(
+                tvMainFuelTankTitle, tvMainFuelTankHint,
+                tvMainIatTitle, tvMainIatHint,
+                tvMainRailTitle, tvMainRailHint,
+                tvMainEgrTitle, tvMainEgrHint,
+                tvMainMafTitle, tvMainMafHint
+            ).forEach { it.setTextColor(textSecondary) }
             updateMainExtraCardsUi()
         }
 
@@ -4275,7 +4960,6 @@ class MainActivity : AppCompatActivity() {
             val b = extractHexBytes(raw, "41", "0F")
             if (b != null && b.isNotEmpty()) {
                 lastIatTempC = (b[0] - 40).coerceIn(-40, 150)
-                updateMainExtraCardsUi()
             }
         }
 
@@ -4286,6 +4970,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        updateMainExtraCardsUi()
         updateDiagGroupUi()
     }
 
@@ -4455,6 +5140,7 @@ class MainActivity : AppCompatActivity() {
             if (bytes != null && bytes.size >= 2) {
                 val mafGs = ((bytes[0] * 256) + bytes[1]) / 100.0
                 lastMafGs = mafGs
+                updateMainExtraCardsUi()
                 binding.tvMafInfo.text = "MAF: ${"%.1f".format(mafGs).replace('.', ',')} g/s · ECU"
 
                 val baseFuelGramsPerSec = if (engineOnNow) mafGs / 16.5 else 0.0
@@ -4821,7 +5507,9 @@ class MainActivity : AppCompatActivity() {
                 val formatted = "%.0f".format(rpm)
                 val thousandths = "%.1f".format(rpm / 1000.0).replace('.', ',')
                 binding.tvRpmValue.text = formatted
-                binding.tvRpmSub.text = "OBR./MIN ×1000: $thousandths"
+                if (!customMainTileHints.containsKey(MainTileId.RPM)) {
+                    binding.tvRpmSub.text = "OBR./MIN ×1000: $thousandths"
+                }
                 binding.gaugeRpm.setValue(rpm.toFloat())
                 updateGearEstimate()
                 "Auto • Obroty: $formatted RPM"
@@ -4877,7 +5565,9 @@ class MainActivity : AppCompatActivity() {
                 pushChartSample(ChartMetric.BOOST, boostBar.toFloat())
                 val formattedBar = "%+.2f".format(boostBar).replace('.', ',')
                 binding.tvBoostValue.text = "$formattedBar bar"
-                binding.tvMapInfo.text = "MAP: $mapKpa kPa · baro: $refBaro kPa"
+                if (!customMainTileHints.containsKey(MainTileId.BOOST)) {
+                    binding.tvMapInfo.text = "MAP: $mapKpa kPa · baro: $refBaro kPa"
+                }
                 "Auto • MAP: $mapKpa kPa ($formattedBar bar)"
             } else {
                 "010B: ${cleanLine(raw)}"
@@ -5336,24 +6026,20 @@ open class BaseInsigniaWidgetProvider(
                 "Płyn: ${coolantC?.let { "$it°C" } ?: "—"}"
             )
             views.setTextViewText(
-                R.id.tvWidgetTrip,
-                "Trasa: ${"%.1f km".format(tripKm).replace('.', ',')}"
+                R.id.tvWidgetOil,
+                "Olej: ${oilTempC?.let { "$it°C" } ?: "—"}"
             )
-            try {
-                views.setTextViewText(
-                    R.id.tvWidgetOil,
-                    "Olej: ${oilTempC?.let { "$it°C" } ?: "—"}"
-                )
-                views.setTextViewText(
-                    R.id.tvWidgetRpmSpeed,
-                    "${rpm?.let { "%.0f obr".format(it) } ?: "—"} · ${speedKmh?.let { "$it km/h" } ?: "—"}"
-                )
-                views.setTextViewText(
-                    R.id.tvWidgetFuel,
-                    "Śr: ${tripAvgL100?.let { "%.1f l/100".format(it).replace('.', ',') } ?: "—"} · ${fuelPerHour?.let { "%.1f l/h".format(it).replace('.', ',') } ?: "—"}"
-                )
-            } catch (_: Exception) {
-            }
+            views.setTextViewText(
+                R.id.tvWidgetRpmSpeed,
+                "${rpm?.toInt() ?: 0} RPM · ${speedKmh ?: 0} km/h"
+            )
+            val avgTxt = tripAvgL100?.let { "%.1f l/100".format(it).replace('.', ',') } ?: "— l/100"
+            val fhTxt = fuelPerHour?.let { "%.1f l/h".format(it).replace('.', ',') } ?: "— l/h"
+            views.setTextViewText(R.id.tvWidgetFuel, "Spalanie: $avgTxt · $fhTxt")
+            views.setTextViewText(
+                R.id.tvWidgetTrip,
+                "Trasa: ${"%.1f".format(tripKm).replace('.', ',')} km"
+            )
             applyFieldVisibility(context, appWidgetId, views)
             bindOpenIntent(context, appWidgetId, views)
             appWidgetManager.updateAppWidget(appWidgetId, views)
@@ -5376,24 +6062,33 @@ class InsigniaDiagWidgetProvider : BaseInsigniaWidgetProvider(R.layout.widget_in
             tripAvgL100: Double?,
             fuelPerHour: Double?
         ) {
-            val providers: List<Pair<Class<out AppWidgetProvider>, BaseInsigniaWidgetProvider>> = listOf(
-                Widget1x1Provider::class.java to Widget1x1Provider(),
-                Widget1x2Provider::class.java to Widget1x2Provider(),
-                Widget2x1Provider::class.java to Widget2x1Provider(),
-                InsigniaDiagWidgetProvider::class.java to InsigniaDiagWidgetProvider(),
-                Widget2x2Provider::class.java to Widget2x2Provider(),
-                Widget2x3Provider::class.java to Widget2x3Provider(),
-                Widget4x2Provider::class.java to Widget4x2Provider(),
-                Widget3x3Provider::class.java to Widget3x3Provider(),
-                Widget4x4Provider::class.java to Widget4x4Provider()
+            val providers: List<BaseInsigniaWidgetProvider> = listOf(
+                InsigniaDiagWidgetProvider(),
+                Widget1x1Provider(),
+                Widget1x2Provider(),
+                Widget2x1Provider(),
+                Widget2x2Provider(),
+                Widget2x3Provider(),
+                Widget4x2Provider(),
+                Widget3x3Provider(),
+                Widget4x4Provider()
             )
-            providers.forEach { (clazz, instance) ->
-                val ids = appWidgetManager.getAppWidgetIds(ComponentName(context, clazz))
+            providers.forEach { provider ->
+                val ids = appWidgetManager.getAppWidgetIds(ComponentName(context, provider::class.java))
                 if (ids.isNotEmpty()) {
-                    instance.applyTelemetry(
-                        context, appWidgetManager, ids, connected,
-                        sootPercent, coolantC, oilTempC, rpm, speedKmh,
-                        tripKm, tripAvgL100, fuelPerHour
+                    provider.applyTelemetry(
+                        context = context,
+                        appWidgetManager = appWidgetManager,
+                        appWidgetIds = ids,
+                        connected = connected,
+                        sootPercent = sootPercent,
+                        coolantC = coolantC,
+                        oilTempC = oilTempC,
+                        rpm = rpm,
+                        speedKmh = speedKmh,
+                        tripKm = tripKm,
+                        tripAvgL100 = tripAvgL100,
+                        fuelPerHour = fuelPerHour
                     )
                 }
             }
@@ -5409,63 +6104,3 @@ class Widget2x3Provider : BaseInsigniaWidgetProvider(R.layout.widget_insignia_2x
 class Widget4x2Provider : BaseInsigniaWidgetProvider(R.layout.widget_insignia_4x2, "4x2")
 class Widget3x3Provider : BaseInsigniaWidgetProvider(R.layout.widget_insignia_3x3, "3x3")
 class Widget4x4Provider : BaseInsigniaWidgetProvider(R.layout.widget_insignia_4x4, "4x4")
-
-class DpfProgressBar @JvmOverloads constructor(
-    context: Context,
-    attrs: AttributeSet? = null,
-    defStyleAttr: Int = 0
-) : View(context, attrs, defStyleAttr) {
-
-    private var percentValue: Int = 0
-    private var thresholdValue: Int = 85
-
-    private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = Color.parseColor("#263248")
-    }
-
-    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = Color.parseColor("#16A34A")
-    }
-
-    private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 2f
-        color = Color.parseColor("#3B4D6B")
-    }
-
-    private val rect = RectF()
-
-    fun setDpfPercent(percent: Int, threshold: Int = 85) {
-        percentValue = percent.coerceIn(0, 100)
-        thresholdValue = threshold.coerceIn(1, 100)
-        fillPaint.color = when {
-            percentValue >= thresholdValue -> Color.parseColor("#DC2626")
-            percentValue >= 70 -> Color.parseColor("#EA580C")
-            percentValue >= 50 -> Color.parseColor("#D97706")
-            else -> Color.parseColor("#16A34A")
-        }
-        invalidate()
-    }
-
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
-        val w = width.toFloat()
-        val h = height.toFloat()
-        if (w <= 0f || h <= 0f) return
-
-        val radius = h / 2f
-        rect.set(0f, 0f, w, h)
-        canvas.drawRoundRect(rect, radius, radius, trackPaint)
-
-        if (percentValue > 0) {
-            val fillWidth = (w * (percentValue / 100f)).coerceIn(h, w)
-            rect.set(0f, 0f, fillWidth, h)
-            canvas.drawRoundRect(rect, radius, radius, fillPaint)
-        }
-
-        rect.set(1f, 1f, w - 1f, h - 1f)
-        canvas.drawRoundRect(rect, radius, radius, borderPaint)
-    }
-}
