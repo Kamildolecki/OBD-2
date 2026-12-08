@@ -11,7 +11,7 @@
         android:orientation="vertical"
         android:padding="14dp">
 
-        <!-- Górny pasek: status + wybór urządzenia BT + akcje -->
+        <!-- Górny pasek: status + wybór urządzenia BT -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -93,7 +93,7 @@
             <LinearLayout
                 android:id="@+id/cardRpm"
                 android:layout_width="0dp"
-                android:layout_height="155dp"
+                android:layout_height="145dp"
                 android:layout_marginEnd="5dp"
                 android:layout_weight="1"
                 android:background="#FFFFFF"
@@ -132,7 +132,7 @@
             <LinearLayout
                 android:id="@+id/cardSpeed"
                 android:layout_width="0dp"
-                android:layout_height="155dp"
+                android:layout_height="145dp"
                 android:layout_marginStart="5dp"
                 android:layout_weight="1"
                 android:background="#FFFFFF"
@@ -334,7 +334,174 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Karta informacyjna na dole -->
+        <!-- Sekcja DPF: Wskaźnik nasycenia sadzą z paskiem postępu -->
+        <LinearLayout
+            android:id="@+id/cardDpfSoot"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="10dp"
+            android:background="#FFFFFF"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_horizontal"
+                android:text="NASYCENIE SADZĄ DPF"
+                android:textColor="#64748B"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvDpfSootValue"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_horizontal"
+                android:layout_marginTop="8dp"
+                android:text="— %"
+                android:textColor="#0F172A"
+                android:textSize="30sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvDpfStatusHint"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_horizontal"
+                android:layout_marginTop="4dp"
+                android:text="Kliknij kafelek lub połącz BT, aby odczytać"
+                android:textColor="#64748B"
+                android:textSize="12sp" />
+
+            <ProgressBar
+                android:id="@+id/progressBarDpf"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="match_parent"
+                android:layout_height="14dp"
+                android:layout_marginTop="12dp"
+                android:max="100"
+                android:progress="0"
+                android:progressBackgroundTint="#E2E8F0"
+                android:progressTint="#16A34A" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="0% – czysty"
+                    android:textColor="#64748B"
+                    android:textSize="11sp" />
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:text="70% – szykuj się"
+                    android:textColor="#64748B"
+                    android:textSize="11sp" />
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:gravity="end"
+                    android:text="90%+ – wypalaj"
+                    android:textColor="#64748B"
+                    android:textSize="11sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Wiersz DPF: Temp. filtra / EGT + Ciśnienie różnicowe -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="10dp"
+            android:orientation="horizontal">
+
+            <LinearLayout
+                android:id="@+id/cardDpfTemp"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="5dp"
+                android:layout_weight="1"
+                android:background="#FFFFFF"
+                android:orientation="vertical"
+                android:padding="14dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="TEMP. SPALIN / DPF"
+                    android:textColor="#64748B"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvDpfTempValue"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="— °C"
+                    android:textColor="#0F172A"
+                    android:textSize="22sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="Wypalanie: ok. 550–650 °C"
+                    android:textColor="#64748B"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/cardDpfDiff"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="5dp"
+                android:layout_weight="1"
+                android:background="#FFFFFF"
+                android:orientation="vertical"
+                android:padding="14dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="CIŚN. RÓŻNICOWE DPF"
+                    android:textColor="#64748B"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvDpfDiffValue"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="— kPa"
+                    android:textColor="#0F172A"
+                    android:textSize="22sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="Jałowy: zwykle &lt; 1–2 kPa"
+                    android:textColor="#64748B"
+                    android:textSize="12sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Karta przypomnienia DPF -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -355,12 +522,12 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:text="Insignia 2.0 CDTi (A20DTH) · kliknij dowolny kafelek, aby odświeżyć parametr. Nie przerywaj wypalania DPF."
+                android:text="Insignia 2.0 CDTi (A20DTH) · nie przerywaj aktywnej regeneracji DPF."
                 android:textColor="#92400E"
                 android:textSize="12sp" />
         </LinearLayout>
 
-        <!-- Kompaktowy log diagnostyczny na dole -->
+        <!-- Log diagnostyczny -->
         <TextView
             android:id="@+id/tvLog"
             android:layout_width="match_parent"
