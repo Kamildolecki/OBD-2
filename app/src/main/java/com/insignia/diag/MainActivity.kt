@@ -4,9 +4,13 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
+import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Canvas
@@ -25,8 +29,10 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.RemoteViews
 import android.widget.SeekBar
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
@@ -95,6 +101,7 @@ class MainActivity : AppCompatActivity() {
     private var isFuelTripGroupExpanded = true
     private var isOilGroupExpanded = false
     private var isDpfGroupExpanded = true
+    private var isDiagGroupExpanded = false
     private var isBtTabExpanded = false
     private var isThemeTabExpanded = false
     private var isSoundTabExpanded = false
@@ -103,6 +110,17 @@ class MainActivity : AppCompatActivity() {
     private var soundsEnabled: Boolean = true
     private var soundVolumePercent: Int = 85
     private var isUpdatingVolumeUi: Boolean = false
+
+    // Własne progi ostrzegawcze (3)
+    private var alertSootThreshold: Int = 85
+    private var alertCoolantThreshold: Int = 105
+    private var alertOilThreshold: Int = 125
+    private var alertEgtThreshold: Int = 680
+
+    // Jakość połączenia ELM327 (3)
+    private var lastRttMs: Long? = null
+    private var obdOkCount: Int = 0
+    private var obdErrCount: Int = 0
 
     private var toneGenerator: ToneGenerator? = null
     private var wasRegenActive: Boolean = false
@@ -121,6 +139,13 @@ class MainActivity : AppCompatActivity() {
     private var lastOilTempC: Int? = null
     private var lastOilSourceLabel: String = "Oczekiwanie na odczyt"
 
+    // Dane diagnostyczne silnika A20DTH (1)
+    private var lastRailPressureBar: Int? = null
+    private var lastEgrPercent: Int? = null
+    private var lastIatTempC: Int? = null
+    private var minCrankVoltage: Double? = null
+    private var lastDtcSummary: String = "Brak odczytu DTC (dotknij „Skanuj DTC”)"
+
     // Dane interwału olejowego pobierane z ECU przez ELM327 (skala 0–30 000 km / 0–100%)
     private var ecuOilRemainingPercent: Int? = null
     private var ecuOilUsedPercent: Int? = null
@@ -132,7 +157,7 @@ class MainActivity : AppCompatActivity() {
     // Jednolita zakładka dla grupy "Paliwo i komputer podróży"
     private lateinit var fuelTripGroupToggleBtn: Button
 
-    // Wysuwana grupa "Olej" (umieszczana pod paliwem i komputerem podróży)
+    // Wysuwana grupa "Olej"
     private lateinit var oilGroupToggleBtn: Button
     private lateinit var oilGroupPanel: LinearLayout
     private lateinit var tvOilMileageTitle: TextView
@@ -146,12 +171,30 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvOilTempCardValue: TextView
     private lateinit var tvOilTempCardHint: TextView
 
-    // Wysuwana grupa "Filtr DPF" (zawiera m.in. temp. spalin i ciśnienie różnicowe)
+    // Wysuwana grupa "Filtr DPF"
     private lateinit var dpfGroupToggleBtn: Button
     private lateinit var dpfGroupContent: LinearLayout
 
-    // Współczynnik kalibracji spalania z MAF dla diesla A20DTH (zależny od EGR i masy wtrysku)
-    private val dieselMafFuelFactor = 0.34
+    // Wysuwana grupa "Diagnostyka A20DTH & DTC" (1)
+    private lateinit var diagGroupToggleBtn: Button
+    private lateinit var diagGroupPanel: LinearLayout
+    private lateinit var tvDiagRailValue: TextView
+    private lateinit var tvDiagEgrIatValue: TextView
+    private lateinit var tvDiagCrankVoltValue: TextView
+    private lateinit var tvDiagElmQualityValue: TextView
+    private lateinit var tvDiagDtcValue: TextView
+    private lateinit var btnScanDtc: Button
+    private lateinit var btnClearDtc: Button
+
+    // Kontrolki kalibracji spalania MAF oraz progów w ustawieniach (2 & 3)
+    private lateinit var tvFuelFactorLabel: TextView
+    private lateinit var seekBarFuelFactor: SeekBar
+    private lateinit var btnExportCsv: Button
+    private lateinit var tvThresholdsSummary: TextView
+    private lateinit var btnEditThresholds: Button
+
+    // Współczynnik kalibracji spalania z MAF dla diesla A20DTH (regulowany w zakresie 0.20–0.60)
+    private var dieselMafFuelFactor: Double = 0.34
 
     // Stan komputera podróży ("od włączenia silnika")
     private var isEngineRunning = false
@@ -197,6 +240,8 @@ class MainActivity : AppCompatActivity() {
         buildFuelTripTabView()
         buildDpfGroupViews()
         buildOilGroupViews()
+        buildDiagGroupViews()
+        enhanceSettingsWithCalibrationAndThresholds()
         applyBiggerTypographyAndIcons()
 
         createNotificationChannels()
@@ -208,6 +253,7 @@ class MainActivity : AppCompatActivity() {
         loadSavedDevice()
         loadThemeMode()
         loadSoundSettings()
+        loadCalibrationAndThresholds()
         rebuildToneGenerator()
 
         binding.gaugeRpm.configure(min = 0f, max = 5000f, activeHex = "#111827", dangerZone = true)
@@ -222,39 +268,39 @@ class MainActivity : AppCompatActivity() {
         loadTripHistory()
         renderTripHistory()
         updateTripUi()
-        updateFuelTripGroupState()
-        updateOilGroupUi()
-        updateDpfGroupState()
+        updateFuelTripGroupState(animated = false)
+        updateOilGroupUi(animated = false)
+        updateDpfGroupState(animated = false)
+        updateDiagGroupState(animated = false)
+        updateDiagGroupUi()
+        updateCalibrationAndThresholdsUi()
         updateConnectionUi()
         updateLiveConnectionNotification()
+        updateHomeWidgets()
         applyThemeNow()
 
         binding.btnToggleSettings.setOnClickListener {
             isSettingsExpanded = !isSettingsExpanded
-            binding.layoutSettingsPanel.visibility =
-                if (isSettingsExpanded) View.VISIBLE else View.GONE
+            setPanelVisibilityAnimated(binding.layoutSettingsPanel, isSettingsExpanded)
             binding.btnToggleSettings.text =
                 if (isSettingsExpanded) "⚙️ Ustawienia ▲" else "⚙️ Ustawienia ▼"
         }
 
         binding.btnToggleBtTab.setOnClickListener {
             isBtTabExpanded = !isBtTabExpanded
-            binding.layoutBtOptions.visibility =
-                if (isBtTabExpanded) View.VISIBLE else View.GONE
+            setPanelVisibilityAnimated(binding.layoutBtOptions, isBtTabExpanded)
             binding.tvBtTabArrow.text = if (isBtTabExpanded) "▲" else "▼"
         }
 
         binding.btnToggleThemeTab.setOnClickListener {
             isThemeTabExpanded = !isThemeTabExpanded
-            binding.layoutThemeOptions.visibility =
-                if (isThemeTabExpanded) View.VISIBLE else View.GONE
+            setPanelVisibilityAnimated(binding.layoutThemeOptions, isThemeTabExpanded)
             binding.tvThemeTabArrow.text = if (isThemeTabExpanded) "▲" else "▼"
         }
 
         binding.btnToggleSoundTab.setOnClickListener {
             isSoundTabExpanded = !isSoundTabExpanded
-            binding.layoutSoundOptions.visibility =
-                if (isSoundTabExpanded) View.VISIBLE else View.GONE
+            setPanelVisibilityAnimated(binding.layoutSoundOptions, isSoundTabExpanded)
             binding.tvSoundTabArrow.text = if (isSoundTabExpanded) "▲" else "▼"
         }
 
@@ -329,6 +375,7 @@ class MainActivity : AppCompatActivity() {
             highThresholdAlerted = false
             updateConnectionUi()
             updateLiveConnectionNotification()
+            updateHomeWidgets()
             playSound(SoundEvent.BT_DISCONNECTED)
             appendLog("Rozłączono.")
         }
@@ -387,8 +434,7 @@ class MainActivity : AppCompatActivity() {
 
         binding.btnToggleTripHistory.setOnClickListener {
             isTripHistoryExpanded = !isTripHistoryExpanded
-            binding.layoutTripHistoryContainer.visibility =
-                if (isTripHistoryExpanded) View.VISIBLE else View.GONE
+            setPanelVisibilityAnimated(binding.layoutTripHistoryContainer, isTripHistoryExpanded)
             binding.tvTripHistoryToggleLabel.text =
                 if (isTripHistoryExpanded) "Ukryj ▲" else "Pokaż ▼"
         }
@@ -400,6 +446,497 @@ class MainActivity : AppCompatActivity() {
         startThemeWatcher()
         startReconnectWatchdog()
         runSplashLoadingAnimation()
+    }
+
+    private fun setPanelVisibilityAnimated(view: View, show: Boolean) {
+        if (show) {
+            if (view.visibility != View.VISIBLE) {
+                view.visibility = View.VISIBLE
+                view.alpha = 0f
+                view.translationY = -12f
+                view.animate()
+                    .alpha(1f)
+                    .translationY(0f)
+                    .setDuration(220L)
+                    .setInterpolator(DecelerateInterpolator())
+                    .start()
+            }
+        } else {
+            if (view.visibility == View.VISIBLE) {
+                view.animate()
+                    .alpha(0f)
+                    .translationY(-8f)
+                    .setDuration(160L)
+                    .setInterpolator(DecelerateInterpolator())
+                    .withEndAction {
+                        view.visibility = View.GONE
+                        view.alpha = 1f
+                        view.translationY = 0f
+                    }
+                    .start()
+            }
+        }
+    }
+
+    private fun loadCalibrationAndThresholds() {
+        dieselMafFuelFactor = (prefs.getFloat("maf_fuel_factor", 0.34f)).toDouble().coerceIn(0.20, 0.60)
+        alertSootThreshold = prefs.getInt("alert_soot", 85).coerceIn(50, 99)
+        alertCoolantThreshold = prefs.getInt("alert_coolant", 105).coerceIn(85, 130)
+        alertOilThreshold = prefs.getInt("alert_oil", 125).coerceIn(95, 155)
+        alertEgtThreshold = prefs.getInt("alert_egt", 680).coerceIn(500, 850)
+    }
+
+    private fun saveCalibrationAndThresholds() {
+        prefs.edit()
+            .putFloat("maf_fuel_factor", dieselMafFuelFactor.toFloat())
+            .putInt("alert_soot", alertSootThreshold)
+            .putInt("alert_coolant", alertCoolantThreshold)
+            .putInt("alert_oil", alertOilThreshold)
+            .putInt("alert_egt", alertEgtThreshold)
+            .apply()
+    }
+
+    private fun enhanceSettingsWithCalibrationAndThresholds() {
+        val density = resources.displayMetrics.density
+        val pad = (12 * density).toInt()
+        val gap = (10 * density).toInt()
+        val container = binding.layoutSettingsPanel
+
+        tvFuelFactorLabel = TextView(this).apply {
+            text = "⚖️ Korekta spalania MAF: ${"%.2f".format(dieselMafFuelFactor).replace('.', ',')}"
+            textSize = 13f
+            setTypeface(typeface, Typeface.BOLD)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = gap
+            }
+        }
+
+        // Skala 0.20..0.60 -> 40 kroków po 0.01 (progress 0..40)
+        seekBarFuelFactor = SeekBar(this).apply {
+            max = 40
+            progress = ((dieselMafFuelFactor - 0.20) * 100.0).toInt().coerceIn(0, 40)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = (4 * density).toInt()
+            }
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    dieselMafFuelFactor = 0.20 + (progress / 100.0)
+                    updateCalibrationAndThresholdsUi()
+                    if (fromUser) {
+                        saveCalibrationAndThresholds()
+                    }
+                }
+
+                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                    saveCalibrationAndThresholds()
+                    appendLog("Ustawiono współczynnik MAF: ${"%.2f".format(dieselMafFuelFactor).replace('.', ',')}")
+                }
+            })
+        }
+
+        btnExportCsv = Button(this).apply {
+            text = "📄 Eksportuj historię tras do CSV"
+            setAllCaps(false)
+            textSize = 13f
+            setPadding(pad, (10 * density).toInt(), pad, (10 * density).toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = (8 * density).toInt()
+            }
+            setOnClickListener { exportTripHistoryToCsv() }
+        }
+
+        tvThresholdsSummary = TextView(this).apply {
+            textSize = 12.5f
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = gap
+            }
+        }
+
+        btnEditThresholds = Button(this).apply {
+            text = "🚨 Zmień progi ostrzegawcze"
+            setAllCaps(false)
+            textSize = 13f
+            setPadding(pad, (10 * density).toInt(), pad, (10 * density).toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = (6 * density).toInt()
+            }
+            setOnClickListener { showThresholdsDialog() }
+        }
+
+        container.addView(tvFuelFactorLabel)
+        container.addView(seekBarFuelFactor)
+        container.addView(btnExportCsv)
+        container.addView(tvThresholdsSummary)
+        container.addView(btnEditThresholds)
+    }
+
+    private fun updateCalibrationAndThresholdsUi() {
+        if (!::tvFuelFactorLabel.isInitialized) return
+        tvFuelFactorLabel.text =
+            "⚖️ Korekta spalania MAF: ${"%.2f".format(dieselMafFuelFactor).replace('.', ',')}"
+        seekBarFuelFactor.progress = ((dieselMafFuelFactor - 0.20) * 100.0).toInt().coerceIn(0, 40)
+        tvThresholdsSummary.text =
+            "🚨 Progi alarmowe: DPF ${alertSootThreshold}% · Płyn ${alertCoolantThreshold}°C · Olej ${alertOilThreshold}°C · EGT ${alertEgtThreshold}°C"
+    }
+
+    private fun showThresholdsDialog() {
+        val density = resources.displayMetrics.density
+        val pad = (16 * density).toInt()
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad, pad, pad)
+        }
+
+        fun makeSeekRow(title: String, minVal: Int, maxVal: Int, step: Int, current: Int, onChange: (Int) -> Unit) {
+            val steps = ((maxVal - minVal) / step).coerceAtLeast(1)
+            val label = TextView(this).apply {
+                text = "$title: $current"
+                textSize = 13.5f
+                setTypeface(typeface, Typeface.BOLD)
+            }
+            val sb = SeekBar(this).apply {
+                max = steps
+                progress = ((current - minVal) / step).coerceIn(0, steps)
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                        val v = minVal + (progress * step)
+                        label.text = "$title: $v"
+                        onChange(v)
+                    }
+
+                    override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                    override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+                })
+            }
+            box.addView(label)
+            box.addView(sb)
+        }
+
+        var tmpSoot = alertSootThreshold
+        var tmpCoolant = alertCoolantThreshold
+        var tmpOil = alertOilThreshold
+        var tmpEgt = alertEgtThreshold
+
+        makeSeekRow("Zapełnienie DPF (%)", 50, 99, 1, tmpSoot) { tmpSoot = it }
+        makeSeekRow("Temp. płynu (°C)", 85, 130, 1, tmpCoolant) { tmpCoolant = it }
+        makeSeekRow("Temp. oleju (°C)", 95, 155, 1, tmpOil) { tmpOil = it }
+        makeSeekRow("Temp. spalin EGT (°C)", 500, 850, 10, tmpEgt) { tmpEgt = it }
+
+        AlertDialog.Builder(this)
+            .setTitle("Progi ostrzegawcze")
+            .setView(box)
+            .setPositiveButton("Zapisz") { _, _ ->
+                alertSootThreshold = tmpSoot
+                alertCoolantThreshold = tmpCoolant
+                alertOilThreshold = tmpOil
+                alertEgtThreshold = tmpEgt
+                saveCalibrationAndThresholds()
+                updateCalibrationAndThresholdsUi()
+                appendLog("Zaktualizowano progi ostrzegawcze.")
+            }
+            .setNegativeButton("Anuluj", null)
+            .show()
+    }
+
+    private fun exportTripHistoryToCsv() {
+        if (tripHistory.isEmpty()) {
+            appendLog("Brak tras w historii do eksportu CSV.")
+            return
+        }
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+        val fileName = "Insignia_Trasy_$stamp.csv"
+        val csvContent = buildString {
+            appendLine("Lp;Data_i_powod;Dystans_km;Spalanie_l_100;Paliwo_l;Czas_sek")
+            tripHistory.forEachIndexed { idx, t ->
+                appendLine(
+                    "${idx + 1};\"${t.timestamp}\";${"%.2f".format(Locale.US, t.distanceKm)};" +
+                        "${"%.2f".format(Locale.US, t.avgL100)};${"%.3f".format(Locale.US, t.fuelLiters)};${t.durationSec}"
+                )
+            }
+        }
+        try {
+            val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            if (downloadsDir != null && (downloadsDir.exists() || downloadsDir.mkdirs())) {
+                val outFile = File(downloadsDir, fileName)
+                outFile.writeText(csvContent, Charsets.UTF_8)
+                appendLog("Wyeksportowano CSV do Pobrane: $fileName")
+                return
+            }
+        } catch (_: Exception) {
+        }
+        try {
+            val fallbackDir = getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS) ?: filesDir
+            val outFile = File(fallbackDir, fileName)
+            outFile.writeText(csvContent, Charsets.UTF_8)
+            appendLog("Wyeksportowano CSV: ${outFile.absolutePath}")
+        } catch (err: Exception) {
+            appendLog("Błąd eksportu CSV: ${err.message}")
+        }
+    }
+
+    private fun buildDiagGroupViews() {
+        val density = resources.displayMetrics.density
+        val pad = (14 * density).toInt()
+        val gap = (10 * density).toInt()
+
+        diagGroupToggleBtn = Button(this).apply {
+            text = "🛠️ Diagnostyka A20DTH & DTC ▼"
+            textAlignment = View.TEXT_ALIGNMENT_TEXT_START
+            gravity = Gravity.CENTER_VERTICAL or Gravity.START
+            setAllCaps(false)
+            textSize = 15.5f
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(pad, (13 * density).toInt(), pad, (13 * density).toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = gap
+            }
+            setOnClickListener {
+                isDiagGroupExpanded = !isDiagGroupExpanded
+                updateDiagGroupState(animated = true)
+            }
+        }
+
+        diagGroupPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad, pad, pad)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = (6 * density).toInt()
+            }
+            visibility = View.GONE
+        }
+
+        tvDiagRailValue = TextView(this).apply {
+            textSize = 14f
+            setTypeface(typeface, Typeface.BOLD)
+        }
+        tvDiagEgrIatValue = TextView(this).apply {
+            textSize = 13.5f
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = (6 * density).toInt() }
+        }
+        tvDiagCrankVoltValue = TextView(this).apply {
+            textSize = 13.5f
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = (6 * density).toInt() }
+        }
+        tvDiagElmQualityValue = TextView(this).apply {
+            textSize = 13f
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = (6 * density).toInt() }
+        }
+        tvDiagDtcValue = TextView(this).apply {
+            textSize = 13.5f
+            setTypeface(typeface, Typeface.BOLD)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = (8 * density).toInt() }
+        }
+
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = (10 * density).toInt() }
+        }
+
+        btnScanDtc = Button(this).apply {
+            text = "🔍 Skanuj DTC"
+            setAllCaps(false)
+            textSize = 13f
+            layoutParams = LinearLayout.LayoutParams(
+                0,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                1f
+            ).apply { rightMargin = (6 * density).toInt() }
+            setOnClickListener { scanDtcCodesOnce() }
+        }
+
+        btnClearDtc = Button(this).apply {
+            text = "🧹 Kasuj błędy (04)"
+            setAllCaps(false)
+            textSize = 13f
+            layoutParams = LinearLayout.LayoutParams(
+                0,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                1f
+            ).apply { leftMargin = (6 * density).toInt() }
+            setOnClickListener { confirmClearDtcCodes() }
+        }
+
+        btnRow.addView(btnScanDtc)
+        btnRow.addView(btnClearDtc)
+
+        diagGroupPanel.addView(tvDiagRailValue)
+        diagGroupPanel.addView(tvDiagEgrIatValue)
+        diagGroupPanel.addView(tvDiagCrankVoltValue)
+        diagGroupPanel.addView(tvDiagElmQualityValue)
+        diagGroupPanel.addView(tvDiagDtcValue)
+        diagGroupPanel.addView(btnRow)
+
+        val logView = binding.tvLog
+        val parent = logView.parent as? ViewGroup
+        if (parent != null) {
+            val idx = parent.indexOfChild(logView)
+            parent.addView(diagGroupToggleBtn, idx)
+            parent.addView(diagGroupPanel, idx + 1)
+        }
+    }
+
+    private fun updateDiagGroupState(animated: Boolean = true) {
+        if (!::diagGroupToggleBtn.isInitialized || !::diagGroupPanel.isInitialized) return
+        diagGroupToggleBtn.text = if (isDiagGroupExpanded) {
+            "🛠️ Diagnostyka A20DTH & DTC ▲"
+        } else {
+            "🛠️ Diagnostyka A20DTH & DTC ▼"
+        }
+        if (animated) {
+            setPanelVisibilityAnimated(diagGroupPanel, isDiagGroupExpanded)
+        } else {
+            diagGroupPanel.visibility = if (isDiagGroupExpanded) View.VISIBLE else View.GONE
+        }
+    }
+
+    private fun updateDiagGroupUi() {
+        if (!::tvDiagRailValue.isInitialized) return
+        val dark = resolveDarkTheme()
+        val primary = Color.parseColor(if (dark) "#F9FAFB" else "#111827")
+        val secondary = Color.parseColor(if (dark) "#9CA3AF" else "#4B5563")
+
+        tvDiagRailValue.setTextColor(primary)
+        tvDiagEgrIatValue.setTextColor(secondary)
+        tvDiagCrankVoltValue.setTextColor(secondary)
+        tvDiagElmQualityValue.setTextColor(secondary)
+        tvDiagDtcValue.setTextColor(primary)
+
+        val railText = lastRailPressureBar?.let { "$it bar" } ?: "— bar"
+        tvDiagRailValue.text = "⛽ Ciśnienie paliwa (Rail): $railText"
+
+        val egrText = lastEgrPercent?.let { "$it%" } ?: "—%"
+        val iatText = lastIatTempC?.let { "$it °C" } ?: "— °C"
+        tvDiagEgrIatValue.text = "♻️ EGR: $egrText  ·  🌬️ Temp. dolotu (IAT): $iatText"
+
+        val minVText = minCrankVoltage?.let { "${"%.2f".format(it).replace('.', ',')} V" } ?: "— V"
+        tvDiagCrankVoltValue.text = "🔋 Min. napięcie rozruchu: $minVText"
+
+        val rttText = lastRttMs?.let { "${it} ms" } ?: "— ms"
+        tvDiagElmQualityValue.text = "📡 ELM327 RTT: $rttText  ·  OK: $obdOkCount / Błędy: $obdErrCount"
+
+        tvDiagDtcValue.text = "⚠️ Kody DTC: $lastDtcSummary"
+    }
+
+    private fun scanDtcCodesOnce() {
+        if (!elmManager.isConnected()) {
+            appendLog("Najpierw połącz się z ELM327.")
+            return
+        }
+        lifecycleScope.launch {
+            val codes = mutableListOf<String>()
+            for (modeCmd in listOf("03", "07")) {
+                val res = elmManager.sendCommand(modeCmd)
+                res.onSuccess { raw ->
+                    codes.addAll(parseStandardDtcCodes(raw))
+                }
+            }
+            val unique = codes.distinct()
+            lastDtcSummary = if (unique.isEmpty()) {
+                "Brak zapisanych błędów (03/07)"
+            } else {
+                unique.joinToString(", ")
+            }
+            updateDiagGroupUi()
+            appendLog("Skan DTC zakończony: $lastDtcSummary")
+        }
+    }
+
+    private fun parseStandardDtcCodes(raw: String): List<String> {
+        val hexBytes = raw.uppercase()
+            .replace(Regex("[^0-9A-F\\s]"), " ")
+            .split(Regex("\\s+"))
+            .filter { it.length == 2 }
+            .mapNotNull { it.toIntOrNull(16) }
+
+        val found = mutableListOf<String>()
+        var i = 0
+        while (i + 1 < hexBytes.size) {
+            val b1 = hexBytes[i]
+            val b2 = hexBytes[i + 1]
+            if ((b1 == 0x43 || b1 == 0x47)) {
+                i += 1
+                continue
+            }
+            if (!(b1 == 0x00 && b2 == 0x00)) {
+                val sysChar = when ((b1 and 0xC0) shr 6) {
+                    0 -> 'P'
+                    1 -> 'C'
+                    2 -> 'B'
+                    else -> 'U'
+                }
+                val d1 = (b1 and 0x30) shr 4
+                val d2 = b1 and 0x0F
+                val d3 = (b2 and 0xF0) shr 4
+                val d4 = b2 and 0x0F
+                val code = "$sysChar$d1$d2$d3$d4"
+                if (code.matches(Regex("[PCBU][0-9A-F]{4}"))) {
+                    found.add(code)
+                }
+            }
+            i += 2
+        }
+        return found
+    }
+
+    private fun confirmClearDtcCodes() {
+        if (!elmManager.isConnected()) {
+            appendLog("Najpierw połącz się z ELM327.")
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Skasować kody błędów DTC (Mode 04)?")
+            .setMessage("Spowoduje to wyczyszczenie zapisanych kodów błędów i zgaszenie kontrolki MIL w ECU.")
+            .setPositiveButton("Kasuj") { _, _ ->
+                lifecycleScope.launch {
+                    val res = elmManager.sendCommand("04")
+                    res.onSuccess {
+                        lastDtcSummary = "Wysłano kasowanie (Mode 04)"
+                        updateDiagGroupUi()
+                        appendLog("Wysłano komendę kasowania DTC (04).")
+                    }.onFailure { err ->
+                        appendLog("Błąd kasowania DTC: ${err.message}")
+                    }
+                }
+            }
+            .setNegativeButton("Anuluj", null)
+            .show()
     }
 
     private fun buildFuelTripTabView() {
@@ -427,7 +964,7 @@ class MainActivity : AppCompatActivity() {
             }
             setOnClickListener {
                 isFuelTripGroupExpanded = !isFuelTripGroupExpanded
-                updateFuelTripGroupState()
+                updateFuelTripGroupState(animated = true)
             }
         }
 
@@ -498,7 +1035,7 @@ class MainActivity : AppCompatActivity() {
             }
             setOnClickListener {
                 isOilGroupExpanded = !isOilGroupExpanded
-                updateOilGroupUi()
+                updateOilGroupUi(animated = true)
             }
         }
 
@@ -726,7 +1263,7 @@ class MainActivity : AppCompatActivity() {
             }
             setOnClickListener {
                 isDpfGroupExpanded = !isDpfGroupExpanded
-                updateDpfGroupState()
+                updateDpfGroupState(animated = true)
             }
         }
 
@@ -749,17 +1286,21 @@ class MainActivity : AppCompatActivity() {
         container.addView(dpfGroupContent, firstMoveIdx + 1)
     }
 
-    private fun updateDpfGroupState() {
+    private fun updateDpfGroupState(animated: Boolean = true) {
         if (!::dpfGroupToggleBtn.isInitialized || !::dpfGroupContent.isInitialized) return
         dpfGroupToggleBtn.text = if (isDpfGroupExpanded) {
             "🫧 Filtr DPF ▲"
         } else {
             "🫧 Filtr DPF ▼"
         }
-        dpfGroupContent.visibility = if (isDpfGroupExpanded) View.VISIBLE else View.GONE
+        if (animated) {
+            setPanelVisibilityAnimated(dpfGroupContent, isDpfGroupExpanded)
+        } else {
+            dpfGroupContent.visibility = if (isDpfGroupExpanded) View.VISIBLE else View.GONE
+        }
     }
 
-    private fun updateOilGroupUi() {
+    private fun updateOilGroupUi(animated: Boolean = false) {
         if (!::oilGroupToggleBtn.isInitialized) return
         val dark = resolveDarkTheme()
 
@@ -768,7 +1309,11 @@ class MainActivity : AppCompatActivity() {
         } else {
             "🛢️ Olej ▼"
         }
-        oilGroupPanel.visibility = if (isOilGroupExpanded) View.VISIBLE else View.GONE
+        if (animated) {
+            setPanelVisibilityAnimated(oilGroupPanel, isOilGroupExpanded)
+        } else {
+            oilGroupPanel.visibility = if (isOilGroupExpanded) View.VISIBLE else View.GONE
+        }
 
         val usedPct = ecuOilUsedPercent
         val remPct = ecuOilRemainingPercent
@@ -779,7 +1324,7 @@ class MainActivity : AppCompatActivity() {
             val remKm = ((effectiveRem / 100.0) * OIL_INTERVAL_MAX_KM).toInt()
             val usedKm = ((effectiveUsed / 100.0) * OIL_INTERVAL_MAX_KM).toInt()
 
-            oilProgressBar.setDpfPercent(effectiveUsed, threshold = 85)
+            oilProgressBar.setDpfPercent(effectiveUsed, threshold = alertSootThreshold)
 
             val pctColor = when {
                 effectiveUsed >= 90 -> Color.parseColor("#DC2626")
@@ -795,7 +1340,7 @@ class MainActivity : AppCompatActivity() {
             tvOilMileageValue.text =
                 "Pozostało: $effectiveRem% (~$remKm km) · Zużycie: ~$usedKm km / 30 000 km$srcLabel"
         } else {
-            oilProgressBar.setDpfPercent(0, threshold = 85)
+            oilProgressBar.setDpfPercent(0, threshold = alertSootThreshold)
             tvOilMileagePercent.text = "—%"
             tvOilMileagePercent.setTextColor(Color.parseColor(if (dark) "#9CA3AF" else "#6B7280"))
             tvOilMileageValue.text = "Brak odczytu interwału oleju z ELM327 (skala 0–30 000 km)"
@@ -810,19 +1355,28 @@ class MainActivity : AppCompatActivity() {
         tvOilTempCardValue.setTextColor(
             when {
                 tempVal == null -> Color.parseColor(if (dark) "#F9FAFB" else "#111827")
-                tempVal >= 125 -> Color.parseColor("#DC2626")
+                tempVal >= alertOilThreshold -> Color.parseColor("#DC2626")
                 tempVal >= 110 -> Color.parseColor("#EA580C")
                 else -> Color.parseColor(if (dark) "#4ADE80" else "#15803D")
             }
         )
     }
 
-    private fun updateFuelTripGroupState() {
+    private fun updateFuelTripGroupState(animated: Boolean = true) {
         val vis = if (isFuelTripGroupExpanded) View.VISIBLE else View.GONE
-        binding.cardInstantFuel.visibility = vis
-        binding.cardTripCurrent.visibility = vis
-        binding.cardLastTrip.visibility = vis
-        binding.cardTripHistory.visibility = vis
+        val cards = listOf(
+            binding.cardInstantFuel,
+            binding.cardTripCurrent,
+            binding.cardLastTrip,
+            binding.cardTripHistory
+        )
+        cards.forEach { card ->
+            if (animated) {
+                setPanelVisibilityAnimated(card, isFuelTripGroupExpanded)
+            } else {
+                card.visibility = vis
+            }
+        }
 
         if (::fuelTripGroupToggleBtn.isInitialized) {
             fuelTripGroupToggleBtn.text = if (isFuelTripGroupExpanded) {
@@ -860,7 +1414,6 @@ class MainActivity : AppCompatActivity() {
                 return
             }
         } catch (_: Exception) {
-            // Fallback do katalogu aplikacji poniżej
         }
 
         try {
@@ -883,6 +1436,7 @@ class MainActivity : AppCompatActivity() {
                     isConnectedNow = false
                     updateConnectionUi()
                     updateLiveConnectionNotification()
+                    updateHomeWidgets()
                     if (!lastSavedDeviceAddress.isNullOrBlank()) {
                         connectToLastSavedDevice()
                     }
@@ -890,6 +1444,7 @@ class MainActivity : AppCompatActivity() {
                     isConnectedNow = true
                     updateConnectionUi()
                     updateLiveConnectionNotification()
+                    updateHomeWidgets()
                 }
             }
         }
@@ -986,6 +1541,23 @@ class MainActivity : AppCompatActivity() {
             .build()
 
         manager.notify(NOTIF_ID_LIVE_STATUS, notification)
+    }
+
+    private fun updateHomeWidgets() {
+        val manager = AppWidgetManager.getInstance(this) ?: return
+        val component = ComponentName(this, InsigniaDiagWidgetProvider::class.java)
+        val ids = manager.getAppWidgetIds(component)
+        if (ids.isNotEmpty()) {
+            InsigniaDiagWidgetProvider.pushWidgetData(
+                context = this,
+                appWidgetManager = manager,
+                appWidgetIds = ids,
+                connected = isConnectedNow || elmManager.isConnected(),
+                sootPercent = lastSootPercent,
+                coolantC = lastCoolantC,
+                tripKm = tripDistanceKm
+            )
+        }
     }
 
     private fun formatTripDuration(durationSec: Long): String {
@@ -1209,16 +1781,15 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             } catch (_: Exception) {
-                // Ignoruj chwilowy błąd toru audio
             }
         }
     }
 
     private fun evaluateThresholdAlerts(sootPercent: Int?, egtTempC: Int?) {
-        val coolantOver = (lastCoolantC ?: 0) >= 105
-        val oilOver = (lastOilTempC ?: 0) >= 125
-        val egtOver = (egtTempC ?: 0) >= 680
-        val sootOver = (sootPercent ?: 0) >= 85
+        val coolantOver = (lastCoolantC ?: 0) >= alertCoolantThreshold
+        val oilOver = (lastOilTempC ?: 0) >= alertOilThreshold
+        val egtOver = (egtTempC ?: 0) >= alertEgtThreshold
+        val sootOver = (sootPercent ?: 0) >= alertSootThreshold
 
         val anyHigh = coolantOver || oilOver || egtOver || sootOver
         if (anyHigh && !highThresholdAlerted) {
@@ -1298,7 +1869,6 @@ class MainActivity : AppCompatActivity() {
         val bgSettingsPanel = Color.parseColor(if (dark) "#1E293B" else "#E2E8F0")
         val strokeSettingsPanel = Color.parseColor(if (dark) "#3B4D6B" else "#CBD5E1")
 
-        // Fajne akcenty kolorystyczne dla zakładek grup
         val fuelTabFill = Color.parseColor(if (dark) "#2B1E0D" else "#FEF3C7")
         val fuelTabStroke = Color.parseColor(if (dark) "#92400E" else "#F59E0B")
 
@@ -1307,6 +1877,9 @@ class MainActivity : AppCompatActivity() {
 
         val dpfTabFill = Color.parseColor(if (dark) "#0F2638" else "#E0F2FE")
         val dpfTabStroke = Color.parseColor(if (dark) "#0369A1" else "#0284C7")
+
+        val diagTabFill = Color.parseColor(if (dark) "#1E1B4B" else "#EDE9FE")
+        val diagTabStroke = Color.parseColor(if (dark) "#5B21B6" else "#7C3AED")
 
         val textPrimary = Color.parseColor(if (dark) "#F9FAFB" else "#111827")
         val textSecondary = Color.parseColor(if (dark) "#9CA3AF" else "#6B7280")
@@ -1415,11 +1988,34 @@ class MainActivity : AppCompatActivity() {
             dpfGroupToggleBtn.setTextColor(textPrimary)
         }
 
+        if (::diagGroupToggleBtn.isInitialized) {
+            styleRoundedCard(
+                diagGroupToggleBtn,
+                fillColor = diagTabFill,
+                strokeColor = diagTabStroke,
+                radiusDp = 14f
+            )
+            diagGroupToggleBtn.backgroundTintList = null
+            diagGroupToggleBtn.setTextColor(textPrimary)
+
+            styleRoundedCard(
+                diagGroupPanel,
+                fillColor = bgCard,
+                strokeColor = diagTabStroke,
+                radiusDp = 14f
+            )
+        }
+
         styleRoundedCard(
             binding.layoutSettingsPanel,
             fillColor = bgSettingsPanel,
             strokeColor = strokeSettingsPanel
         )
+
+        if (::tvFuelFactorLabel.isInitialized) {
+            tvFuelFactorLabel.setTextColor(textPrimary)
+            tvThresholdsSummary.setTextColor(textMedium)
+        }
 
         binding.settingsDivider.setBackgroundColor(settingsDividerCol)
         binding.soundDivider.setBackgroundColor(settingsDividerCol)
@@ -1546,9 +2142,12 @@ class MainActivity : AppCompatActivity() {
             btn.setTextColor(if (selected) Color.WHITE else inactiveBtnText)
         }
 
-        updateFuelTripGroupState()
-        updateOilGroupUi()
-        updateDpfGroupState()
+        updateFuelTripGroupState(animated = false)
+        updateOilGroupUi(animated = false)
+        updateDpfGroupState(animated = false)
+        updateDiagGroupState(animated = false)
+        updateDiagGroupUi()
+        updateCalibrationAndThresholdsUi()
         updateSoundUi()
         updateConnectionUi()
         renderTripHistory()
@@ -1660,12 +2259,12 @@ class MainActivity : AppCompatActivity() {
     private fun runSplashLoadingAnimation() {
         binding.layoutSplashOverlay.visibility = View.VISIBLE
         binding.layoutSplashOverlay.alpha = 1f
-        binding.splashGreenBar.setDpfPercent(0, threshold = 85)
+        binding.splashGreenBar.setDpfPercent(0, threshold = alertSootThreshold)
         binding.tvSplashPercent.text = "0%"
 
         lifecycleScope.launch {
             for (pct in 0..100) {
-                binding.splashGreenBar.setDpfPercent(pct, threshold = 85)
+                binding.splashGreenBar.setDpfPercent(pct, threshold = alertSootThreshold)
                 binding.tvSplashPercent.text = "$pct%"
                 binding.tvSplashStatus.text = when {
                     pct < 35 -> "Inicjalizacja zegarów i BT..."
@@ -1749,6 +2348,7 @@ class MainActivity : AppCompatActivity() {
                 isConnectedNow = true
                 updateConnectionUi()
                 updateLiveConnectionNotification()
+                updateHomeWidgets()
                 playSound(SoundEvent.BT_CONNECTED)
                 appendLog(msg)
                 elmManager.sendCommand("ATE0")
@@ -1759,6 +2359,7 @@ class MainActivity : AppCompatActivity() {
                 isConnectedNow = false
                 updateConnectionUi()
                 updateLiveConnectionNotification()
+                updateHomeWidgets()
                 appendLog("Błąd: ${err.message}")
             }
         }
@@ -1781,6 +2382,7 @@ class MainActivity : AppCompatActivity() {
                         3 -> {
                             fetchBaroNow()
                             fetchOilTempAndIntervalNow()
+                            fetchDiagSensorsNow()
                         }
                     }
                 }
@@ -1789,6 +2391,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 if (tick % 8 == 0) {
                     updateLiveConnectionNotification()
+                    updateHomeWidgets()
                 }
                 tick++
                 delay(220L)
@@ -1843,7 +2446,7 @@ class MainActivity : AppCompatActivity() {
 
             for (pid in activeDpfPids) {
                 if (!elmManager.isConnected()) break
-                val res = elmManager.sendCommand(pid)
+                val res = sendTimedObdCommand(pid)
                 res.onSuccess { raw ->
                     val bytes = parseDidPayload(raw, pid)
                     if (bytes != null && bytes.isNotEmpty()) {
@@ -1889,9 +2492,41 @@ class MainActivity : AppCompatActivity() {
 
             evaluateThresholdAlerts(sootPercent = sootPercent, egtTempC = egtTempC)
             updateLiveConnectionNotification()
+            updateHomeWidgets()
         } finally {
             isDpfCheckRunning = false
         }
+    }
+
+    private suspend fun fetchDiagSensorsNow() {
+        if (!elmManager.isConnected()) return
+
+        // Ciśnienie na listwie paliwowej (PID 0123: ((A*256)+B)*10 kPa -> /100 bar)
+        sendTimedObdCommand("0123").onSuccess { raw ->
+            val b = extractHexBytes(raw, "41", "23")
+            if (b != null && b.size >= 2) {
+                val kpa = ((b[0] * 256) + b[1]) * 10
+                lastRailPressureBar = (kpa / 100).coerceIn(0, 2500)
+            }
+        }
+
+        // Temperatura powietrza dolotowego IAT (PID 010F: A - 40)
+        sendTimedObdCommand("010F").onSuccess { raw ->
+            val b = extractHexBytes(raw, "41", "0F")
+            if (b != null && b.isNotEmpty()) {
+                lastIatTempC = (b[0] - 40).coerceIn(-40, 150)
+            }
+        }
+
+        // Pozycja/wysterowanie EGR (PID 012C: A * 100 / 255)
+        sendTimedObdCommand("012C").onSuccess { raw ->
+            val b = extractHexBytes(raw, "41", "2C")
+            if (b != null && b.isNotEmpty()) {
+                lastEgrPercent = ((b[0] * 100.0) / 255.0).toInt().coerceIn(0, 100)
+            }
+        }
+
+        updateDiagGroupUi()
     }
 
     private fun computeRegenProgressPercent(sootPercent: Int?, nowMs: Long): Int {
@@ -1917,11 +2552,11 @@ class MainActivity : AppCompatActivity() {
         egtTempC: Int?
     ) {
         val pct = sootPercent?.coerceIn(0, 100) ?: 0
-        binding.dpfBigBar.setDpfPercent(pct, threshold = 85)
+        binding.dpfBigBar.setDpfPercent(pct, threshold = alertSootThreshold)
 
         val sootColor = when {
             sootPercent == null -> Color.parseColor("#6B7280")
-            pct >= 85 -> Color.parseColor("#DC2626")
+            pct >= alertSootThreshold -> Color.parseColor("#DC2626")
             pct >= 70 -> Color.parseColor("#EA580C")
             else -> Color.parseColor("#16A34A")
         }
@@ -1931,7 +2566,7 @@ class MainActivity : AppCompatActivity() {
         binding.tvDpfStateSubtitle.setTextColor(sootColor)
         binding.tvDpfStateSubtitle.text = when {
             sootPercent == null -> "Oczekiwanie na odczyt"
-            pct >= 85 -> "Wysokie zapełnienie – czas na wypalanie"
+            pct >= alertSootThreshold -> "Wysokie zapełnienie – czas na wypalanie"
             pct >= 70 -> "Zbliża się próg wypalania"
             else -> "Stan prawidłowy – filtr drożny"
         }
@@ -1981,7 +2616,7 @@ class MainActivity : AppCompatActivity() {
 
     private suspend fun fetchBaroNow() {
         if (!elmManager.isConnected()) return
-        val res = elmManager.sendCommand("0133")
+        val res = sendTimedObdCommand("0133")
         res.onSuccess { raw ->
             val bytes = extractHexBytes(raw, "41", "33")
             if (bytes != null && bytes.isNotEmpty()) {
@@ -1992,7 +2627,7 @@ class MainActivity : AppCompatActivity() {
 
     private suspend fun fetchMafAndUpdateTripNow() {
         if (!elmManager.isConnected()) return
-        val res = elmManager.sendCommand("0110")
+        val res = sendTimedObdCommand("0110")
         res.onSuccess { raw ->
             val bytes = extractHexBytes(raw, "41", "10")
             val nowMs = System.currentTimeMillis()
@@ -2134,6 +2769,7 @@ class MainActivity : AppCompatActivity() {
         resetCurrentTrip()
         sendTripCompletedNotification(saved)
         updateLiveConnectionNotification()
+        updateHomeWidgets()
         playSound(SoundEvent.TRIP_SAVED)
         appendLog("Zapisano trasę do historii (max 20).")
     }
@@ -2144,6 +2780,7 @@ class MainActivity : AppCompatActivity() {
             resetCurrentTrip()
             sendTripCompletedNotification(saved)
             updateLiveConnectionNotification()
+            updateHomeWidgets()
             playSound(SoundEvent.TRIP_SAVED)
             appendLog("Zapisano trasę ($reason).")
         }
@@ -2214,7 +2851,6 @@ class MainActivity : AppCompatActivity() {
                 )
             }
         } catch (_: Exception) {
-            // Ignoruj uszkodzony wpis
         }
     }
 
@@ -2345,6 +2981,24 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private suspend fun sendTimedObdCommand(command: String): Result<String> {
+        val start = System.nanoTime()
+        val res = elmManager.sendCommand(command)
+        val elapsedMs = ((System.nanoTime() - start) / 1_000_000L).coerceAtLeast(1L)
+        lastRttMs = elapsedMs
+        res.onSuccess { raw ->
+            val cleaned = cleanLine(raw)
+            if (cleaned.contains("NO DATA", true) || cleaned.contains("ERROR", true) || cleaned.contains("?", true)) {
+                obdErrCount++
+            } else {
+                obdOkCount++
+            }
+        }.onFailure {
+            obdErrCount++
+        }
+        return res
+    }
+
     private suspend fun fetchRpmNow() {
         queryObd("010C") { raw ->
             val bytes = extractHexBytes(raw, "41", "0C")
@@ -2416,13 +3070,21 @@ class MainActivity : AppCompatActivity() {
         queryObd("ATRV") { raw ->
             val line = cleanLine(raw)
             binding.tvVoltageValue.text = line
+            val numericV = Regex("([0-9]+(?:[.,][0-9]+)?)")
+                .find(line)?.groupValues?.get(1)?.replace(',', '.')?.toDoubleOrNull()
+            if (numericV != null && numericV in 5.0..18.0) {
+                if ((lastRpm ?: 0.0) in 400.0..1400.0 || minCrankVoltage == null) {
+                    val prevMin = minCrankVoltage
+                    minCrankVoltage = if (prevMin == null) numericV else kotlin.math.min(prevMin, numericV)
+                }
+            }
             "Auto • Napięcie: $line"
         }
     }
 
     private suspend fun fetchOilTempAndIntervalNow() {
         if (!elmManager.isConnected()) return
-        val res = elmManager.sendCommand("015C")
+        val res = sendTimedObdCommand("015C")
         var parsedTemp: Int? = null
         var sourceInfo = "Brak"
 
@@ -2443,7 +3105,7 @@ class MainActivity : AppCompatActivity() {
 
                 if (parsedTemp == null) {
                     for (did in listOf("22115C", "221310")) {
-                        val didRes = elmManager.sendCommand(did)
+                        val didRes = sendTimedObdCommand(did)
                         didRes.onSuccess { rawDid ->
                             val didBytes = parseDidPayload(rawDid, did)
                             if (didBytes != null && didBytes.isNotEmpty()) {
@@ -2458,11 +3120,10 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
 
-                // Odczyt interwału / żywotności oleju z ECU (GM/Opel DID-y żywotności oleju)
                 val oilLifeDids = listOf("221311", "221312", "221114", "220045")
                 for (lifeDid in oilLifeDids) {
                     if (!elmManager.isConnected()) break
-                    val lifeRes = elmManager.sendCommand(lifeDid)
+                    val lifeRes = sendTimedObdCommand(lifeDid)
                     var matched = false
                     lifeRes.onSuccess { rawLife ->
                         val lifeBytes = parseDidPayload(rawLife, lifeDid)
@@ -2500,12 +3161,12 @@ class MainActivity : AppCompatActivity() {
             lastOilSourceLabel = "Brak odczytu z ECU"
             binding.tvOilTempValue.text = "Brak"
         }
-        updateOilGroupUi()
+        updateOilGroupUi(animated = false)
     }
 
     private suspend fun queryObd(command: String, onParsed: (String) -> String) {
         if (!elmManager.isConnected()) return
-        val res = elmManager.sendCommand(command)
+        val res = sendTimedObdCommand(command)
         res.onSuccess { raw -> appendLog(onParsed(raw)) }
             .onFailure { err -> appendLog("Błąd ($command): ${err.message}") }
     }
@@ -2544,9 +3205,77 @@ class MainActivity : AppCompatActivity() {
         elmManager.disconnect()
         isConnectedNow = false
         updateLiveConnectionNotification()
+        updateHomeWidgets()
         toneGenerator?.release()
         toneGenerator = null
         super.onDestroy()
+    }
+}
+
+class InsigniaDiagWidgetProvider : android.appwidget.AppWidgetProvider() {
+
+    override fun onUpdate(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetIds: IntArray
+    ) {
+        val prefs = context.getSharedPreferences("insignia_diag_prefs", Context.MODE_PRIVATE)
+        val devName = prefs.getString("last_bt_name", "ELM327") ?: "ELM327"
+        appWidgetIds.forEach { appWidgetId ->
+            val views = RemoteViews(context.packageName, R.layout.widget_insignia_diag)
+            views.setTextViewText(R.id.tvWidgetTitle, "Insignia · $devName")
+            views.setTextViewText(R.id.tvWidgetStatus, "Dotknij, aby otworzyć")
+            val intent = Intent(context, MainActivity::class.java)
+            val pi = PendingIntent.getActivity(
+                context,
+                appWidgetId,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            views.setOnClickPendingIntent(R.id.widgetRoot, pi)
+            appWidgetManager.updateAppWidget(appWidgetId, views)
+        }
+    }
+
+    companion object {
+        fun pushWidgetData(
+            context: Context,
+            appWidgetManager: AppWidgetManager,
+            appWidgetIds: IntArray,
+            connected: Boolean,
+            sootPercent: Int?,
+            coolantC: Int?,
+            tripKm: Double
+        ) {
+            appWidgetIds.forEach { appWidgetId ->
+                val views = RemoteViews(context.packageName, R.layout.widget_insignia_diag)
+                views.setTextViewText(
+                    R.id.tvWidgetStatus,
+                    if (connected) "● Połączono" else "● Niepołączono"
+                )
+                views.setTextViewText(
+                    R.id.tvWidgetDpf,
+                    "DPF: ${sootPercent?.let { "$it%" } ?: "—"}"
+                )
+                views.setTextViewText(
+                    R.id.tvWidgetCoolant,
+                    "Płyn: ${coolantC?.let { "$it°C" } ?: "—"}"
+                )
+                views.setTextViewText(
+                    R.id.tvWidgetTrip,
+                    "Trasa: ${"%.1f km".format(tripKm).replace('.', ',')}"
+                )
+                val intent = Intent(context, MainActivity::class.java)
+                val pi = PendingIntent.getActivity(
+                    context,
+                    appWidgetId,
+                    intent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                views.setOnClickPendingIntent(R.id.widgetRoot, pi)
+                appWidgetManager.updateAppWidget(appWidgetId, views)
+            }
+        }
     }
 }
 
