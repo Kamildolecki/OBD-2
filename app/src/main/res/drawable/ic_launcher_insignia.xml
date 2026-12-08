@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Niebieskie tło z zaokrąglonymi rogami -->
+    <path
+        android:fillColor="#1D4ED8"
+        android:pathData="M18,16 L90,16 A12,12 0 0,1 102,28 L102,80 A12,12 0 0,1 90,92 L18,92 A12,12 0 0,1 6,80 L6,28 A12,12 0 0,1 18,16 Z" />
+
+    <!-- Subtelna linia drogi pod autem -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M20,73 L88,73"
+        android:strokeColor="#93C5FD"
+        android:strokeWidth="2.5"
+        android:strokeLineCap="round" />
+
+    <!-- Białe auto (sylwetka kombi / tourer) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M24,64 L26,54 L36,52 L45,41 L68,41 L77,52 L84,54 L85,64 L78,64 A8,8 0 0,0 62,64 L46,64 A8,8 0 0,0 30,64 Z" />
+
+    <!-- Szyby boczne w kolorze niebieskiego tła -->
+    <path
+        android:fillColor="#1D4ED8"
+        android:pathData="M47,44 L55,44 L55,52 L40,52 Z" />
+    <path
+        android:fillColor="#1D4ED8"
+        android:pathData="M58,44 L66,44 L73,52 L58,52 Z" />
+
+    <!-- Lewe koło -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M38,64m-6.5,0a6.5,6.5 0 1,0 13,0a6.5,6.5 0 1,0 -13,0" />
+    <path
+        android:fillColor="#1D4ED8"
+        android:pathData="M38,64m-2.5,0a2.5,2.5 0 1,0 5,0a2.5,2.5 0 1,0 -5,0" />
+
+    <!-- Prawe koło -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M70,64m-6.5,0a6.5,6.5 0 1,0 13,0a6.5,6.5 0 1,0 -13,0" />
+    <path
+        android:fillColor="#1D4ED8"
+        android:pathData="M70,64m-2.5,0a2.5,2.5 0 1,0 5,0a2.5,2.5 0 1,0 -5,0" />
+</vector>
