@@ -83,6 +83,17 @@ class MainActivity : AppCompatActivity() {
         val durationSec: Long
     )
 
+    private data class DpfRegenRecord(
+        val startTimestamp: String,
+        val endTimestamp: String,
+        val durationSec: Long,
+        val sootStart: Int?,
+        val sootEnd: Int?,
+        val maxEgtC: Int?,
+        val regenDistanceKm: Int?,
+        val statusNote: String
+    )
+
     companion object {
         private const val CHANNEL_LIVE_ID = "insignia_live_status_channel"
         private const val CHANNEL_TRIP_ID = "insignia_trip_channel"
@@ -131,10 +142,15 @@ class MainActivity : AppCompatActivity() {
     private var wasRegenActive: Boolean = false
     private var regenStartSootPercent: Int? = null
     private var regenStartTimeMs: Long? = null
+    private var activeRegenStartTimestamp: String? = null
+    private var activeRegenMaxEgtC: Int? = null
+    private var activeRegenDistanceKm: Int? = null
+    private var lastRegenDistanceKm: Int? = null
     private var lastNotifiedRegenProgress: Int = -1
     private var lastSootPercent: Int? = null
     private var lastRegenProgress: Int? = null
     private var highThresholdAlerted: Boolean = false
+    private val dpfRegenHistory = mutableListOf<DpfRegenRecord>()
 
     private var lastRpm: Double? = null
     private var lastSpeed: Int? = null
@@ -175,6 +191,8 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var dpfGroupToggleBtn: Button
     private lateinit var dpfGroupContent: LinearLayout
+    private lateinit var tvDpfStatsSummary: TextView
+    private lateinit var btnShowDpfRegenHistory: Button
 
     private lateinit var diagGroupToggleBtn: Button
     private lateinit var diagGroupPanel: LinearLayout
@@ -236,6 +254,8 @@ class MainActivity : AppCompatActivity() {
 
         buildFuelTripTabView()
         buildDpfGroupViews()
+        loadDpfRegenHistory()
+        buildDpfStatsUi()
         buildOilGroupViews()
         buildDiagGroupViews()
         enhanceSettingsWithCalibrationAndThresholds()
@@ -268,6 +288,7 @@ class MainActivity : AppCompatActivity() {
         updateFuelTripGroupState(animated = false)
         updateOilGroupUi(animated = false)
         updateDpfGroupState(animated = false)
+        updateDpfStatsUi()
         updateDiagGroupState(animated = false)
         updateDiagGroupUi()
         updateCalibrationAndThresholdsUi()
@@ -361,11 +382,22 @@ class MainActivity : AppCompatActivity() {
         binding.btnDisconnect.setOnClickListener {
             stopAutoRefresh()
             finalizeCurrentTripIfNeeded("rozłączenie BT")
+            if (wasRegenActive) {
+                recordCompletedDpfRegen(
+                    endSootPercent = lastSootPercent,
+                    egtTempC = null,
+                    nowMs = System.currentTimeMillis(),
+                    statusNote = "Rozłączono BT"
+                )
+            }
             elmManager.disconnect()
             isConnectedNow = false
             wasRegenActive = false
             regenStartSootPercent = null
             regenStartTimeMs = null
+            activeRegenStartTimestamp = null
+            activeRegenMaxEgtC = null
+            activeRegenDistanceKm = null
             lastNotifiedRegenProgress = -1
             lastRegenProgress = null
             cancelDpfNotification()
@@ -443,6 +475,327 @@ class MainActivity : AppCompatActivity() {
         startThemeWatcher()
         startReconnectWatchdog()
         runSplashLoadingAnimation()
+    }
+
+    private fun loadDpfRegenHistory() {
+        dpfRegenHistory.clear()
+        val rawJson = prefs.getString("dpf_regen_history_20", null) ?: return
+        try {
+            val arr = JSONArray(rawJson)
+            for (i in 0 until arr.length()) {
+                val obj = arr.getJSONObject(i)
+                dpfRegenHistory.add(
+                    DpfRegenRecord(
+                        startTimestamp = obj.optString("start", "—"),
+                        endTimestamp = obj.optString("end", "—"),
+                        durationSec = obj.optLong("dur", 0L),
+                        sootStart = if (obj.has("sStart") && !obj.isNull("sStart")) obj.optInt("sStart") else null,
+                        sootEnd = if (obj.has("sEnd") && !obj.isNull("sEnd")) obj.optInt("sEnd") else null,
+                        maxEgtC = if (obj.has("maxEgt") && !obj.isNull("maxEgt")) obj.optInt("maxEgt") else null,
+                        regenDistanceKm = if (obj.has("distKm") && !obj.isNull("distKm")) obj.optInt("distKm") else null,
+                        statusNote = obj.optString("note", "Zakończono")
+                    )
+                )
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun persistDpfRegenHistory() {
+        val arr = JSONArray()
+        for (item in dpfRegenHistory) {
+            val obj = JSONObject().apply {
+                put("start", item.startTimestamp)
+                put("end", item.endTimestamp)
+                put("dur", item.durationSec)
+                put("sStart", item.sootStart ?: JSONObject.NULL)
+                put("sEnd", item.sootEnd ?: JSONObject.NULL)
+                put("maxEgt", item.maxEgtC ?: JSONObject.NULL)
+                put("distKm", item.regenDistanceKm ?: JSONObject.NULL)
+                put("note", item.statusNote)
+            }
+            arr.put(obj)
+        }
+        prefs.edit().putString("dpf_regen_history_20", arr.toString()).apply()
+    }
+
+    private fun buildDpfStatsUi() {
+        if (!::dpfGroupContent.isInitialized) return
+        val density = resources.displayMetrics.density
+        val pad = (12 * density).toInt()
+
+        tvDpfStatsSummary = TextView(this).apply {
+            textSize = 13f
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(pad, (10 * density).toInt(), pad, (10 * density).toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = (8 * density).toInt()
+            }
+        }
+
+        btnShowDpfRegenHistory = Button(this).apply {
+            text = "📊 Historia i statystyki wypalań DPF"
+            setAllCaps(false)
+            textSize = 13.5f
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(pad, (10 * density).toInt(), pad, (10 * density).toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = (6 * density).toInt()
+            }
+            setOnClickListener { showDpfRegenHistoryDialog() }
+        }
+
+        dpfGroupContent.addView(tvDpfStatsSummary)
+        dpfGroupContent.addView(btnShowDpfRegenHistory)
+    }
+
+    private fun updateDpfStatsUi() {
+        if (!::tvDpfStatsSummary.isInitialized) return
+        val dark = resolveDarkTheme()
+        val primary = Color.parseColor(if (dark) "#F9FAFB" else "#111827")
+        val cardBg = Color.parseColor(if (dark) "#131A2A" else "#FFFFFF")
+        val cardStroke = Color.parseColor(if (dark) "#0369A1" else "#0284C7")
+        val btnBg = Color.parseColor(if (dark) "#0284C7" else "#0369A1")
+
+        styleRoundedCard(tvDpfStatsSummary, fillColor = cardBg, strokeColor = cardStroke, radiusDp = 12f)
+        tvDpfStatsSummary.setTextColor(primary)
+
+        styleRoundedCard(btnShowDpfRegenHistory, fillColor = btnBg, strokeColor = cardStroke, radiusDp = 12f)
+        btnShowDpfRegenHistory.backgroundTintList = null
+        btnShowDpfRegenHistory.setTextColor(Color.WHITE)
+
+        val count = dpfRegenHistory.size
+        val last = dpfRegenHistory.firstOrNull()
+        val distances = dpfRegenHistory.mapNotNull { it.regenDistanceKm }
+        val avgDistText = if (distances.isNotEmpty()) {
+            "${distances.average().toInt()} km"
+        } else {
+            "— km"
+        }
+
+        val lastText = if (last != null) {
+            val sootRange = "${last.sootStart?.let { "$it%" } ?: "—"}→${last.sootEnd?.let { "$it%" } ?: "—"}"
+            "${last.startTimestamp} ($sootRange, ${formatTripDuration(last.durationSec)})"
+        } else {
+            "brak zapisów"
+        }
+
+        tvDpfStatsSummary.text =
+            "📈 Wypalania ($count/20) · Śr. dystans: $avgDistText\n" +
+                "🕒 Ostatnie: $lastText"
+    }
+
+    private fun recordCompletedDpfRegen(
+        endSootPercent: Int?,
+        egtTempC: Int?,
+        nowMs: Long,
+        statusNote: String
+    ) {
+        val startMs = regenStartTimeMs ?: nowMs
+        val durationSec = ((nowMs - startMs) / 1000L).coerceAtLeast(1L)
+        val nowStr = SimpleDateFormat("dd.MM HH:mm", Locale.getDefault()).format(Date(nowMs))
+        val startStr = activeRegenStartTimestamp ?: nowStr
+        val distKm = activeRegenDistanceKm ?: lastRegenDistanceKm
+
+        val record = DpfRegenRecord(
+            startTimestamp = startStr,
+            endTimestamp = nowStr,
+            durationSec = durationSec,
+            sootStart = regenStartSootPercent,
+            sootEnd = endSootPercent ?: lastSootPercent,
+            maxEgtC = activeRegenMaxEgtC ?: egtTempC,
+            regenDistanceKm = distKm,
+            statusNote = statusNote
+        )
+
+        dpfRegenHistory.add(0, record)
+        while (dpfRegenHistory.size > 20) {
+            dpfRegenHistory.removeAt(dpfRegenHistory.lastIndex)
+        }
+        persistDpfRegenHistory()
+        updateDpfStatsUi()
+    }
+
+    private fun showDpfRegenHistoryDialog() {
+        val dark = resolveDarkTheme()
+        val density = resources.displayMetrics.density
+        val pad = (18 * density).toInt()
+        val cardPad = (12 * density).toInt()
+
+        val dialogBg = Color.parseColor(if (dark) "#131A2A" else "#FFFFFF")
+        val dialogStroke = Color.parseColor(if (dark) "#334155" else "#CBD5E1")
+        val rowBg = Color.parseColor(if (dark) "#1A2336" else "#F8FAFC")
+        val rowStroke = Color.parseColor(if (dark) "#2E3D59" else "#E2E8F0")
+        val textPrimary = Color.parseColor(if (dark) "#F9FAFB" else "#111827")
+        val textSecondary = Color.parseColor(if (dark) "#9CA3AF" else "#64748B")
+
+        val scroll = ScrollView(this)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad, pad, pad)
+        }
+        styleRoundedCard(root, fillColor = dialogBg, strokeColor = dialogStroke, radiusDp = 20f)
+
+        val titleTv = TextView(this).apply {
+            text = "📊 Statystyki wypalań DPF (${dpfRegenHistory.size}/20)"
+            textSize = 18f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(textPrimary)
+        }
+        root.addView(titleTv)
+
+        val avgDurSec = if (dpfRegenHistory.isNotEmpty()) {
+            dpfRegenHistory.map { it.durationSec }.average().toLong()
+        } else {
+            0L
+        }
+        val avgDist = if (dpfRegenHistory.any { it.regenDistanceKm != null }) {
+            "${dpfRegenHistory.mapNotNull { it.regenDistanceKm }.average().toInt()} km"
+        } else {
+            "— km"
+        }
+
+        val summaryTv = TextView(this).apply {
+            text = "Średni czas: ${if (dpfRegenHistory.isNotEmpty()) formatTripDuration(avgDurSec) else "—"} · Średni dystans: $avgDist"
+            textSize = 12.5f
+            setTextColor(textSecondary)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = (4 * density).toInt()
+                bottomMargin = (12 * density).toInt()
+            }
+        }
+        root.addView(summaryTv)
+
+        if (dpfRegenHistory.isEmpty()) {
+            val emptyTv = TextView(this).apply {
+                text = "Brak zapisanych wypalań DPF. Proces zapisze się automatycznie po wykryciu i zakończeniu regeneracji."
+                textSize = 13.5f
+                setTextColor(textSecondary)
+                setPadding(cardPad, cardPad, cardPad, cardPad)
+            }
+            styleRoundedCard(emptyTv, fillColor = rowBg, strokeColor = rowStroke, radiusDp = 12f)
+            root.addView(emptyTv)
+        } else {
+            dpfRegenHistory.forEachIndexed { idx, rec ->
+                val itemTv = TextView(this).apply {
+                    val sootInfo = "${rec.sootStart?.let { "$it%" } ?: "—"} → ${rec.sootEnd?.let { "$it%" } ?: "—"}"
+                    val egtInfo = rec.maxEgtC?.let { "$it °C" } ?: "— °C"
+                    val distInfo = rec.regenDistanceKm?.let { "$it km" } ?: "— km"
+                    text = "#${idx + 1} · ${rec.startTimestamp} → ${rec.endTimestamp} (${rec.statusNote})\n" +
+                        "Sadza: $sootInfo · Czas: ${formatTripDuration(rec.durationSec)} · Max EGT: $egtInfo · Dystans: $distInfo"
+                    textSize = 12.5f
+                    setTextColor(textPrimary)
+                    setPadding(cardPad, (10 * density).toInt(), cardPad, (10 * density).toInt())
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { bottomMargin = (8 * density).toInt() }
+                }
+                styleRoundedCard(itemTv, fillColor = rowBg, strokeColor = rowStroke, radiusDp = 12f)
+                root.addView(itemTv)
+            }
+        }
+
+        var dialogRef: AlertDialog? = null
+
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = (6 * density).toInt() }
+        }
+
+        val exportBtn = Button(this).apply {
+            text = "💾 Eksport"
+            setAllCaps(false)
+            textSize = 13.5f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            backgroundTintList = null
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                rightMargin = (6 * density).toInt()
+            }
+            setOnClickListener { exportDpfRegenHistoryToFile() }
+        }
+        styleRoundedCard(
+            exportBtn,
+            fillColor = Color.parseColor("#2563EB"),
+            strokeColor = Color.parseColor("#1D4ED8"),
+            radiusDp = 12f
+        )
+
+        val closeBtn = Button(this).apply {
+            text = "✕ Zamknij"
+            setAllCaps(false)
+            textSize = 13.5f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(textPrimary)
+            backgroundTintList = null
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                leftMargin = (6 * density).toInt()
+            }
+            setOnClickListener { dialogRef?.dismiss() }
+        }
+        styleRoundedCard(
+            closeBtn,
+            fillColor = Color.parseColor(if (dark) "#263248" else "#E2E8F0"),
+            strokeColor = rowStroke,
+            radiusDp = 12f
+        )
+
+        btnRow.addView(exportBtn)
+        btnRow.addView(closeBtn)
+        root.addView(btnRow)
+
+        scroll.addView(root)
+        dialogRef = showStyledCardDialog(scroll)
+    }
+
+    private fun exportDpfRegenHistoryToFile() {
+        if (dpfRegenHistory.isEmpty()) {
+            appendLog("Brak wypalań DPF do eksportu.")
+            return
+        }
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+        val fileName = "Insignia_DPF_Wypalania_$stamp.txt"
+        val body = buildString {
+            appendLine("Insignia Diag (2.0 CDTi A20DTH) - Historia wypalań DPF")
+            dpfRegenHistory.forEachIndexed { idx, r ->
+                appendLine(
+                    "${idx + 1}. ${r.startTimestamp} -> ${r.endTimestamp} | Sadza: ${r.sootStart ?: "-"}% -> ${r.sootEnd ?: "-"}% | " +
+                        "Czas: ${formatTripDuration(r.durationSec)} | Max EGT: ${r.maxEgtC ?: "-"} C | " +
+                        "Dystans: ${r.regenDistanceKm ?: "-"} km | ${r.statusNote}"
+                )
+            }
+        }
+        try {
+            val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            if (downloadsDir != null && (downloadsDir.exists() || downloadsDir.mkdirs())) {
+                val outFile = File(downloadsDir, fileName)
+                outFile.writeText(body, Charsets.UTF_8)
+                appendLog("Zapisano historię DPF w Pobrane: $fileName")
+                return
+            }
+        } catch (_: Exception) {
+        }
+        try {
+            val fallbackDir = getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS) ?: filesDir
+            val outFile = File(fallbackDir, fileName)
+            outFile.writeText(body, Charsets.UTF_8)
+            appendLog("Zapisano historię DPF: ${outFile.absolutePath}")
+        } catch (err: Exception) {
+            appendLog("Błąd eksportu historii DPF: ${err.message}")
+        }
     }
 
     private fun showStyledCardDialog(customView: View, cancelable: Boolean = true): AlertDialog {
@@ -2715,6 +3068,7 @@ class MainActivity : AppCompatActivity() {
         updateFuelTripGroupState(animated = false)
         updateOilGroupUi(animated = false)
         updateDpfGroupState(animated = false)
+        updateDpfStatsUi()
         updateDiagGroupState(animated = false)
         updateDiagGroupUi()
         updateCalibrationAndThresholdsUi()
@@ -3271,6 +3625,10 @@ class MainActivity : AppCompatActivity() {
         val pct = sootPercent?.coerceIn(0, 100) ?: 0
         binding.dpfBigBar.setDpfPercent(pct, threshold = alertSootThreshold)
 
+        if (regenDistanceKm != null) {
+            lastRegenDistanceKm = regenDistanceKm
+        }
+
         val sootColor = when {
             sootPercent == null -> Color.parseColor("#6B7280")
             pct >= alertSootThreshold -> Color.parseColor("#DC2626")
@@ -3296,8 +3654,19 @@ class MainActivity : AppCompatActivity() {
                 wasRegenActive = true
                 regenStartSootPercent = sootPercent
                 regenStartTimeMs = nowMs
+                activeRegenStartTimestamp = SimpleDateFormat("dd.MM HH:mm", Locale.getDefault()).format(Date(nowMs))
+                activeRegenMaxEgtC = egtTempC
+                activeRegenDistanceKm = regenDistanceKm ?: lastRegenDistanceKm
                 lastNotifiedRegenProgress = -1
                 playSound(SoundEvent.DPF_REGEN_START)
+            } else {
+                if (egtTempC != null) {
+                    val prevMax = activeRegenMaxEgtC
+                    activeRegenMaxEgtC = if (prevMax == null) egtTempC else kotlin.math.max(prevMax, egtTempC)
+                }
+                if (regenDistanceKm != null) {
+                    activeRegenDistanceKm = regenDistanceKm
+                }
             }
 
             val regenProgress = computeRegenProgressPercent(sootPercent = sootPercent, nowMs = nowMs)
@@ -3316,11 +3685,20 @@ class MainActivity : AppCompatActivity() {
             }
         } else {
             if (wasRegenActive) {
+                recordCompletedDpfRegen(
+                    endSootPercent = sootPercent,
+                    egtTempC = egtTempC,
+                    nowMs = nowMs,
+                    statusNote = "Zakończono"
+                )
                 sendDpfRegenFinishedNotification(sootPercent = sootPercent)
             }
             wasRegenActive = false
             regenStartSootPercent = null
             regenStartTimeMs = null
+            activeRegenStartTimestamp = null
+            activeRegenMaxEgtC = null
+            activeRegenDistanceKm = null
             lastNotifiedRegenProgress = -1
             lastRegenProgress = null
             binding.tvRegenStatus.text = "● Nieaktywna"
@@ -3352,8 +3730,27 @@ class MainActivity : AppCompatActivity() {
             val speedVal = (lastSpeed ?: 0).coerceAtLeast(0)
 
             val engineOnNow = rpmVal >= 400.0
-            if (isEngineRunning && !engineOnNow && tripDistanceKm >= 0.1) {
-                finalizeCurrentTripIfNeeded("zgaszenie silnika")
+            if (isEngineRunning && !engineOnNow) {
+                if (tripDistanceKm >= 0.1) {
+                    finalizeCurrentTripIfNeeded("zgaszenie silnika")
+                }
+                if (wasRegenActive) {
+                    recordCompletedDpfRegen(
+                        endSootPercent = lastSootPercent,
+                        egtTempC = null,
+                        nowMs = nowMs,
+                        statusNote = "Zgaszono silnik"
+                    )
+                    wasRegenActive = false
+                    regenStartSootPercent = null
+                    regenStartTimeMs = null
+                    activeRegenStartTimestamp = null
+                    activeRegenMaxEgtC = null
+                    activeRegenDistanceKm = null
+                    lastNotifiedRegenProgress = -1
+                    lastRegenProgress = null
+                    cancelDpfNotification()
+                }
             }
             isEngineRunning = engineOnNow
 
@@ -3919,6 +4316,14 @@ class MainActivity : AppCompatActivity() {
         themeWatcherJob?.cancel()
         reconnectWatchdogJob?.cancel()
         finalizeCurrentTripIfNeeded("zamknięcie aplikacji")
+        if (wasRegenActive) {
+            recordCompletedDpfRegen(
+                endSootPercent = lastSootPercent,
+                egtTempC = null,
+                nowMs = System.currentTimeMillis(),
+                statusNote = "Zamknięto aplikację"
+            )
+        }
         elmManager.disconnect()
         isConnectedNow = false
         updateLiveConnectionNotification()
