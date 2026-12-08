@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioManager
 import android.media.ToneGenerator
@@ -71,6 +72,7 @@ class MainActivity : AppCompatActivity() {
         private const val CHANNEL_DPF_ID = "insignia_dpf_channel"
         private const val NOTIF_ID_LIVE_STATUS = 1001
         private const val NOTIF_ID_DPF_REGEN = 2001
+        private const val OIL_INTERVAL_MAX_KM = 30_000.0
         private var nextTripNotifId = 3000
     }
 
@@ -87,6 +89,8 @@ class MainActivity : AppCompatActivity() {
     private var isDpfCheckRunning = false
     private var isSettingsExpanded = false
     private var isFuelTripGroupExpanded = true
+    private var isOilGroupExpanded = false
+    private var isDpfGroupExpanded = false
     private var isBtTabExpanded = false
     private var isThemeTabExpanded = false
     private var isSoundTabExpanded = false
@@ -111,8 +115,32 @@ class MainActivity : AppCompatActivity() {
     private var lastMafGs: Double? = null
     private var lastCoolantC: Int? = null
     private var lastOilTempC: Int? = null
+    private var lastOilSourceLabel: String = "Oczekiwanie na odczyt"
+
+    // Dane interwału olejowego pobierane z ECU przez ELM327 (skala 0–30 000 km / 0–100%)
+    private var ecuOilRemainingPercent: Int? = null
+    private var ecuOilUsedPercent: Int? = null
+    private var ecuOilDidSource: String? = null
+
     private var lastEstimatedGear: String? = null
     private var gearStableCount: Int = 0
+
+    // Wysuwana grupa "Olej"
+    private lateinit var oilGroupToggleBtn: Button
+    private lateinit var oilGroupPanel: LinearLayout
+    private lateinit var tvOilMileageTitle: TextView
+    private lateinit var tvOilMileagePercent: TextView
+    private lateinit var tvOilMileageValue: TextView
+    private lateinit var oilProgressBar: DpfProgressBar
+    private lateinit var tvOilScaleMin: TextView
+    private lateinit var tvOilScaleMax: TextView
+    private lateinit var tvOilTempCardTitle: TextView
+    private lateinit var tvOilTempCardValue: TextView
+    private lateinit var tvOilTempCardHint: TextView
+
+    // Wysuwana grupa "Filtr DPF"
+    private lateinit var dpfGroupToggleBtn: Button
+    private lateinit var dpfGroupPanel: LinearLayout
 
     // Współczynnik kalibracji spalania z MAF dla diesla A20DTH (zależny od EGR i masy wtrysku)
     private val dieselMafFuelFactor = 0.34
@@ -158,6 +186,9 @@ class MainActivity : AppCompatActivity() {
         binding.cardDpfWarning.visibility = View.GONE
         binding.tvInstantFuelTitle.text = "🔥 SPALANIE CHWILOWE"
 
+        buildOilGroupViews()
+        buildDpfGroupViews()
+
         createNotificationChannels()
         requestNotificationsPermissionIfNeeded()
 
@@ -182,6 +213,8 @@ class MainActivity : AppCompatActivity() {
         renderTripHistory()
         updateTripUi()
         updateFuelTripGroupState()
+        updateOilGroupUi()
+        updateDpfGroupState()
         updateConnectionUi()
         updateLiveConnectionNotification()
         applyThemeNow()
@@ -364,6 +397,308 @@ class MainActivity : AppCompatActivity() {
         startThemeWatcher()
         startReconnectWatchdog()
         runSplashLoadingAnimation()
+    }
+
+    private fun buildOilGroupViews() {
+        val density = resources.displayMetrics.density
+        val pad = (14 * density).toInt()
+        val gap = (8 * density).toInt()
+
+        oilGroupToggleBtn = Button(this).apply {
+            text = "🛢️ Olej ▼"
+            textAlignment = View.TEXT_ALIGNMENT_TEXT_START
+            gravity = Gravity.CENTER_VERTICAL or Gravity.START
+            setAllCaps(false)
+            textSize = 14f
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(pad, (10 * density).toInt(), pad, (10 * density).toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = gap
+            }
+            setOnClickListener {
+                isOilGroupExpanded = !isOilGroupExpanded
+                updateOilGroupUi()
+            }
+        }
+
+        oilGroupPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad, pad, pad)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = (6 * density).toInt()
+            }
+            visibility = View.GONE
+        }
+
+        val mileageHeaderRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+
+        tvOilMileageTitle = TextView(this).apply {
+            text = "INTERWAŁ OLEJOWY (ELM327 · 0–30 000 KM)"
+            textSize = 11f
+            setTypeface(typeface, Typeface.BOLD)
+            layoutParams = LinearLayout.LayoutParams(
+                0,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                1f
+            )
+        }
+
+        tvOilMileagePercent = TextView(this).apply {
+            text = "—%"
+            textSize = 18f
+            setTypeface(typeface, Typeface.BOLD)
+        }
+
+        mileageHeaderRow.addView(tvOilMileageTitle)
+        mileageHeaderRow.addView(tvOilMileagePercent)
+
+        tvOilMileageValue = TextView(this).apply {
+            text = "Oczekiwanie na odczyt interwału oleju z ELM327..."
+            textSize = 13f
+            setTypeface(typeface, Typeface.BOLD)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = (2 * density).toInt()
+                bottomMargin = (8 * density).toInt()
+            }
+        }
+
+        oilProgressBar = DpfProgressBar(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                (18 * density).toInt()
+            )
+        }
+
+        val scaleRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = (4 * density).toInt()
+            }
+        }
+
+        tvOilScaleMin = TextView(this).apply {
+            text = "0% (0 km)"
+            textSize = 11f
+            layoutParams = LinearLayout.LayoutParams(
+                0,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                1f
+            )
+        }
+
+        tvOilScaleMax = TextView(this).apply {
+            text = "100% (30 000 km)"
+            textSize = 11f
+        }
+
+        scaleRow.addView(tvOilScaleMin)
+        scaleRow.addView(tvOilScaleMax)
+
+        val tempBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(
+                (12 * density).toInt(),
+                (10 * density).toInt(),
+                (12 * density).toInt(),
+                (10 * density).toInt()
+            )
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = (12 * density).toInt()
+            }
+            setOnClickListener { fetchOilTempOnce() }
+        }
+        styleRoundedCard(
+            tempBox,
+            fillColor = Color.parseColor("#1A2336"),
+            strokeColor = Color.parseColor("#263248"),
+            radiusDp = 12f
+        )
+
+        tvOilTempCardTitle = TextView(this).apply {
+            text = "🌡️ TEMPERATURA OLEJU"
+            textSize = 11f
+            setTypeface(typeface, Typeface.BOLD)
+        }
+
+        tvOilTempCardValue = TextView(this).apply {
+            text = "— °C"
+            textSize = 20f
+            setTypeface(typeface, Typeface.BOLD)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = (2 * density).toInt()
+            }
+        }
+
+        tvOilTempCardHint = TextView(this).apply {
+            text = "Skala interwału: 0–30 000 km (ELM327) · Norma temp.: ~90–108 °C · Dotknij, aby odświeżyć"
+            textSize = 11f
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = (2 * density).toInt()
+            }
+        }
+
+        tempBox.addView(tvOilTempCardTitle)
+        tempBox.addView(tvOilTempCardValue)
+        tempBox.addView(tvOilTempCardHint)
+
+        oilGroupPanel.addView(mileageHeaderRow)
+        oilGroupPanel.addView(tvOilMileageValue)
+        oilGroupPanel.addView(oilProgressBar)
+        oilGroupPanel.addView(scaleRow)
+        oilGroupPanel.addView(tempBox)
+
+        val anchorParent = binding.cardOilTemp.parent as? ViewGroup
+        if (anchorParent != null) {
+            val idx = anchorParent.indexOfChild(binding.cardOilTemp)
+            val insertAt = if (idx >= 0) idx + 1 else anchorParent.childCount
+            anchorParent.addView(oilGroupToggleBtn, insertAt)
+            anchorParent.addView(oilGroupPanel, insertAt + 1)
+        }
+    }
+
+    private fun buildDpfGroupViews() {
+        val density = resources.displayMetrics.density
+        val pad = (14 * density).toInt()
+        val gap = (8 * density).toInt()
+
+        val dpfAnchorCard = binding.tvDpfSectionHeader.parent as? ViewGroup ?: return
+        val parentOfAnchor = dpfAnchorCard.parent as? ViewGroup ?: return
+        val anchorIndex = parentOfAnchor.indexOfChild(dpfAnchorCard)
+        if (anchorIndex < 0) return
+
+        dpfGroupToggleBtn = Button(this).apply {
+            text = "🫧 Filtr DPF ▼"
+            textAlignment = View.TEXT_ALIGNMENT_TEXT_START
+            gravity = Gravity.CENTER_VERTICAL or Gravity.START
+            setAllCaps(false)
+            textSize = 14f
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(pad, (10 * density).toInt(), pad, (10 * density).toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = gap
+            }
+            setOnClickListener {
+                isDpfGroupExpanded = !isDpfGroupExpanded
+                updateDpfGroupState()
+            }
+        }
+
+        dpfGroupPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding((6 * density).toInt(), (8 * density).toInt(), (6 * density).toInt(), (8 * density).toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = (6 * density).toInt()
+            }
+            visibility = View.GONE
+        }
+
+        parentOfAnchor.removeView(dpfAnchorCard)
+        dpfGroupPanel.addView(dpfAnchorCard)
+
+        parentOfAnchor.addView(dpfGroupToggleBtn, anchorIndex)
+        parentOfAnchor.addView(dpfGroupPanel, anchorIndex + 1)
+    }
+
+    private fun updateDpfGroupState() {
+        if (!::dpfGroupToggleBtn.isInitialized || !::dpfGroupPanel.isInitialized) return
+        dpfGroupToggleBtn.text = if (isDpfGroupExpanded) {
+            "🫧 Filtr DPF ▲"
+        } else {
+            "🫧 Filtr DPF ▼"
+        }
+        dpfGroupPanel.visibility = if (isDpfGroupExpanded) View.VISIBLE else View.GONE
+    }
+
+    private fun updateOilGroupUi() {
+        if (!::oilGroupToggleBtn.isInitialized) return
+        val dark = resolveDarkTheme()
+
+        oilGroupToggleBtn.text = if (isOilGroupExpanded) {
+            "🛢️ Olej ▲"
+        } else {
+            "🛢️ Olej ▼"
+        }
+        oilGroupPanel.visibility = if (isOilGroupExpanded) View.VISIBLE else View.GONE
+
+        val usedPct = ecuOilUsedPercent
+        val remPct = ecuOilRemainingPercent
+
+        if (usedPct != null || remPct != null) {
+            val effectiveUsed = (usedPct ?: (100 - (remPct ?: 0))).coerceIn(0, 100)
+            val effectiveRem = (remPct ?: (100 - effectiveUsed)).coerceIn(0, 100)
+            val remKm = ((effectiveRem / 100.0) * OIL_INTERVAL_MAX_KM).toInt()
+            val usedKm = ((effectiveUsed / 100.0) * OIL_INTERVAL_MAX_KM).toInt()
+
+            oilProgressBar.setDpfPercent(effectiveUsed, threshold = 85)
+
+            val pctColor = when {
+                effectiveUsed >= 90 -> Color.parseColor("#DC2626")
+                effectiveUsed >= 75 -> Color.parseColor("#EA580C")
+                effectiveUsed >= 50 -> Color.parseColor("#D97706")
+                else -> Color.parseColor("#16A34A")
+            }
+
+            tvOilMileagePercent.text = "$effectiveUsed%"
+            tvOilMileagePercent.setTextColor(pctColor)
+
+            val srcLabel = ecuOilDidSource?.let { " · $it" } ?: ""
+            tvOilMileageValue.text =
+                "Pozostało: $effectiveRem% (~$remKm km) · Zużycie: ~$usedKm km / 30 000 km$srcLabel"
+        } else {
+            oilProgressBar.setDpfPercent(0, threshold = 85)
+            tvOilMileagePercent.text = "—%"
+            tvOilMileagePercent.setTextColor(Color.parseColor(if (dark) "#9CA3AF" else "#6B7280"))
+            tvOilMileageValue.text = "Brak odczytu interwału oleju z ELM327 (skala 0–30 000 km)"
+        }
+
+        val tempVal = lastOilTempC
+        tvOilTempCardValue.text = if (tempVal != null) {
+            "$tempVal °C  ·  $lastOilSourceLabel"
+        } else {
+            "— °C  ·  $lastOilSourceLabel"
+        }
+        tvOilTempCardValue.setTextColor(
+            when {
+                tempVal == null -> Color.parseColor(if (dark) "#F9FAFB" else "#111827")
+                tempVal >= 125 -> Color.parseColor("#DC2626")
+                tempVal >= 110 -> Color.parseColor("#EA580C")
+                else -> Color.parseColor(if (dark) "#4ADE80" else "#15803D")
+            }
+        )
     }
 
     private fun updateFuelTripGroupState() {
@@ -829,7 +1164,6 @@ class MainActivity : AppCompatActivity() {
         bottomRadiusDp: Float? = null
     ) {
         val density = resources.displayMetrics.density
-        val base = radiusDp * density
         val t = (topRadiusDp ?: radiusDp) * density
         val b = (bottomRadiusDp ?: radiusDp) * density
         val drawable = GradientDrawable().apply {
@@ -876,7 +1210,6 @@ class MainActivity : AppCompatActivity() {
         )
         cards.forEach { styleRoundedCard(it, fillColor = bgCard, strokeColor = dividerCol) }
 
-        // Łączymy spalanie chwilowe, od włączenia silnika, ostatnią trasę i historię w jedną spójną grupę
         styleRoundedCard(
             binding.cardInstantFuel,
             fillColor = bgCard,
@@ -905,6 +1238,34 @@ class MainActivity : AppCompatActivity() {
             topRadiusDp = 4f,
             bottomRadiusDp = 14f
         )
+
+        if (::oilGroupToggleBtn.isInitialized) {
+            oilGroupToggleBtn.backgroundTintList = ColorStateList.valueOf(bgSoft)
+            oilGroupToggleBtn.setTextColor(textPrimary)
+            styleRoundedCard(
+                oilGroupPanel,
+                fillColor = bgSettingsGroup,
+                strokeColor = strokeSettingsGroup,
+                radiusDp = 14f
+            )
+            tvOilMileageTitle.setTextColor(textSecondary)
+            tvOilMileageValue.setTextColor(textPrimary)
+            tvOilScaleMin.setTextColor(textSecondary)
+            tvOilScaleMax.setTextColor(textSecondary)
+            tvOilTempCardTitle.setTextColor(textSecondary)
+            tvOilTempCardHint.setTextColor(textSecondary)
+        }
+
+        if (::dpfGroupToggleBtn.isInitialized) {
+            dpfGroupToggleBtn.backgroundTintList = ColorStateList.valueOf(bgSoft)
+            dpfGroupToggleBtn.setTextColor(textPrimary)
+            styleRoundedCard(
+                dpfGroupPanel,
+                fillColor = bgSettingsGroup,
+                strokeColor = strokeSettingsGroup,
+                radiusDp = 14f
+            )
+        }
 
         styleRoundedCard(
             binding.layoutSettingsPanel,
@@ -1038,6 +1399,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         updateFuelTripGroupState()
+        updateOilGroupUi()
+        updateDpfGroupState()
         updateSoundUi()
         updateConnectionUi()
         renderTripHistory()
@@ -1269,7 +1632,7 @@ class MainActivity : AppCompatActivity() {
                         2 -> fetchVoltageNow()
                         3 -> {
                             fetchBaroNow()
-                            fetchOilTempNow()
+                            fetchOilTempAndIntervalNow()
                         }
                     }
                 }
@@ -1295,7 +1658,7 @@ class MainActivity : AppCompatActivity() {
     private fun fetchCoolantTempOnce() = lifecycleScope.launch { fetchCoolantTempNow() }
     private fun fetchBoostPressureOnce() = lifecycleScope.launch { fetchBoostPressureNow() }
     private fun fetchVoltageOnce() = lifecycleScope.launch { fetchVoltageNow() }
-    private fun fetchOilTempOnce() = lifecycleScope.launch { fetchOilTempNow() }
+    private fun fetchOilTempOnce() = lifecycleScope.launch { fetchOilTempAndIntervalNow() }
 
     private fun checkDpfOnce() {
         if (!elmManager.isConnected()) {
@@ -1909,20 +2272,88 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private suspend fun fetchOilTempNow() {
-        queryObd("015C") { raw ->
+    private suspend fun fetchOilTempAndIntervalNow() {
+        if (!elmManager.isConnected()) return
+        val res = elmManager.sendCommand("015C")
+        var parsedTemp: Int? = null
+        var sourceInfo = "Brak"
+
+        res.onSuccess { raw ->
             val bytes = extractHexBytes(raw, "41", "5C")
             if (bytes != null && bytes.isNotEmpty()) {
-                val temp = bytes[0] - 40
-                lastOilTempC = temp
-                binding.tvOilTempValue.text = "$temp °C"
-                evaluateThresholdAlerts(sootPercent = null, egtTempC = null)
-                "Auto • Temp. oleju: $temp °C"
-            } else {
-                binding.tvOilTempValue.text = "Brak"
-                "015C: ${cleanLine(raw)}"
+                val temp = (bytes[0] - 40).coerceIn(-40, 215)
+                parsedTemp = temp
+                sourceInfo = "PID 015C"
             }
         }
+
+        if (!isDpfCheckRunning) {
+            try {
+                elmManager.sendCommand("ATSH 7E0")
+                elmManager.sendCommand("ATCRA 7E8")
+                delay(40L)
+
+                if (parsedTemp == null) {
+                    for (did in listOf("22115C", "221310")) {
+                        val didRes = elmManager.sendCommand(did)
+                        didRes.onSuccess { rawDid ->
+                            val didBytes = parseDidPayload(rawDid, did)
+                            if (didBytes != null && didBytes.isNotEmpty()) {
+                                val temp = (didBytes[0] - 40).coerceIn(-40, 215)
+                                if (temp in -30..180) {
+                                    parsedTemp = temp
+                                    sourceInfo = "ECU $did"
+                                }
+                            }
+                        }
+                        if (parsedTemp != null) break
+                    }
+                }
+
+                // Odczyt interwału / żywotności oleju z ECU (GM/Opel DID-y żywotności oleju)
+                val oilLifeDids = listOf("221311", "221312", "221114", "220045")
+                for (lifeDid in oilLifeDids) {
+                    if (!elmManager.isConnected()) break
+                    val lifeRes = elmManager.sendCommand(lifeDid)
+                    var matched = false
+                    lifeRes.onSuccess { rawLife ->
+                        val lifeBytes = parseDidPayload(rawLife, lifeDid)
+                        if (lifeBytes != null && lifeBytes.isNotEmpty()) {
+                            val rawByte = lifeBytes[0]
+                            // W sterownikach GM Oil Life bywa podawane w % (0..100) lub jako raw/2.55
+                            val remainingPct = when {
+                                rawByte in 0..100 -> rawByte
+                                rawByte in 101..255 -> ((rawByte / 255.0) * 100.0).toInt().coerceIn(0, 100)
+                                else -> -1
+                            }
+                            if (remainingPct in 0..100) {
+                                ecuOilRemainingPercent = remainingPct
+                                ecuOilUsedPercent = (100 - remainingPct).coerceIn(0, 100)
+                                ecuOilDidSource = lifeDid
+                                matched = true
+                            }
+                        }
+                    }
+                    if (matched) break
+                }
+            } finally {
+                elmManager.sendCommand("ATSH 7DF")
+                elmManager.sendCommand("ATCR0")
+            }
+        }
+
+        val finalTemp = parsedTemp
+        if (finalTemp != null) {
+            lastOilTempC = finalTemp
+            lastOilSourceLabel = sourceInfo
+            binding.tvOilTempValue.text = "$finalTemp °C"
+            evaluateThresholdAlerts(sootPercent = null, egtTempC = null)
+            appendLog("Auto • Temp. oleju: $finalTemp °C ($sourceInfo)")
+        } else {
+            lastOilSourceLabel = "Brak odczytu z ECU"
+            binding.tvOilTempValue.text = "Brak"
+        }
+        updateOilGroupUi()
     }
 
     private suspend fun queryObd(command: String, onParsed: (String) -> String) {
