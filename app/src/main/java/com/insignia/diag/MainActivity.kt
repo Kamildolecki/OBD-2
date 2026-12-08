@@ -234,45 +234,106 @@ class MainActivity : AppCompatActivity() {
                 delay(150L)
 
                 val candidatePids = listOf(
-                    "22336A",
-                    "2220F2",
                     "223275",
                     "223274",
-                    "22114F"
+                    "223270",
+                    "223271",
+                    "223272",
+                    "223273",
+                    "223276",
+                    "223277",
+                    "223278",
+                    "223279",
+                    "22327A",
+                    "221141",
+                    "221142",
+                    "221143",
+                    "221144",
+                    "22114F",
+                    "22324B",
+                    "22324C",
+                    "22336A",
+                    "2220F2"
                 )
 
-                val results = mutableListOf<String>()
-                var foundPositive = false
+                val positiveHits = mutableListOf<String>()
+                var sootPercent: Int? = null
+                var statusByte: Int? = null
 
                 for (pid in candidatePids) {
                     val res = elmManager.sendCommand(pid)
                     res.onSuccess { raw ->
                         val line = cleanLine(raw)
-                        results.add("$pid=$line")
-                        if (!foundPositive && line.contains("62")) {
-                            foundPositive = true
+                        val bytes = parseDidPayload(raw, pid)
+                        if (bytes != null && bytes.isNotEmpty()) {
+                            val hexPayload = bytes.joinToString(" ") { b ->
+                                "%02X".format(b)
+                            }
+                            positiveHits.add("$pid=[$hexPayload]")
+
+                            when (pid.uppercase()) {
+                                "223275" -> sootPercent = bytes[0].coerceIn(0, 100)
+                                "223274" -> statusByte = bytes[0]
+                            }
+                        } else if (line.contains("62")) {
+                            positiveHits.add("$pid=$line")
                         }
                     }.onFailure { err ->
-                        results.add("$pid=ERR(${err.message})")
+                        appendLog("DPF $pid err: ${err.message}")
                     }
-                    delay(120L)
+                    delay(110L)
                 }
 
                 // Przywrócenie standardowego nagłówka rozgłoszeniowego i filtru
                 elmManager.sendCommand("ATSH 7DF")
                 elmManager.sendCommand("ATCR0")
 
-                val summary = results.joinToString(" | ")
-                binding.tvDpfStatusHint.text = summary
-                appendLog("DPF scan: $summary")
-                if (!foundPositive) {
+                if (sootPercent != null) {
+                    val pct = sootPercent!!
+                    binding.tvDpfSootValue.text = "$pct %"
+                    updateDpfProgress(pct)
+                } else {
                     binding.tvDpfSootValue.text = "Brak"
                     updateDpfProgress(0)
                 }
+
+                val hitsText = if (positiveHits.isEmpty()) {
+                    "Brak odpowiedzi 62"
+                } else {
+                    positiveHits.joinToString(" | ")
+                }
+                val statusInfo = statusByte?.let { " | 223274=0x${"%02X".format(it)}" } ?: ""
+
+                binding.tvDpfStatusHint.text = "$hitsText$statusInfo"
+                appendLog("DPF OK: $hitsText$statusInfo")
             } finally {
                 isDpfCheckRunning = false
             }
         }
+    }
+
+    /**
+     * Dla komendy w formacie "22XXYY" szuka odpowiedzi "62 XX YY <dane...>"
+     * i zwraca listę bajtów danych po identyfikatorze DID.
+     */
+    private fun parseDidPayload(raw: String, pid: String): List<Int>? {
+        val cleanPid = pid.trim().uppercase()
+        if (cleanPid.length != 6 || !cleanPid.startsWith("22")) return null
+
+        val didHigh = cleanPid.substring(2, 4)
+        val didLow = cleanPid.substring(4, 6)
+
+        val tokens = raw.uppercase()
+            .replace(Regex("[^0-9A-F\\s]"), " ")
+            .split(Regex("\\s+"))
+            .filter { it.length == 2 }
+
+        for (i in 0 until tokens.size - 2) {
+            if (tokens[i] == "62" && tokens[i + 1] == didHigh && tokens[i + 2] == didLow) {
+                return tokens.drop(i + 3).mapNotNull { it.toIntOrNull(16) }
+            }
+        }
+        return null
     }
 
     private fun updateDpfProgress(percent: Int) {
