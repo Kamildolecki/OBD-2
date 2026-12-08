@@ -129,7 +129,7 @@ class MainActivity : AppCompatActivity() {
     private var lastEstimatedGear: String? = null
     private var gearStableCount: Int = 0
 
-    // Wysuwana grupa "Olej"
+    // Wysuwana grupa "Olej" (umieszczana pod paliwem i komputerem podróży)
     private lateinit var oilGroupToggleBtn: Button
     private lateinit var oilGroupPanel: LinearLayout
     private lateinit var tvOilMileageTitle: TextView
@@ -143,7 +143,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvOilTempCardValue: TextView
     private lateinit var tvOilTempCardHint: TextView
 
-    // Wysuwana grupa "Filtr DPF"
+    // Wysuwana grupa "Filtr DPF" (zawiera m.in. temp. spalin i ciśnienie różnicowe)
     private lateinit var dpfGroupToggleBtn: Button
     private lateinit var dpfGroupContent: LinearLayout
 
@@ -191,8 +191,8 @@ class MainActivity : AppCompatActivity() {
         binding.cardDpfWarning.visibility = View.GONE
         binding.tvInstantFuelTitle.text = "🔥 SPALANIE CHWILOWE"
 
-        buildOilGroupViews()
         buildDpfGroupViews()
+        buildOilGroupViews()
 
         createNotificationChannels()
         requestNotificationsPermissionIfNeeded()
@@ -574,26 +574,48 @@ class MainActivity : AppCompatActivity() {
         oilGroupPanel.addView(scaleRow)
         oilGroupPanel.addView(oilTempBox)
 
-        // Wstawiamy bezpośrednio nad sekcją DPF (lub za cardOilTemp, jeśli występuje w tym samym kontenerze)
-        val dpfHeader = binding.tvDpfSectionHeader
-        var dpfBlock: View = dpfHeader
-        while (dpfBlock.parent is ViewGroup && (dpfBlock.parent as ViewGroup).childCount > 1) {
-            val parentVg = dpfBlock.parent as ViewGroup
-            if (parentVg.indexOfChild(binding.tvLog) >= 0) break
-            val nextParent = parentVg.parent as? ViewGroup ?: break
-            if (nextParent.indexOfChild(binding.tvLog) >= 0) {
-                dpfBlock = parentVg
-                break
-            }
-            dpfBlock = parentVg
-        }
-
-        val targetParent = dpfBlock.parent as? ViewGroup
+        // Umieszczamy grupę "Olej" bezpośrednio POD paliwem i komputerem podróży (za cardTripHistory)
+        val tripHistoryCard = binding.cardTripHistory
+        val targetParent = tripHistoryCard.parent as? ViewGroup
         if (targetParent != null) {
-            val idx = targetParent.indexOfChild(dpfBlock).coerceAtLeast(0)
+            val idx = targetParent.indexOfChild(tripHistoryCard) + 1
             targetParent.addView(oilGroupToggleBtn, idx)
             targetParent.addView(oilGroupPanel, idx + 1)
         }
+    }
+
+    private fun findCommonParentAndTopViews(views: List<View>): Pair<ViewGroup, List<View>>? {
+        if (views.isEmpty()) return null
+        val chains = views.map { start ->
+            val chain = mutableListOf<View>()
+            var cur: View? = start
+            while (cur != null) {
+                chain.add(cur)
+                cur = cur.parent as? View
+            }
+            chain
+        }
+        val firstChain = chains.first()
+        var commonParent: ViewGroup? = null
+        for (candidate in firstChain) {
+            val vg = candidate as? ViewGroup ?: continue
+            if (chains.all { ch -> ch.contains(vg) }) {
+                commonParent = vg
+                break
+            }
+        }
+        val parent = commonParent ?: return null
+
+        val topChildren = views.mapNotNull { start ->
+            var cur: View = start
+            while (cur.parent != null && cur.parent != parent) {
+                cur = cur.parent as View
+            }
+            if (cur.parent == parent) cur else null
+        }.distinct()
+
+        if (topChildren.isEmpty()) return null
+        return parent to topChildren
     }
 
     private fun buildDpfGroupViews() {
@@ -601,8 +623,9 @@ class MainActivity : AppCompatActivity() {
         val pad = (12 * density).toInt()
         val gap = (10 * density).toInt()
 
-        // Znajdujemy konkretne karty należące wyłącznie do sekcji DPF
-        val dpfCards = listOf<View>(
+        // Wszystkie karty DPF — w tym temp. spalin i ciśnienie różnicowe — muszą być w środku grupy DPF
+        val dpfSourceViews = listOf<View>(
+            binding.tvDpfSectionHeader,
             binding.cardDpfSoot,
             binding.cardDpfRegen,
             binding.cardDpfDistance,
@@ -610,21 +633,11 @@ class MainActivity : AppCompatActivity() {
             binding.cardDpfDiff
         )
 
-        val firstDpfCard = dpfCards.firstOrNull { it.parent is ViewGroup } ?: return
-        val container = firstDpfCard.parent as? ViewGroup ?: return
+        val resolved = findCommonParentAndTopViews(dpfSourceViews) ?: return
+        val container = resolved.first
+        val viewsToMove = resolved.second
 
-        // Nagłówek DPF (jeśli jest osobnym widokiem przed cardDpfSoot)
-        val headerCandidate = binding.tvDpfSectionHeader
-        val dpfHeaderView: View? = if (headerCandidate.parent == container) {
-            headerCandidate
-        } else {
-            val p = headerCandidate.parent as? ViewGroup
-            if (p != null && p.parent == container && p.indexOfChild(firstDpfCard) < 0) p else null
-        }
-
-        val insertBaseIndex = dpfHeaderView?.let { container.indexOfChild(it) }
-            ?: container.indexOfChild(firstDpfCard)
-        if (insertBaseIndex < 0) return
+        val firstMoveIdx = viewsToMove.minOf { container.indexOfChild(it) }.coerceAtLeast(0)
 
         dpfGroupToggleBtn = Button(this).apply {
             text = "🫧 Filtr DPF ▲"
@@ -656,17 +669,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val viewsToMove = mutableListOf<View>()
-        if (dpfHeaderView != null) {
-            viewsToMove.add(dpfHeaderView)
-        }
-        dpfCards.forEach { card ->
-            if (card.parent == container && !viewsToMove.contains(card)) {
-                viewsToMove.add(card)
-            }
-        }
-
-        val firstMoveIdx = viewsToMove.minOf { container.indexOfChild(it) }
         viewsToMove.forEach { v ->
             container.removeView(v)
             dpfGroupContent.addView(v)
