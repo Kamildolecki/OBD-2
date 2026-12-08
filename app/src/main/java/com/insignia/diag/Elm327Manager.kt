@@ -1,0 +1,124 @@
+package com.insignia.diag
+
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothSocket
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.InputStream
+import java.io.OutputStream
+import java.util.UUID
+
+class Elm327Manager(private val bluetoothAdapter: BluetoothAdapter?) {
+
+    companion object {
+        // Standardowy UUID dla Bluetooth Serial Port Profile (SPP / ELM327)
+        private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
+    }
+
+    private var socket: BluetoothSocket? = null
+    private var inputStream: InputStream? = null
+    private var outputStream: OutputStream? = null
+
+    fun isConnected(): Boolean = socket?.isConnected == true
+
+    @SuppressLint("MissingPermission")
+    fun findVLinkDevice(): BluetoothDevice? {
+        val bonded = bluetoothAdapter?.bondedDevices ?: return null
+        return bonded.firstOrNull { device ->
+            val name = device.name.orEmpty()
+            name.contains("V-LINK", ignoreCase = true) ||
+                name.contains("VLINK", ignoreCase = true) ||
+                name.contains("OBD", ignoreCase = true) ||
+                name.contains("ELM", ignoreCase = true)
+        } ?: bonded.firstOrNull()
+    }
+
+    @SuppressLint("MissingPermission")
+    suspend fun connect(device: BluetoothDevice): Result<String> = withContext(Dispatchers.IO) {
+        disconnect()
+        return@withContext try {
+            bluetoothAdapter?.cancelDiscovery()
+            val tmpSocket = device.createRfcommSocketToServiceRecord(SPP_UUID)
+            tmpSocket.connect()
+            socket = tmpSocket
+            inputStream = tmpSocket.inputStream
+            outputStream = tmpSocket.outputStream
+            Result.success("Połączono z ${device.name ?: device.address}")
+        } catch (e: Exception) {
+            disconnect()
+            Result.failure(e)
+        }
+    }
+
+    suspend fun sendCommand(command: String, timeoutMs: Long = 2500L): Result<String> =
+        withContext(Dispatchers.IO) {
+            val out = outputStream
+            val inp = inputStream
+            if (socket?.isConnected != true || out == null || inp == null) {
+                return@withContext Result.failure(IllegalStateException("Brak aktywnego połączenia z V-LINK"))
+            }
+
+            return@withContext try {
+                // Wyczyść ewentualne zaległe bajty w buforze
+                while (inp.available() > 0) {
+                    inp.read()
+                }
+
+                val cmd = command.trim() + "\r"
+                out.write(cmd.toByteArray(Charsets.US_ASCII))
+                out.flush()
+
+                val sb = StringBuilder()
+                val startTime = System.currentTimeMillis()
+                val buffer = ByteArray(256)
+
+                while (System.currentTimeMillis() - startTime < timeoutMs) {
+                    if (inp.available() > 0) {
+                        val read = inp.read(buffer)
+                        if (read > 0) {
+                            val chunk = String(buffer, 0, read, Charsets.US_ASCII)
+                            sb.append(chunk)
+                            // ELM327 kończy odpowiedź znakiem zachęty '>'
+                            if (chunk.contains('>')) {
+                                break
+                            }
+                        }
+                    } else {
+                        Thread.sleep(25)
+                    }
+                }
+
+                val cleaned = sb.toString()
+                    .replace(">", "")
+                    .replace("\r", "\n")
+                    .lines()
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                    .joinToString("\n")
+
+                Result.success(if (cleaned.isEmpty()) "(brak odpowiedzi)" else cleaned)
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+
+    fun disconnect() {
+        try {
+            inputStream?.close()
+        } catch (_: Exception) {
+        }
+        try {
+            outputStream?.close()
+        } catch (_: Exception) {
+        }
+        try {
+            socket?.close()
+        } catch (_: Exception) {
+        }
+        inputStream = null
+        outputStream = null
+        socket = null
+    }
+}
