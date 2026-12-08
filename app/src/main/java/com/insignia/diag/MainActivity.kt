@@ -3615,7 +3615,19 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        val bonded = adapter.bondedDevices?.toList().orEmpty()
+        val bonded = adapter.bondedDevices
+            ?.toList()
+            .orEmpty()
+            .sortedWith(
+                compareBy<BluetoothDevice> { dev ->
+                    when {
+                        dev.address.equals(lastSavedDeviceAddress, ignoreCase = true) -> 0
+                        (dev.name ?: "").contains("vlink", ignoreCase = true) -> 1
+                        else -> 2
+                    }
+                }.thenBy { (it.name ?: it.address ?: "").lowercase(Locale.getDefault()) }
+            )
+
         if (bonded.isEmpty()) {
             appendLog("Brak sparowanych urządzeń BT. Sparuj adapter w ustawieniach telefonu.")
             return
@@ -3631,14 +3643,14 @@ class MainActivity : AppCompatActivity() {
         val textPrimary = Color.parseColor(if (dark) "#F9FAFB" else "#111827")
         val textSecondary = Color.parseColor(if (dark) "#9CA3AF" else "#64748B")
 
-        val box = LinearLayout(this).apply {
+        val outerBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad, pad, pad)
         }
-        styleRoundedCard(box, fillColor = dialogBg, strokeColor = dialogStroke, radiusDp = 20f)
+        styleRoundedCard(outerBox, fillColor = dialogBg, strokeColor = dialogStroke, radiusDp = 20f)
 
         val titleTv = TextView(this).apply {
-            text = "🔌 Wybierz urządzenie Bluetooth"
+            text = "🔌 Wybierz urządzenie Bluetooth (${bonded.size})"
             textSize = 17.5f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(textPrimary)
@@ -3647,7 +3659,21 @@ class MainActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = (10 * density).toInt() }
         }
-        box.addView(titleTv)
+        outerBox.addView(titleTv)
+
+        val maxScrollHeight = (resources.displayMetrics.heightPixels * 0.62f).toInt()
+        val scrollView = ScrollView(this).apply {
+            isFillViewport = true
+            overScrollMode = View.OVER_SCROLL_ALWAYS
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                maxScrollHeight
+            )
+        }
+
+        val listBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
 
         var dialogRef: AlertDialog? = null
 
@@ -3656,7 +3682,12 @@ class MainActivity : AppCompatActivity() {
             val isLast = dev.address.equals(lastSavedDeviceAddress, ignoreCase = true)
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding((12 * density).toInt(), (10 * density).toInt(), (12 * density).toInt(), (10 * density).toInt())
+                setPadding(
+                    (12 * density).toInt(),
+                    (10 * density).toInt(),
+                    (12 * density).toInt(),
+                    (10 * density).toInt()
+                )
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
@@ -3684,8 +3715,11 @@ class MainActivity : AppCompatActivity() {
             }
             row.addView(nameTv)
             row.addView(addrTv)
-            box.addView(row)
+            listBox.addView(row)
         }
+
+        scrollView.addView(listBox)
+        outerBox.addView(scrollView)
 
         val cancelBtn = Button(this).apply {
             text = "Anuluj"
@@ -3697,7 +3731,7 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = (4 * density).toInt() }
+            ).apply { topMargin = (10 * density).toInt() }
             setOnClickListener { dialogRef?.dismiss() }
         }
         styleRoundedCard(
@@ -3706,9 +3740,9 @@ class MainActivity : AppCompatActivity() {
             strokeColor = rowStroke,
             radiusDp = 12f
         )
-        box.addView(cancelBtn)
+        outerBox.addView(cancelBtn)
 
-        dialogRef = showStyledCardDialog(box)
+        dialogRef = showStyledCardDialog(outerBox)
     }
 
     @SuppressLint("MissingPermission")
