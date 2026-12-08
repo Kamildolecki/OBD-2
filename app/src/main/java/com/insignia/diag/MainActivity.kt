@@ -6,6 +6,7 @@ import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
@@ -284,8 +285,8 @@ class MainActivity : AppCompatActivity() {
         binding.settingsDivider.setBackgroundColor(dividerCol)
         binding.tvSelectedDevice.setBackgroundColor(bgSoft)
         binding.btnCycleTheme.setBackgroundColor(bgSoft)
-        binding.btnDisconnect.setBackgroundTintList(android.content.res.ColorStateList.valueOf(bgSoft))
-        binding.btnResetTrip.setBackgroundTintList(android.content.res.ColorStateList.valueOf(bgSoft))
+        binding.btnDisconnect.backgroundTintList = ColorStateList.valueOf(bgSoft)
+        binding.btnResetTrip.backgroundTintList = ColorStateList.valueOf(bgSoft)
         binding.tvFuelPerHour.setBackgroundColor(bgSoft)
 
         val primaryTexts = listOf(
@@ -395,7 +396,7 @@ class MainActivity : AppCompatActivity() {
             binding.btnThemeDark to (themeMode == ThemeMode.DARK),
             binding.btnThemeAuto to (themeMode == ThemeMode.AUTO)
         ).forEach { (btn, selected) ->
-            btn.backgroundTintList = android.content.res.ColorStateList.valueOf(
+            btn.backgroundTintList = ColorStateList.valueOf(
                 if (selected) activeBtnTint else inactiveBtnTint
             )
             btn.setTextColor(if (selected) Color.WHITE else inactiveBtnText)
@@ -410,8 +411,8 @@ class MainActivity : AppCompatActivity() {
         lastSavedDeviceAddress = prefs.getString("last_bt_address", null)
     }
 
+    @SuppressLint("MissingPermission")
     private fun saveLastDevice(device: BluetoothDevice) {
-        @SuppressLint("MissingPermission")
         val name = device.name ?: device.address
         lastSavedDeviceName = name
         lastSavedDeviceAddress = device.address
@@ -443,12 +444,10 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    @SuppressLint("MissingPermission")
     private fun updateConnectionUi() {
         val dark = resolveDarkTheme()
-        val displayDevice = selectedDevice?.let {
-            @SuppressLint("MissingPermission")
-            it.name ?: it.address
-        } ?: lastSavedDeviceName
+        val displayDevice = selectedDevice?.let { it.name ?: it.address } ?: lastSavedDeviceName
 
         binding.tvSelectedDevice.text = if (displayDevice != null) {
             "Ostatnie: $displayDevice ▾"
