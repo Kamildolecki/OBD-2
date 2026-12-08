@@ -80,11 +80,9 @@ class MainActivity : AppCompatActivity() {
         binding.cardDpfDiff.setOnClickListener { checkDpfOnce() }
         binding.cardDpfDistance.setOnClickListener { checkDpfOnce() }
 
-        val regenHintAction: () -> Unit = {
+        binding.cardDpfRegen.setOnClickListener {
             appendLog("Regeneracja DPF: trwa automatycznie po spełnieniu warunków (temp. spalin ~580–650°C). Nie gaś silnika w trakcie wypalania.")
         }
-        binding.cardDpfRegen.setOnClickListener { regenHintAction() }
-        binding.btnForceRegenInfo.setOnClickListener { regenHintAction() }
     }
 
     private fun ensurePermissionsAndPickDevice() {
