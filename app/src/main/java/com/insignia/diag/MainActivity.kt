@@ -126,6 +126,7 @@ class MainActivity : AppCompatActivity() {
     private var autoRefreshJob: Job? = null
     private var themeWatcherJob: Job? = null
     private var reconnectWatchdogJob: Job? = null
+    private var clockJob: Job? = null
     private var isDpfCheckRunning = false
     private var isSettingsExpanded = false
     private var isFuelTripGroupExpanded = true
@@ -170,6 +171,8 @@ class MainActivity : AppCompatActivity() {
     }
     private var selectedChartMetric: ChartMetric = ChartMetric.SPEED
 
+    private lateinit var tvCornerClock: TextView
+    private lateinit var backdropView: TelemetryBackdropView
     private lateinit var chartGroupToggleBtn: Button
     private lateinit var chartGroupPanel: LinearLayout
     private lateinit var tvChartStatsHeader: TextView
@@ -283,6 +286,7 @@ class MainActivity : AppCompatActivity() {
         buildOilGroupViews()
         buildDiagGroupViews()
         buildLiveChartsUi()
+        buildBackdropAndCornerClock()
         enhanceSettingsWithCalibrationAndThresholds()
         applyBiggerTypographyAndIcons()
 
@@ -500,7 +504,59 @@ class MainActivity : AppCompatActivity() {
 
         startThemeWatcher()
         startReconnectWatchdog()
+        startCornerClock()
         runSplashLoadingAnimation()
+    }
+
+    private fun buildBackdropAndCornerClock() {
+        val density = resources.displayMetrics.density
+
+        backdropView = TelemetryBackdropView(this).apply {
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            alpha = 0.55f
+        }
+        binding.rootFrame.addView(backdropView, 0)
+
+        val titleParent = binding.tvAppTitle.parent as? LinearLayout
+        if (titleParent != null && !::tvCornerClock.isInitialized) {
+            tvCornerClock = TextView(this).apply {
+                text = formatCurrentClock()
+                textSize = 15f
+                setTypeface(typeface, Typeface.BOLD)
+                setPadding(
+                    (10 * density).toInt(),
+                    (5 * density).toInt(),
+                    (10 * density).toInt(),
+                    (5 * density).toInt()
+                )
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    leftMargin = (8 * density).toInt()
+                }
+            }
+            titleParent.addView(tvCornerClock)
+        }
+    }
+
+    private fun formatCurrentClock(): String {
+        return SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+    }
+
+    private fun startCornerClock() {
+        clockJob?.cancel()
+        clockJob = lifecycleScope.launch {
+            while (isActive) {
+                if (::tvCornerClock.isInitialized) {
+                    tvCornerClock.text = formatCurrentClock()
+                }
+                delay(15_000L)
+            }
+        }
     }
 
     private fun pushChartSample(metric: ChartMetric, value: Float) {
@@ -2675,7 +2731,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val notification = NotificationCompat.Builder(this, CHANNEL_LIVE_ID)
-            .setSmallIcon(R.drawable.ic_launcher_insignia)
+            .setSmallIcon(R.drawable.ic_launcher_ps_car_fg)
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
@@ -2731,7 +2787,7 @@ class MainActivity : AppCompatActivity() {
         val body = "Dystans: $distText · Czas: $timeText · Paliwo: $fuelText ($avgText)"
 
         val notification = NotificationCompat.Builder(this, CHANNEL_TRIP_ID)
-            .setSmallIcon(R.drawable.ic_launcher_insignia)
+            .setSmallIcon(R.drawable.ic_launcher_ps_car_fg)
             .setContentTitle("Trasa zakończona · $distText")
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
@@ -2759,7 +2815,7 @@ class MainActivity : AppCompatActivity() {
         val text = "Zapełnienie DPF: $sootLabel · Wypalanie: $progressClamped%$egtLabel"
 
         val notification = NotificationCompat.Builder(this, CHANNEL_DPF_ID)
-            .setSmallIcon(R.drawable.ic_launcher_insignia)
+            .setSmallIcon(R.drawable.ic_launcher_ps_car_fg)
             .setContentTitle("Wypalanie DPF: $progressClamped% (zapełnienie $sootLabel)")
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
@@ -2781,7 +2837,7 @@ class MainActivity : AppCompatActivity() {
         val text = "Wypalanie zakończone (100%) · Aktualne zapełnienie DPF: $sootLabel"
 
         val notification = NotificationCompat.Builder(this, CHANNEL_DPF_ID)
-            .setSmallIcon(R.drawable.ic_launcher_insignia)
+            .setSmallIcon(R.drawable.ic_launcher_ps_car_fg)
             .setContentTitle("Wypalanie DPF zakończone · Zapełnienie $sootLabel")
             .setContentText(text)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
@@ -3290,6 +3346,20 @@ class MainActivity : AppCompatActivity() {
                 if (selected) activeBtnTint else inactiveBtnTint
             )
             btn.setTextColor(if (selected) Color.WHITE else inactiveBtnText)
+        }
+
+        if (::backdropView.isInitialized) {
+            backdropView.setTheme(dark)
+        }
+        if (::tvCornerClock.isInitialized) {
+            tvCornerClock.text = formatCurrentClock()
+            tvCornerClock.setTextColor(Color.parseColor(if (dark) "#93C5FD" else "#1D4ED8"))
+            styleRoundedCard(
+                tvCornerClock,
+                fillColor = Color.parseColor(if (dark) "#1E293B" else "#EFF6FF"),
+                strokeColor = Color.parseColor(if (dark) "#3B82F6" else "#93C5FD"),
+                radiusDp = 10f
+            )
         }
 
         updateFuelTripGroupState(animated = false)
@@ -4558,6 +4628,7 @@ class MainActivity : AppCompatActivity() {
         stopAutoRefresh()
         themeWatcherJob?.cancel()
         reconnectWatchdogJob?.cancel()
+        clockJob?.cancel()
         finalizeCurrentTripIfNeeded("zamknięcie aplikacji")
         if (wasRegenActive) {
             recordCompletedDpfRegen(
@@ -4574,6 +4645,61 @@ class MainActivity : AppCompatActivity() {
         toneGenerator?.release()
         toneGenerator = null
         super.onDestroy()
+    }
+}
+
+class TelemetryBackdropView @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null,
+    defStyleAttr: Int = 0
+) : View(context, attrs, defStyleAttr) {
+
+    private var darkTheme: Boolean = false
+
+    private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.2f
+    }
+    private val wavePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2.5f
+    }
+
+    fun setTheme(dark: Boolean) {
+        darkTheme = dark
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+
+        gridPaint.color = Color.parseColor(if (darkTheme) "#1E293B" else "#CBD5E1")
+        wavePaint.color = Color.parseColor(if (darkTheme) "#1D4ED8" else "#93C5FD")
+
+        val step = 64f
+        var x = 0f
+        while (x <= w) {
+            canvas.drawLine(x, 0f, x, h, gridPaint)
+            x += step
+        }
+        var y = 0f
+        while (y <= h) {
+            canvas.drawLine(0f, y, w, y, gridPaint)
+            y += step
+        }
+
+        val wavePath = Path()
+        val baseY = h * 0.24f
+        var wx = 0f
+        while (wx <= w) {
+            val wy = baseY + kotlin.math.sin((wx / w) * Math.PI * 3.0).toFloat() * 26f
+            if (wx == 0f) wavePath.moveTo(wx, wy) else wavePath.lineTo(wx, wy)
+            wx += 16f
+        }
+        canvas.drawPath(wavePath, wavePaint)
     }
 }
 
