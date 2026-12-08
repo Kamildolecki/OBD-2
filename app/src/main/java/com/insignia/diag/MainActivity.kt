@@ -3888,9 +3888,39 @@ open class BaseInsigniaWidgetProvider(
             val views = RemoteViews(context.packageName, layoutResId)
             views.setTextViewText(R.id.tvWidgetTitle, "Insignia · $devName ($sizeTag)")
             views.setTextViewText(R.id.tvWidgetStatus, "Dotknij, aby otworzyć")
+            applyFieldVisibility(context, appWidgetId, views)
             bindOpenIntent(context, appWidgetId, views)
             appWidgetManager.updateAppWidget(appWidgetId, views)
         }
+    }
+
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        val prefs = context.getSharedPreferences("insignia_widget_fields_prefs", Context.MODE_PRIVATE)
+        val editor = prefs.edit()
+        appWidgetIds.forEach { id -> editor.remove("widget_$id") }
+        editor.apply()
+    }
+
+    private fun applyFieldVisibility(context: Context, appWidgetId: Int, views: RemoteViews) {
+        val selected = WidgetFieldConfig.getSelectedFields(context, appWidgetId, sizeTag)
+
+        fun setVis(viewId: Int, fieldKey: String) {
+            try {
+                views.setViewVisibility(
+                    viewId,
+                    if (selected.contains(fieldKey)) View.VISIBLE else View.GONE
+                )
+            } catch (_: Exception) {
+            }
+        }
+
+        setVis(R.id.tvWidgetStatus, WidgetFieldConfig.FIELD_STATUS)
+        setVis(R.id.tvWidgetDpf, WidgetFieldConfig.FIELD_DPF)
+        setVis(R.id.tvWidgetCoolant, WidgetFieldConfig.FIELD_COOLANT)
+        setVis(R.id.tvWidgetOil, WidgetFieldConfig.FIELD_OIL)
+        setVis(R.id.tvWidgetRpmSpeed, WidgetFieldConfig.FIELD_RPM_SPEED)
+        setVis(R.id.tvWidgetFuel, WidgetFieldConfig.FIELD_FUEL)
+        setVis(R.id.tvWidgetTrip, WidgetFieldConfig.FIELD_TRIP)
     }
 
     protected fun bindOpenIntent(context: Context, appWidgetId: Int, views: RemoteViews) {
@@ -3951,6 +3981,7 @@ open class BaseInsigniaWidgetProvider(
                 )
             } catch (_: Exception) {
             }
+            applyFieldVisibility(context, appWidgetId, views)
             bindOpenIntent(context, appWidgetId, views)
             appWidgetManager.updateAppWidget(appWidgetId, views)
         }
