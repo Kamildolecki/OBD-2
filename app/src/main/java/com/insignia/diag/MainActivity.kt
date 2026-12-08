@@ -4670,30 +4670,11 @@ class TelemetryBackdropView @JvmOverloads constructor(
     private val horizonGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
     }
-    private val carBodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-    }
-    private val carStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val roadLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 2.2f
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
-    }
-    private val headlightBeamPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-    }
-    private val headlightLampPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-    }
-    private val taillightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-    }
-    private val wheelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-    }
-    private val wheelRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 2f
     }
 
     fun setTheme(dark: Boolean) {
@@ -4747,120 +4728,12 @@ class TelemetryBackdropView @JvmOverloads constructor(
         )
         canvas.drawRect(0f, roadY - 190f, w, roadY + 40f, horizonGlowPaint)
 
-        carStrokePaint.color = if (darkTheme) {
+        roadLinePaint.color = if (darkTheme) {
             Color.argb(120, 100, 116, 139)
         } else {
             Color.argb(120, 71, 85, 105)
         }
-        canvas.drawLine(0f, roadY, w, roadY, carStrokePaint)
-
-        val carW = (w * 0.62f).coerceIn(200f, 520f)
-        val carH = carW * 0.27f
-        val startX = (w - carW) * 0.5f
-        val baseY = roadY - 4f
-
-        val rRearX = startX + carW * 0.03f
-        val rRearY = baseY - carH * 0.24f
-        val spoilerX = startX + carW * 0.01f
-        val spoilerY = baseY - carH * 0.92f
-        val roofPeakX = startX + carW * 0.34f
-        val roofPeakY = baseY - carH * 0.96f
-        val windshieldBaseX = startX + carW * 0.65f
-        val windshieldBaseY = baseY - carH * 0.54f
-        val hoodTipX = startX + carW * 0.97f
-        val hoodTipY = baseY - carH * 0.44f
-        val frontBottomX = startX + carW * 0.99f
-        val rearBottomX = startX + carW * 0.02f
-
-        val beamPath = Path().apply {
-            moveTo(hoodTipX - 4f, hoodTipY + 4f)
-            lineTo(w, roadY - carH * 0.42f)
-            lineTo(w, roadY)
-            lineTo(hoodTipX - 4f, baseY - carH * 0.14f)
-            close()
-        }
-        headlightBeamPaint.shader = LinearGradient(
-            hoodTipX, hoodTipY, w, roadY,
-            if (darkTheme) Color.argb(75, 186, 230, 253) else Color.argb(55, 59, 130, 246),
-            Color.TRANSPARENT,
-            Shader.TileMode.CLAMP
-        )
-        canvas.drawPath(beamPath, headlightBeamPaint)
-
-        val bodyPath = Path().apply {
-            moveTo(rearBottomX, baseY - carH * 0.18f)
-            lineTo(rRearX, rRearY)
-            lineTo(spoilerX, spoilerY)
-            lineTo(spoilerX + carW * 0.07f, spoilerY - carH * 0.04f)
-            cubicTo(
-                roofPeakX - carW * 0.14f, roofPeakY,
-                roofPeakX + carW * 0.05f, roofPeakY,
-                windshieldBaseX, windshieldBaseY
-            )
-            lineTo(hoodTipX - carW * 0.04f, hoodTipY - carH * 0.04f)
-            quadTo(hoodTipX + 6f, hoodTipY + 2f, frontBottomX, baseY - carH * 0.16f)
-            lineTo(rearBottomX, baseY - carH * 0.18f)
-            close()
-        }
-
-        carBodyPaint.color = if (darkTheme) {
-            Color.argb(215, 15, 23, 42)
-        } else {
-            Color.argb(200, 30, 41, 59)
-        }
-        canvas.drawPath(bodyPath, carBodyPaint)
-
-        carStrokePaint.color = if (darkTheme) {
-            Color.argb(190, 148, 163, 184)
-        } else {
-            Color.argb(165, 51, 65, 85)
-        }
-        canvas.drawPath(bodyPath, carStrokePaint)
-
-        val creasePath = Path().apply {
-            moveTo(startX + carW * 0.12f, baseY - carH * 0.45f)
-            quadTo(startX + carW * 0.52f, baseY - carH * 0.48f, startX + carW * 0.90f, baseY - carH * 0.36f)
-        }
-        canvas.drawPath(creasePath, carStrokePaint)
-
-        val windowPath = Path().apply {
-            moveTo(startX + carW * 0.13f, baseY - carH * 0.52f)
-            lineTo(startX + carW * 0.15f, roofPeakY + carH * 0.08f)
-            lineTo(roofPeakX - carW * 0.02f, roofPeakY + carH * 0.07f)
-            lineTo(windshieldBaseX - carW * 0.04f, windshieldBaseY + carH * 0.03f)
-            close()
-        }
-        val windowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-            color = if (darkTheme) Color.argb(150, 30, 58, 138) else Color.argb(120, 148, 163, 184)
-        }
-        canvas.drawPath(windowPath, windowPaint)
-
-        taillightPaint.color = Color.argb(225, 239, 68, 68)
-        canvas.drawRoundRect(
-            RectF(rRearX - 2f, rRearY - 4f, rRearX + carW * 0.045f, rRearY + carH * 0.16f),
-            6f, 6f, taillightPaint
-        )
-
-        headlightLampPaint.color = Color.argb(245, 224, 242, 254)
-        canvas.drawRoundRect(
-            RectF(hoodTipX - carW * 0.06f, hoodTipY, hoodTipX + 3f, hoodTipY + carH * 0.14f),
-            6f, 6f, headlightLampPaint
-        )
-
-        val wheelRadius = (carH * 0.34f).coerceIn(14f, 34f)
-        val rearWheelX = startX + carW * 0.22f
-        val frontWheelX = startX + carW * 0.77f
-        val wheelY = baseY - wheelRadius * 0.45f
-
-        wheelPaint.color = Color.parseColor("#090D16")
-        wheelRimPaint.color = if (darkTheme) Color.argb(210, 147, 197, 253) else Color.argb(200, 203, 213, 225)
-
-        for (wx in listOf(rearWheelX, frontWheelX)) {
-            canvas.drawCircle(wx, wheelY, wheelRadius, wheelPaint)
-            canvas.drawCircle(wx, wheelY, wheelRadius * 0.62f, wheelRimPaint)
-            canvas.drawCircle(wx, wheelY, wheelRadius * 0.22f, wheelRimPaint)
-        }
+        canvas.drawLine(0f, roadY, w, roadY, roadLinePaint)
     }
 }
 
