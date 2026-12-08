@@ -9,8 +9,8 @@
 
     <application
         android:allowBackup="true"
-        android:icon="@mipmap/ic_launcher"
-        android:roundIcon="@mipmap/ic_launcher_round"
+        android:icon="@drawable/ic_launcher_insignia"
+        android:roundIcon="@drawable/ic_launcher_insignia"
         android:label="Insignia Diag"
         android:supportsRtl="true"
         android:theme="@style/Theme.AppCompat.Light.NoActionBar">
@@ -33,7 +33,7 @@
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/widget_info_4x1" />
+                android:resource="@xml/widget_info" />
         </receiver>
 
         <receiver
@@ -45,7 +45,7 @@
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/widget_info_1x1" />
+                android:resource="@xml/widget_info" />
         </receiver>
 
         <receiver
@@ -57,7 +57,7 @@
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/widget_info_1x2" />
+                android:resource="@xml/widget_info" />
         </receiver>
 
         <receiver
@@ -69,7 +69,7 @@
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/widget_info_2x1" />
+                android:resource="@xml/widget_info" />
         </receiver>
 
         <receiver
@@ -81,7 +81,7 @@
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/widget_info_2x2" />
+                android:resource="@xml/widget_info" />
         </receiver>
 
         <receiver
@@ -93,7 +93,7 @@
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/widget_info_2x3" />
+                android:resource="@xml/widget_info" />
         </receiver>
 
         <receiver
@@ -105,7 +105,7 @@
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/widget_info_4x2" />
+                android:resource="@xml/widget_info" />
         </receiver>
 
         <receiver
@@ -117,7 +117,7 @@
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/widget_info_3x3" />
+                android:resource="@xml/widget_info" />
         </receiver>
 
         <receiver
@@ -129,7 +129,7 @@
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/widget_info_4x4" />
+                android:resource="@xml/widget_info" />
         </receiver>
 
     </application>
