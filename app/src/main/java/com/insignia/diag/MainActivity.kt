@@ -148,8 +148,8 @@ class MainActivity : AppCompatActivity() {
                 if (!isDpfCheckRunning) {
                     refreshAllOnce()
                 }
-                // Co 7 cykli (~8–9 s) automatycznie odśwież DPF bez klikania
-                if (tick % 7 == 0 && !isDpfCheckRunning) {
+                // Co 6 cykli (~7 s) automatycznie odśwież aktywne PID-y DPF bez klikania
+                if (tick % 6 == 0 && !isDpfCheckRunning) {
                     runDpfScanSuspend()
                 }
                 tick++
@@ -213,16 +213,16 @@ class MainActivity : AppCompatActivity() {
         if (!elmManager.isConnected() || isDpfCheckRunning) return
         isDpfCheckRunning = true
         try {
-            binding.tvDpfStatusHint.text = "Auto-skan DPF (ECU 7E0)..."
+            binding.tvDpfStatusHint.text = "Auto-DPF (ECU 7E0)..."
 
             elmManager.sendCommand("ATSH 7E0")
             elmManager.sendCommand("ATCRA 7E8")
-            delay(150L)
+            delay(120L)
 
-            val candidatePids = listOf(
+            // Aktywne DID-y potwierdzone odpowiedzią 62 XX YY na A20DTH
+            val activeDpfPids = listOf(
                 "223275",
                 "223274",
-                "223270",
                 "223271",
                 "223272",
                 "223273",
@@ -231,22 +231,15 @@ class MainActivity : AppCompatActivity() {
                 "223278",
                 "223279",
                 "22327A",
-                "221141",
-                "221142",
-                "221143",
                 "221144",
-                "22114F",
-                "22324B",
-                "22324C",
-                "22336A",
-                "2220F2"
+                "22324B"
             )
 
             val positiveHits = mutableListOf<String>()
             var sootPercent: Int? = null
             var statusByte: Int? = null
 
-            for (pid in candidatePids) {
+            for (pid in activeDpfPids) {
                 if (!elmManager.isConnected()) break
                 val res = elmManager.sendCommand(pid)
                 res.onSuccess { raw ->
@@ -268,7 +261,7 @@ class MainActivity : AppCompatActivity() {
                 }.onFailure { err ->
                     appendLog("DPF $pid err: ${err.message}")
                 }
-                delay(110L)
+                delay(90L)
             }
 
             elmManager.sendCommand("ATSH 7DF")
