@@ -6,7 +6,6 @@ import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.content.pm.PackageManager
 import android.graphics.Color
-import android.graphics.PorterDuff
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.result.contract.ActivityResultContracts
@@ -52,7 +51,12 @@ class MainActivity : AppCompatActivity() {
 
         binding.gaugeRpm.configure(min = 0f, max = 5000f, activeHex = "#111827", dangerZone = true)
         binding.gaugeSpeed.configure(min = 0f, max = 240f, activeHex = "#2563EB", dangerZone = false)
-        updateDpfProgress(0)
+        updateDpfUi(
+            sootPercent = null,
+            statusByte = null,
+            regenDistanceKm = null,
+            egtTempC = null
+        )
 
         binding.btnConnect.setOnClickListener {
             ensurePermissionsAndPickDevice()
@@ -74,6 +78,13 @@ class MainActivity : AppCompatActivity() {
         binding.cardDpfSoot.setOnClickListener { checkDpfOnce() }
         binding.cardDpfTemp.setOnClickListener { checkDpfOnce() }
         binding.cardDpfDiff.setOnClickListener { checkDpfOnce() }
+        binding.cardDpfDistance.setOnClickListener { checkDpfOnce() }
+
+        val regenHintAction: () -> Unit = {
+            appendLog("Regeneracja DPF: trwa automatycznie po spełnieniu warunków (temp. spalin ~580–650°C). Nie gaś silnika w trakcie wypalania.")
+        }
+        binding.cardDpfRegen.setOnClickListener { regenHintAction() }
+        binding.btnForceRegenInfo.setOnClickListener { regenHintAction() }
     }
 
     private fun ensurePermissionsAndPickDevice() {
@@ -223,6 +234,7 @@ class MainActivity : AppCompatActivity() {
             var statusByte: Int? = null
             var egtTempC: Int? = null
             var diffPressureKpa: Double? = null
+            var regenDistanceKm: Int? = null
 
             for (pid in activeDpfPids) {
                 if (!elmManager.isConnected()) break
@@ -244,6 +256,14 @@ class MainActivity : AppCompatActivity() {
                                     diffPressureKpa = rawWord / 100.0
                                 }
                             }
+                            "223276", "223277", "223278" -> {
+                                if (regenDistanceKm == null && bytes.size >= 2) {
+                                    val candidate = (bytes[0] * 256) + bytes[1]
+                                    if (candidate in 1..9999) {
+                                        regenDistanceKm = candidate
+                                    }
+                                }
+                            }
                         }
                     } else if (line.contains("62")) {
                         positiveHits.add("$pid=$line")
@@ -257,14 +277,12 @@ class MainActivity : AppCompatActivity() {
             elmManager.sendCommand("ATSH 7DF")
             elmManager.sendCommand("ATCR0")
 
-            if (sootPercent != null) {
-                val pct = sootPercent!!
-                binding.tvDpfSootValue.text = "$pct %"
-                updateDpfProgress(pct)
-            } else {
-                binding.tvDpfSootValue.text = "Brak"
-                updateDpfProgress(0)
-            }
+            updateDpfUi(
+                sootPercent = sootPercent,
+                statusByte = statusByte,
+                regenDistanceKm = regenDistanceKm,
+                egtTempC = egtTempC
+            )
 
             binding.tvDpfTempValue.text = egtTempC?.let { "$it °C" } ?: "— °C"
             binding.tvDpfDiffValue.text = diffPressureKpa?.let {
@@ -283,6 +301,46 @@ class MainActivity : AppCompatActivity() {
         } finally {
             isDpfCheckRunning = false
         }
+    }
+
+    private fun updateDpfUi(
+        sootPercent: Int?,
+        statusByte: Int?,
+        regenDistanceKm: Int?,
+        egtTempC: Int?
+    ) {
+        val pct = sootPercent?.coerceIn(0, 100) ?: 0
+        binding.dpfBigBar.setDpfPercent(pct, threshold = 85)
+
+        val sootColor = when {
+            sootPercent == null -> Color.parseColor("#6B7280")
+            pct >= 85 -> Color.parseColor("#DC2626")
+            pct >= 70 -> Color.parseColor("#EA580C")
+            else -> Color.parseColor("#16A34A")
+        }
+
+        binding.tvDpfSootValue.setTextColor(sootColor)
+        binding.tvDpfSootValue.text = if (sootPercent != null) "$pct %" else "— %"
+        binding.tvDpfStateSubtitle.setTextColor(sootColor)
+        binding.tvDpfStateSubtitle.text = when {
+            sootPercent == null -> "Oczekiwanie na odczyt"
+            pct >= 85 -> "Wysokie zapełnienie – czas na wypalanie"
+            pct >= 70 -> "Zbliża się próg wypalania"
+            else -> "Stan prawidłowy – filtr drożny"
+        }
+
+        val isRegenActive = (statusByte != null && (statusByte and 0x01) != 0) || ((egtTempC ?: 0) >= 520)
+        if (isRegenActive) {
+            binding.tvRegenStatus.text = "🔥 Aktywna regeneracja"
+            binding.tvRegenStatus.setTextColor(Color.parseColor("#EA580C"))
+            binding.tvRegenHint.text = "Trwa wypalanie DPF – nie gaś silnika"
+        } else {
+            binding.tvRegenStatus.text = "● Nieaktywna"
+            binding.tvRegenStatus.setTextColor(Color.parseColor("#16A34A"))
+            binding.tvRegenHint.text = "Praca normalna filtra"
+        }
+
+        binding.tvDpfDistanceValue.text = regenDistanceKm?.let { "$it km" } ?: "— km"
     }
 
     private fun parseDidPayload(raw: String, pid: String): List<Int>? {
@@ -305,22 +363,6 @@ class MainActivity : AppCompatActivity() {
         return null
     }
 
-    private fun updateDpfProgress(percent: Int) {
-        val clamped = percent.coerceIn(0, 100)
-        binding.dpfProgressBar.max = 100
-        binding.dpfProgressBar.progress = clamped
-
-        val color = when {
-            clamped >= 90 -> Color.parseColor("#DC2626")
-            clamped >= 70 -> Color.parseColor("#F59E0B")
-            else -> Color.parseColor("#16A34A")
-        }
-        binding.dpfProgressBar.progressDrawable?.mutate()?.setColorFilter(
-            color,
-            PorterDuff.Mode.SRC_IN
-        )
-    }
-
     private fun updateGearEstimate() {
         val rpm = lastRpm ?: return
         val speed = lastSpeed ?: return
@@ -328,7 +370,6 @@ class MainActivity : AppCompatActivity() {
             binding.tvGearBadge.text = if (speed < 2) "BIEG N/0" else "BIEG —"
             return
         }
-        // Szacunek przełożenia dla typowego 6-biegowego manuala A20DTH
         val ratio = rpm / speed.toDouble()
         val gear = when {
             ratio > 48.0 -> "1"
