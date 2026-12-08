@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.Build
@@ -66,6 +67,8 @@ class MainActivity : AppCompatActivity() {
     private var themeWatcherJob: Job? = null
     private var isDpfCheckRunning = false
     private var isSettingsExpanded = false
+    private var isBtTabExpanded = false
+    private var isThemeTabExpanded = false
     private var isSoundTabExpanded = false
     private var themeMode: ThemeMode = ThemeMode.AUTO
 
@@ -148,6 +151,20 @@ class MainActivity : AppCompatActivity() {
                 if (isSettingsExpanded) View.VISIBLE else View.GONE
             binding.btnToggleSettings.text =
                 if (isSettingsExpanded) "⚙️ Ustawienia ▲" else "⚙️ Ustawienia ▼"
+        }
+
+        binding.btnToggleBtTab.setOnClickListener {
+            isBtTabExpanded = !isBtTabExpanded
+            binding.layoutBtOptions.visibility =
+                if (isBtTabExpanded) View.VISIBLE else View.GONE
+            binding.tvBtTabArrow.text = if (isBtTabExpanded) "▲" else "▼"
+        }
+
+        binding.btnToggleThemeTab.setOnClickListener {
+            isThemeTabExpanded = !isThemeTabExpanded
+            binding.layoutThemeOptions.visibility =
+                if (isThemeTabExpanded) View.VISIBLE else View.GONE
+            binding.tvThemeTabArrow.text = if (isThemeTabExpanded) "▲" else "▼"
         }
 
         binding.btnToggleSoundTab.setOnClickListener {
@@ -485,6 +502,17 @@ class MainActivity : AppCompatActivity() {
         prefs.edit().putString("theme_mode", themeMode.name).apply()
     }
 
+    private fun styleRoundedCard(view: View, fillColor: Int, strokeColor: Int, radiusDp: Float = 14f) {
+        val density = resources.displayMetrics.density
+        val drawable = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = radiusDp * density
+            setColor(fillColor)
+            setStroke((1f * density).toInt().coerceAtLeast(1), strokeColor)
+        }
+        view.background = drawable
+    }
+
     private fun applyThemeNow() {
         val dark = resolveDarkTheme()
 
@@ -519,7 +547,7 @@ class MainActivity : AppCompatActivity() {
             binding.cardTripHistory,
             binding.tvLog
         )
-        cards.forEach { it.setBackgroundColor(bgCard) }
+        cards.forEach { styleRoundedCard(it, fillColor = bgCard, strokeColor = dividerCol) }
 
         binding.settingsDivider.setBackgroundColor(dividerCol)
         binding.soundDivider.setBackgroundColor(dividerCol)
@@ -549,6 +577,8 @@ class MainActivity : AppCompatActivity() {
             binding.tvTripHistoryTitle,
             binding.tvSelectedDevice,
             binding.btnCycleTheme,
+            binding.tvSettingsBtTitle,
+            binding.tvSettingsThemeTitle,
             binding.tvSoundTabTitle
         )
         primaryTexts.forEach { it.setTextColor(textPrimary) }
@@ -583,8 +613,10 @@ class MainActivity : AppCompatActivity() {
             binding.tvTripCurrentTitle,
             binding.tvLastTripTitle,
             binding.tvLastTripHint,
-            binding.tvSettingsBtTitle,
-            binding.tvSettingsThemeTitle,
+            binding.tvBtTabSummary,
+            binding.tvBtTabArrow,
+            binding.tvThemeTabSummary,
+            binding.tvThemeTabArrow,
             binding.tvSoundTabSummary,
             binding.tvSoundTabArrow,
             binding.tvVolumeHwHint,
@@ -607,11 +639,19 @@ class MainActivity : AppCompatActivity() {
         mediumTexts.forEach { it.setTextColor(textMedium) }
 
         if (dark) {
-            binding.cardDpfWarning.setBackgroundColor(Color.parseColor("#3B3212"))
+            styleRoundedCard(
+                binding.cardDpfWarning,
+                fillColor = Color.parseColor("#3B3212"),
+                strokeColor = Color.parseColor("#713F12")
+            )
             binding.tvDpfWarningTitle.setTextColor(Color.parseColor("#FDE047"))
             binding.tvDpfWarningBody.setTextColor(Color.parseColor("#FEF08A"))
         } else {
-            binding.cardDpfWarning.setBackgroundColor(Color.parseColor("#FEF9C3"))
+            styleRoundedCard(
+                binding.cardDpfWarning,
+                fillColor = Color.parseColor("#FEF9C3"),
+                strokeColor = Color.parseColor("#FDE047")
+            )
             binding.tvDpfWarningTitle.setTextColor(Color.parseColor("#111827"))
             binding.tvDpfWarningBody.setTextColor(Color.parseColor("#374151"))
         }
@@ -624,6 +664,11 @@ class MainActivity : AppCompatActivity() {
             ThemeMode.LIGHT -> "Jasny"
             ThemeMode.DARK -> "Ciemny"
             ThemeMode.AUTO -> if (dark) "Auto (Noc)" else "Auto (Dzień)"
+        }
+        binding.tvThemeTabSummary.text = when (themeMode) {
+            ThemeMode.LIGHT -> "Jasny"
+            ThemeMode.DARK -> "Ciemny"
+            ThemeMode.AUTO -> if (dark) "Auto · Noc (19:00–06:00)" else "Auto · Dzień (06:00–19:00)"
         }
         binding.btnCycleTheme.text = when (themeMode) {
             ThemeMode.LIGHT -> "☀️ Jasny"
@@ -702,10 +747,13 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.btnConnect.text = if (displayDevice != null && !isConnectedNow) {
-            "● Połącz z $displayDevice"
+            "🔌 Połącz z $displayDevice"
         } else {
-            "● Połącz BT"
+            "🔌 Połącz BT"
         }
+
+        binding.tvBtTabSummary.text =
+            "${if (isConnectedNow) "Połączono" else "Nie połączono"} · Ostatnie: ${displayDevice ?: "brak"}"
 
         if (isConnectedNow) {
             binding.tvStatus.text = "● Połączono (auto)"
@@ -1140,9 +1188,9 @@ class MainActivity : AppCompatActivity() {
         val mins = (tripElapsedSec / 60L) % 60L
         val hours = tripElapsedSec / 3600L
         binding.tvTripElapsedTime.text = if (hours > 0) {
-            "Czas: %d:%02d".format(hours, mins)
+            "⏱️ Czas: %d:%02d".format(hours, mins)
         } else {
-            "Czas: %02d:%02d".format(mins, tripElapsedSec % 60L)
+            "⏱️ Czas: %02d:%02d".format(mins, tripElapsedSec % 60L)
         }
 
         binding.tvTripDistance.text = "🛣️ ${"%.1f".format(tripDistanceKm).replace('.', ',')} km"
@@ -1170,7 +1218,7 @@ class MainActivity : AppCompatActivity() {
             binding.tvLastTripFuel.text = "⛽ — l"
         }
 
-        binding.tvTripHistoryTitle.text = "HISTORIA TRAS (${tripHistory.size}/20)"
+        binding.tvTripHistoryTitle.text = "🗂️ HISTORIA TRAS (${tripHistory.size}/20)"
     }
 
     private fun saveCurrentTripManual() {
@@ -1471,7 +1519,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun appendLog(message: String) {
         runOnUiThread {
-            binding.tvLog.text = message
+            binding.tvLog.text = "ℹ️ $message"
         }
     }
 
