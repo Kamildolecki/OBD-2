@@ -23,11 +23,19 @@
                 android:id="@+id/cardTopHeader"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:background="#FFFFFF"
+                android:background="@drawable/bg_card_rounded"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
                 android:paddingHorizontal="14dp"
-                android:paddingVertical="10dp">
+                android:paddingVertical="12dp">
+
+                <TextView
+                    android:id="@+id/tvHeaderCarIcon"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="10dp"
+                    android:text="🚗"
+                    android:textSize="24sp" />
 
                 <LinearLayout
                     android:layout_width="0dp"
@@ -39,7 +47,7 @@
                         android:id="@+id/tvAppTitle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Monitor OBD – Insignia 2.0 CDTi"
+                        android:text="Monitor OBD · Insignia 2.0 CDTi"
                         android:textColor="#111827"
                         android:textSize="16sp"
                         android:textStyle="bold" />
@@ -62,210 +70,311 @@
                     android:clickable="true"
                     android:focusable="true"
                     android:paddingHorizontal="12dp"
-                    android:paddingVertical="7dp"
+                    android:paddingVertical="8dp"
                     android:text="⚙️ Ustawienia ▼"
                     android:textColor="#1D4ED8"
                     android:textSize="12sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
-            <!-- Panel Ustawień (BT + motyw + zakładka Dźwięk) -->
+            <!-- Panel Ustawień: rozwijane sekcje BT, Motyw oraz Dźwięk -->
             <LinearLayout
                 android:id="@+id/layoutSettingsPanel"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
-                android:background="#FFFFFF"
+                android:background="@drawable/bg_card_rounded"
                 android:orientation="vertical"
                 android:padding="14dp"
                 android:visibility="gone">
 
-                <TextView
-                    android:id="@+id/tvSettingsBtTitle"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="POŁĄCZENIE BLUETOOTH"
-                    android:textColor="#6B7280"
-                    android:textSize="11sp"
-                    android:textStyle="bold" />
-
-                <!-- Rząd 1: Status-kapsułka + główny przycisk połączenia -->
+                <!-- 1. Wysuwana zakładka: POŁĄCZENIE BLUETOOTH -->
                 <LinearLayout
+                    android:id="@+id/btnToggleBtTab"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
+                    android:clickable="true"
+                    android:focusable="true"
                     android:gravity="center_vertical"
-                    android:orientation="horizontal">
+                    android:orientation="horizontal"
+                    android:paddingVertical="4dp">
 
                     <TextView
-                        android:id="@+id/tvStatus"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="8dp"
-                        android:layout_weight="1"
-                        android:background="#FEF2F2"
-                        android:paddingHorizontal="12dp"
-                        android:paddingVertical="9dp"
-                        android:text="● Nie połączono"
-                        android:textColor="#E11D48"
-                        android:textSize="13sp"
-                        android:textStyle="bold" />
-
-                    <Button
-                        android:id="@+id/btnConnect"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:backgroundTint="#F59E0B"
-                        android:text="● Połącz BT"
-                        android:textColor="#111827"
+                        android:layout_marginEnd="10dp"
+                        android:text="📡"
+                        android:textSize="20sp" />
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/tvSettingsBtTitle"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="POŁĄCZENIE BLUETOOTH"
+                            android:textColor="#111827"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tvBtTabSummary"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="Nie połączono · Ostatnie: brak"
+                            android:textColor="#6B7280"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/tvBtTabArrow"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="▼"
+                        android:textColor="#6B7280"
                         android:textSize="13sp"
                         android:textStyle="bold" />
                 </LinearLayout>
 
-                <!-- Rząd 2: Ostatnie / wybrane urządzenie + szybki wybór -->
                 <LinearLayout
+                    android:id="@+id/layoutBtOptions"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
+                    android:layout_marginTop="8dp"
+                    android:orientation="vertical"
+                    android:visibility="gone">
 
-                    <TextView
-                        android:id="@+id/tvSelectedDevice"
-                        android:layout_width="0dp"
+                    <LinearLayout
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginEnd="8dp"
-                        android:layout_weight="1"
-                        android:background="#F3F4F6"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:paddingHorizontal="12dp"
-                        android:paddingVertical="10dp"
-                        android:text="Ostatnie: brak ▾"
-                        android:textColor="#111827"
-                        android:textSize="13sp"
-                        android:textStyle="bold" />
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
 
-                    <Button
-                        android:id="@+id/btnQuickLastDevice"
-                        android:layout_width="wrap_content"
+                        <TextView
+                            android:id="@+id/tvStatus"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="8dp"
+                            android:layout_weight="1"
+                            android:background="#FEF2F2"
+                            android:paddingHorizontal="12dp"
+                            android:paddingVertical="9dp"
+                            android:text="● Nie połączono"
+                            android:textColor="#E11D48"
+                            android:textSize="13sp"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/btnConnect"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:backgroundTint="#F59E0B"
+                            android:text="🔌 Połącz BT"
+                            android:textColor="#111827"
+                            android:textSize="13sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:backgroundTint="#DBEAFE"
-                        android:text="⚡ Ostatnie"
-                        android:textColor="#1D4ED8"
-                        android:textSize="12sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
+                        android:layout_marginTop="10dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
 
-                <!-- Rząd 3: Rozłącz + tryb motywu -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
+                        <TextView
+                            android:id="@+id/tvSelectedDevice"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="8dp"
+                            android:layout_weight="1"
+                            android:background="#F3F4F6"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:paddingHorizontal="12dp"
+                            android:paddingVertical="10dp"
+                            android:text="Ostatnie: brak ▾"
+                            android:textColor="#111827"
+                            android:textSize="13sp"
+                            android:textStyle="bold" />
 
-                    <Button
-                        android:id="@+id/btnDisconnect"
-                        android:layout_width="wrap_content"
+                        <Button
+                            android:id="@+id/btnQuickLastDevice"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:backgroundTint="#DBEAFE"
+                            android:text="⚡ Ostatnie"
+                            android:textColor="#1D4ED8"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:backgroundTint="#F3F4F6"
-                        android:text="Rozłącz"
-                        android:textColor="#374151"
-                        android:textSize="13sp"
-                        android:textStyle="bold" />
+                        android:layout_marginTop="10dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
 
-                    <View
-                        android:layout_width="0dp"
-                        android:layout_height="1dp"
-                        android:layout_weight="1" />
+                        <Button
+                            android:id="@+id/btnDisconnect"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:backgroundTint="#F3F4F6"
+                            android:text="⛔ Rozłącz"
+                            android:textColor="#374151"
+                            android:textSize="13sp"
+                            android:textStyle="bold" />
 
-                    <TextView
-                        android:id="@+id/btnCycleTheme"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:background="#F3F4F6"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:paddingHorizontal="14dp"
-                        android:paddingVertical="10dp"
-                        android:text="🌓 Auto (06–19)"
-                        android:textColor="#111827"
-                        android:textSize="13sp"
-                        android:textStyle="bold" />
+                        <View
+                            android:layout_width="0dp"
+                            android:layout_height="1dp"
+                            android:layout_weight="1" />
+
+                        <TextView
+                            android:id="@+id/btnCycleTheme"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:background="#F3F4F6"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:paddingHorizontal="14dp"
+                            android:paddingVertical="10dp"
+                            android:text="🌓 Auto (06–19)"
+                            android:textColor="#111827"
+                            android:textSize="13sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
                 </LinearLayout>
 
                 <View
                     android:id="@+id/settingsDivider"
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
-                    android:layout_marginTop="14dp"
+                    android:layout_marginTop="12dp"
                     android:background="#E5E7EB" />
 
-                <TextView
-                    android:id="@+id/tvSettingsThemeTitle"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:text="MOTYW APLIKACJI (JAK W GOOGLE MAPS)"
-                    android:textColor="#6B7280"
-                    android:textSize="11sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/tvThemeHint"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:text="Auto: dzień 06:00–19:00 · noc 19:00–06:00"
-                    android:textColor="#6B7280"
-                    android:textSize="12sp" />
-
+                <!-- 2. Wysuwana zakładka: MOTYW APLIKACJI -->
                 <LinearLayout
+                    android:id="@+id/btnToggleThemeTab"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:orientation="horizontal">
+                    android:layout_marginTop="12dp"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingVertical="4dp">
 
-                    <Button
-                        android:id="@+id/btnThemeLight"
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="10dp"
+                        android:text="🎨"
+                        android:textSize="20sp" />
+
+                    <LinearLayout
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:layout_marginEnd="4dp"
                         android:layout_weight="1"
-                        android:text="☀️ Jasny"
-                        android:textSize="12sp"
-                        android:textStyle="bold" />
+                        android:orientation="vertical">
 
-                    <Button
-                        android:id="@+id/btnThemeDark"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginHorizontal="4dp"
-                        android:layout_weight="1"
-                        android:text="🌙 Ciemny"
-                        android:textSize="12sp"
-                        android:textStyle="bold" />
+                        <TextView
+                            android:id="@+id/tvSettingsThemeTitle"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="MOTYW APLIKACJI"
+                            android:textColor="#111827"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
 
-                    <Button
-                        android:id="@+id/btnThemeAuto"
-                        android:layout_width="0dp"
+                        <TextView
+                            android:id="@+id/tvThemeTabSummary"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="Auto (dzień 06:00–19:00 · noc 19:00–06:00)"
+                            android:textColor="#6B7280"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/tvThemeTabArrow"
+                        android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="4dp"
-                        android:layout_weight="1"
-                        android:text="🕒 Auto"
-                        android:textSize="12sp"
+                        android:text="▼"
+                        android:textColor="#6B7280"
+                        android:textSize="13sp"
                         android:textStyle="bold" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/layoutThemeOptions"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:id="@+id/tvThemeHint"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Auto: dzień 06:00–19:00 · noc 19:00–06:00"
+                        android:textColor="#6B7280"
+                        android:textSize="12sp" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/btnThemeLight"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="4dp"
+                            android:layout_weight="1"
+                            android:text="☀️ Jasny"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/btnThemeDark"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginHorizontal="4dp"
+                            android:layout_weight="1"
+                            android:text="🌙 Ciemny"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/btnThemeAuto"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="4dp"
+                            android:layout_weight="1"
+                            android:text="🕒 Auto"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
                 </LinearLayout>
 
                 <View
                     android:id="@+id/soundDivider"
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
-                    android:layout_marginTop="14dp"
+                    android:layout_marginTop="12dp"
                     android:background="#E5E7EB" />
 
-                <!-- Zakładka "Dźwięk" rozwijana w ustawieniach -->
+                <!-- 3. Wysuwana zakładka: DŹWIĘK -->
                 <LinearLayout
                     android:id="@+id/btnToggleSoundTab"
                     android:layout_width="match_parent"
@@ -277,6 +386,13 @@
                     android:orientation="horizontal"
                     android:paddingVertical="4dp">
 
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="10dp"
+                        android:text="🔊"
+                        android:textSize="20sp" />
+
                     <LinearLayout
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
@@ -287,7 +403,7 @@
                             android:id="@+id/tvSoundTabTitle"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="🔊 DŹWIĘK"
+                            android:text="DŹWIĘK"
                             android:textColor="#111827"
                             android:textSize="12sp"
                             android:textStyle="bold" />
@@ -312,7 +428,6 @@
                         android:textStyle="bold" />
                 </LinearLayout>
 
-                <!-- Zawartość zakładki: Wyciszenie + Dźwięk z regulacją głośności -->
                 <LinearLayout
                     android:id="@+id/layoutSoundOptions"
                     android:layout_width="match_parent"
@@ -397,7 +512,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="6dp"
                     android:layout_weight="1"
-                    android:background="#FFFFFF"
+                    android:background="@drawable/bg_card_rounded"
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center_horizontal"
@@ -406,8 +521,8 @@
 
                     <com.insignia.diag.ArcGaugeView
                         android:id="@+id/gaugeRpm"
-                        android:layout_width="130dp"
-                        android:layout_height="76dp" />
+                        android:layout_width="134dp"
+                        android:layout_height="78dp" />
 
                     <TextView
                         android:id="@+id/tvRpmValue"
@@ -416,7 +531,7 @@
                         android:layout_marginTop="4dp"
                         android:text="—"
                         android:textColor="#111827"
-                        android:textSize="28sp"
+                        android:textSize="30sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -433,8 +548,8 @@
                         android:id="@+id/tvRpmLabel"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="Obroty silnika"
+                        android:layout_marginTop="4dp"
+                        android:text="⚙️ Obroty silnika"
                         android:textColor="#111827"
                         android:textSize="13sp"
                         android:textStyle="bold" />
@@ -446,7 +561,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="6dp"
                     android:layout_weight="1"
-                    android:background="#FFFFFF"
+                    android:background="@drawable/bg_card_rounded"
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center_horizontal"
@@ -455,8 +570,8 @@
 
                     <com.insignia.diag.ArcGaugeView
                         android:id="@+id/gaugeSpeed"
-                        android:layout_width="130dp"
-                        android:layout_height="76dp" />
+                        android:layout_width="134dp"
+                        android:layout_height="78dp" />
 
                     <TextView
                         android:id="@+id/tvSpeedValue"
@@ -465,7 +580,7 @@
                         android:layout_marginTop="4dp"
                         android:text="—"
                         android:textColor="#111827"
-                        android:textSize="28sp"
+                        android:textSize="30sp"
                         android:textStyle="bold" />
 
                     <LinearLayout
@@ -490,8 +605,8 @@
                             android:layout_height="wrap_content"
                             android:layout_marginStart="6dp"
                             android:background="#DBEAFE"
-                            android:paddingHorizontal="6dp"
-                            android:paddingVertical="1dp"
+                            android:paddingHorizontal="7dp"
+                            android:paddingVertical="2dp"
                             android:text="BIEG —"
                             android:textColor="#1D4ED8"
                             android:textSize="10sp"
@@ -502,8 +617,8 @@
                         android:id="@+id/tvSpeedLabel"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="Prędkość"
+                        android:layout_marginTop="4dp"
+                        android:text="🏁 Prędkość"
                         android:textColor="#111827"
                         android:textSize="13sp"
                         android:textStyle="bold" />
@@ -523,7 +638,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="6dp"
                     android:layout_weight="1"
-                    android:background="#FFFFFF"
+                    android:background="@drawable/bg_card_rounded"
                     android:clickable="true"
                     android:focusable="true"
                     android:orientation="vertical"
@@ -533,9 +648,9 @@
                         android:id="@+id/tvCoolantTitle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="PŁYN CHŁODNICZY"
+                        android:text="🌡️ PŁYN CHŁODNICZY"
                         android:textColor="#6B7280"
-                        android:textSize="11sp"
+                        android:textSize="12sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -545,7 +660,7 @@
                         android:layout_marginTop="6dp"
                         android:text="— °C"
                         android:textColor="#111827"
-                        android:textSize="26sp"
+                        android:textSize="27sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -564,7 +679,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="6dp"
                     android:layout_weight="1"
-                    android:background="#FFFFFF"
+                    android:background="@drawable/bg_card_rounded"
                     android:clickable="true"
                     android:focusable="true"
                     android:orientation="vertical"
@@ -574,9 +689,9 @@
                         android:id="@+id/tvBoostTitle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="DOŁADOWANIE TURBO"
+                        android:text="💨 DOŁADOWANIE TURBO"
                         android:textColor="#6B7280"
-                        android:textSize="11sp"
+                        android:textSize="12sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -586,7 +701,7 @@
                         android:layout_marginTop="6dp"
                         android:text="— bar"
                         android:textColor="#111827"
-                        android:textSize="26sp"
+                        android:textSize="27sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -613,7 +728,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="6dp"
                     android:layout_weight="1"
-                    android:background="#FFFFFF"
+                    android:background="@drawable/bg_card_rounded"
                     android:clickable="true"
                     android:focusable="true"
                     android:orientation="vertical"
@@ -623,9 +738,9 @@
                         android:id="@+id/tvVoltageTitle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="NAPIĘCIE / ALTERNATOR"
+                        android:text="🔋 NAPIĘCIE / ALTERNATOR"
                         android:textColor="#6B7280"
-                        android:textSize="11sp"
+                        android:textSize="12sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -635,7 +750,7 @@
                         android:layout_marginTop="6dp"
                         android:text="— V"
                         android:textColor="#111827"
-                        android:textSize="26sp"
+                        android:textSize="27sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -654,7 +769,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="6dp"
                     android:layout_weight="1"
-                    android:background="#FFFFFF"
+                    android:background="@drawable/bg_card_rounded"
                     android:clickable="true"
                     android:focusable="true"
                     android:orientation="vertical"
@@ -664,9 +779,9 @@
                         android:id="@+id/tvOilTempTitle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="TEMP. OLEJU SILNIKOWEGO"
+                        android:text="🛢️ TEMP. OLEJU"
                         android:textColor="#6B7280"
-                        android:textSize="11sp"
+                        android:textSize="12sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -676,7 +791,7 @@
                         android:layout_marginTop="6dp"
                         android:text="— °C"
                         android:textColor="#111827"
-                        android:textSize="26sp"
+                        android:textSize="27sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -694,7 +809,7 @@
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
+                android:layout_marginTop="16dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
                 android:paddingHorizontal="4dp">
@@ -704,16 +819,16 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="● FILTR DPF (SILNIK A20DTH)"
+                    android:text="🛡️ FILTR DPF · SILNIK A20DTH"
                     android:textColor="#111827"
-                    android:textSize="12sp"
+                    android:textSize="13sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/tvDpfSectionSub"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="ECU 7E0 · GM Mode 22"
+                    android:text="ECU 7E0 · Mode 22"
                     android:textColor="#6B7280"
                     android:textSize="11sp" />
             </LinearLayout>
@@ -723,8 +838,8 @@
                 android:id="@+id/cardDpfSoot"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:background="#FFFFFF"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/bg_card_rounded"
                 android:clickable="true"
                 android:focusable="true"
                 android:orientation="vertical"
@@ -746,16 +861,16 @@
                             android:id="@+id/tvDpfSootTitle"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="ZAPEŁNIENIE FILTRA DPF"
+                            android:text="📊 ZAPEŁNIENIE FILTRA DPF"
                             android:textColor="#6B7280"
-                            android:textSize="11sp"
+                            android:textSize="12sp"
                             android:textStyle="bold" />
 
                         <TextView
                             android:id="@+id/tvDpfStateSubtitle"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
+                            android:layout_marginTop="3dp"
                             android:text="Oczekiwanie na odczyt"
                             android:textColor="#16A34A"
                             android:textSize="13sp"
@@ -775,7 +890,7 @@
                 <com.insignia.diag.DpfBarView
                     android:id="@+id/dpfBigBar"
                     android:layout_width="match_parent"
-                    android:layout_height="28dp"
+                    android:layout_height="30dp"
                     android:layout_marginTop="10dp" />
 
                 <LinearLayout
@@ -830,7 +945,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
-                android:background="#FFFFFF"
+                android:background="@drawable/bg_card_rounded"
                 android:clickable="true"
                 android:focusable="true"
                 android:orientation="vertical"
@@ -840,9 +955,9 @@
                     android:id="@+id/tvRegenTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="STATUS REGENERACJI"
+                    android:text="🔥 STATUS REGENERACJI"
                     android:textColor="#6B7280"
-                    android:textSize="11sp"
+                    android:textSize="12sp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -852,7 +967,7 @@
                     android:layout_marginTop="8dp"
                     android:text="● Nieaktywna"
                     android:textColor="#16A34A"
-                    android:textSize="18sp"
+                    android:textSize="19sp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -871,7 +986,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
-                android:background="#FFFFFF"
+                android:background="@drawable/bg_card_rounded"
                 android:clickable="true"
                 android:focusable="true"
                 android:orientation="vertical"
@@ -881,9 +996,9 @@
                     android:id="@+id/tvDpfDistTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="DYSTANS OD WYPALANIA"
+                    android:text="📏 DYSTANS OD WYPALANIA"
                     android:textColor="#6B7280"
-                    android:textSize="11sp"
+                    android:textSize="12sp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -893,7 +1008,7 @@
                     android:layout_marginTop="6dp"
                     android:text="— km"
                     android:textColor="#111827"
-                    android:textSize="26sp"
+                    android:textSize="27sp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -919,7 +1034,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="6dp"
                     android:layout_weight="1"
-                    android:background="#FFFFFF"
+                    android:background="@drawable/bg_card_rounded"
                     android:clickable="true"
                     android:focusable="true"
                     android:orientation="vertical"
@@ -929,9 +1044,9 @@
                         android:id="@+id/tvDpfTempTitle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="TEMP. SPALIN / DPF"
+                        android:text="🌡️ TEMP. SPALIN"
                         android:textColor="#6B7280"
-                        android:textSize="11sp"
+                        android:textSize="12sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -941,7 +1056,7 @@
                         android:layout_marginTop="6dp"
                         android:text="— °C"
                         android:textColor="#111827"
-                        android:textSize="26sp"
+                        android:textSize="27sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -949,7 +1064,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:text="Wypalanie: ok. 550–650 °C"
+                        android:text="Wypalanie: ~550–650 °C"
                         android:textColor="#6B7280"
                         android:textSize="12sp" />
                 </LinearLayout>
@@ -960,7 +1075,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="6dp"
                     android:layout_weight="1"
-                    android:background="#FFFFFF"
+                    android:background="@drawable/bg_card_rounded"
                     android:clickable="true"
                     android:focusable="true"
                     android:orientation="vertical"
@@ -970,9 +1085,9 @@
                         android:id="@+id/tvDpfDiffTitle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="CIŚN. RÓŻNICOWE DPF"
+                        android:text="⚖️ CIŚN. RÓŻNICOWE"
                         android:textColor="#6B7280"
-                        android:textSize="11sp"
+                        android:textSize="12sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -982,7 +1097,7 @@
                         android:layout_marginTop="6dp"
                         android:text="— kPa"
                         android:textColor="#111827"
-                        android:textSize="26sp"
+                        android:textSize="27sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -1000,7 +1115,7 @@
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
+                android:layout_marginTop="16dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
                 android:paddingHorizontal="4dp">
@@ -1009,9 +1124,9 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="● PALIWO I KOMPUTER PODRÓŻY"
+                    android:text="⛽ PALIWO I KOMPUTER PODRÓŻY"
                     android:textColor="#16A34A"
-                    android:textSize="12sp"
+                    android:textSize="13sp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -1019,8 +1134,8 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:background="#E5E7EB"
-                    android:paddingHorizontal="8dp"
-                    android:paddingVertical="3dp"
+                    android:paddingHorizontal="9dp"
+                    android:paddingVertical="4dp"
                     android:text="Silnik: Oczekiwanie"
                     android:textColor="#374151"
                     android:textSize="11sp"
@@ -1033,7 +1148,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:background="#FFFFFF"
+                android:background="@drawable/bg_card_rounded"
                 android:orientation="vertical"
                 android:padding="14dp">
 
@@ -1048,9 +1163,9 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="SPALANIE CHWILOWE"
+                        android:text="🔥 SPALANIE CHWILOWE"
                         android:textColor="#6B7280"
-                        android:textSize="11sp"
+                        android:textSize="12sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -1058,8 +1173,8 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:background="#F3F4F6"
-                        android:paddingHorizontal="8dp"
-                        android:paddingVertical="3dp"
+                        android:paddingHorizontal="9dp"
+                        android:paddingVertical="4dp"
                         android:text="— l/h"
                         android:textColor="#374151"
                         android:textSize="12sp"
@@ -1079,7 +1194,7 @@
                         android:layout_height="wrap_content"
                         android:text="—"
                         android:textColor="#111827"
-                        android:textSize="30sp"
+                        android:textSize="32sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -1112,7 +1227,7 @@
                         android:id="@+id/tvTripElapsedTime"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Czas: 00:00"
+                        android:text="⏱️ Czas: 00:00"
                         android:textColor="#374151"
                         android:textSize="12sp"
                         android:textStyle="bold" />
@@ -1125,7 +1240,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
-                android:background="#FFFFFF"
+                android:background="@drawable/bg_card_rounded"
                 android:orientation="vertical"
                 android:padding="14dp">
 
@@ -1140,9 +1255,9 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="OD WŁĄCZENIA SILNIKA"
+                        android:text="🧭 OD WŁĄCZENIA SILNIKA"
                         android:textColor="#6B7280"
-                        android:textSize="11sp"
+                        android:textSize="12sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -1151,7 +1266,7 @@
                         android:layout_height="wrap_content"
                         android:text="●"
                         android:textColor="#D1D5DB"
-                        android:textSize="12sp" />
+                        android:textSize="14sp" />
                 </LinearLayout>
 
                 <LinearLayout
@@ -1243,7 +1358,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:backgroundTint="#F3F4F6"
-                        android:text="Zeruj"
+                        android:text="🔄 Zeruj"
                         android:textColor="#374151"
                         android:textSize="12sp" />
                 </LinearLayout>
@@ -1255,7 +1370,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
-                android:background="#FFFFFF"
+                android:background="@drawable/bg_card_rounded"
                 android:orientation="vertical"
                 android:padding="14dp">
 
@@ -1270,9 +1385,9 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="OSTATNIA TRASA"
+                        android:text="📍 OSTATNIA TRASA"
                         android:textColor="#6B7280"
-                        android:textSize="11sp"
+                        android:textSize="12sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -1362,7 +1477,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
-                android:background="#FFFFFF"
+                android:background="@drawable/bg_card_rounded"
                 android:orientation="vertical"
                 android:padding="14dp">
 
@@ -1380,7 +1495,7 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="HISTORIA TRAS (OSTATNIE 20)"
+                        android:text="🗂️ HISTORIA TRAS (OSTATNIE 20)"
                         android:textColor="#111827"
                         android:textSize="12sp"
                         android:textStyle="bold" />
@@ -1432,15 +1547,15 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
-                android:background="#FEF9C3"
+                android:background="@drawable/bg_card_rounded"
                 android:orientation="vertical"
-                android:padding="12dp">
+                android:padding="14dp">
 
                 <TextView
                     android:id="@+id/tvDpfWarningTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Filtr DPF – to musisz pilnować"
+                    android:text="⚠️ Filtr DPF – to musisz pilnować"
                     android:textColor="#111827"
                     android:textSize="13sp"
                     android:textStyle="bold" />
@@ -1461,9 +1576,9 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
-                android:background="#FFFFFF"
-                android:padding="10dp"
-                android:text="Gotowy do połączenia."
+                android:background="@drawable/bg_card_rounded"
+                android:padding="12dp"
+                android:text="ℹ️ Gotowy do połączenia."
                 android:textColor="#374151"
                 android:textSize="12sp" />
         </LinearLayout>
