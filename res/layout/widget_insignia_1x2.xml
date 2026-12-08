@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widgetRoot"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#131A2A"
+    android:gravity="center_vertical"
+    android:orientation="vertical"
+    android:padding="10dp">
+
+    <TextView
+        android:id="@+id/tvWidgetTitle"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:maxLines="1"
+        android:text="Insignia"
+        android:textColor="#9CA3AF"
+        android:textSize="11sp" />
+
+    <TextView
+        android:id="@+id/tvWidgetDpf"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="DPF: —"
+        android:textColor="#F9FAFB"
+        android:textSize="14sp"
+        android:textStyle="bold" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/tvWidgetCoolant"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Płyn: —"
+            android:textColor="#93C5FD"
+            android:textSize="11sp" />
+
+        <TextView
+            android:id="@+id/tvWidgetTrip"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="0,0 km"
+            android:textColor="#FBBF24"
+            android:textSize="11sp" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/tvWidgetStatus"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:maxLines="1"
+        android:text="● Niepołączono"
+        android:textColor="#9CA3AF"
+        android:textSize="10sp" />
+</LinearLayout>
