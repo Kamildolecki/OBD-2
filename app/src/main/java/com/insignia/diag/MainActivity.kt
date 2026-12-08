@@ -4,22 +4,38 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
+import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.view.View
+import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.insignia.diag.databinding.ActivityMainBinding
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
 
 class MainActivity : AppCompatActivity() {
+
+    private data class SavedTrip(
+        val timestamp: String,
+        val distanceKm: Double,
+        val fuelLiters: Double,
+        val avgL100: Double,
+        val durationSec: Long
+    )
 
     private lateinit var binding: ActivityMainBinding
     private lateinit var elmManager: Elm327Manager
@@ -30,6 +46,20 @@ class MainActivity : AppCompatActivity() {
     private var lastRpm: Double? = null
     private var lastSpeed: Int? = null
     private var lastBaroKpa: Int? = null
+    private var lastMafGs: Double? = null
+
+    // Stan komputera podróży ("od włączenia silnika")
+    private var isEngineRunning = false
+    private var lastSampleTimeMs: Long? = null
+    private var tripDistanceKm: Double = 0.0
+    private var tripFuelLiters: Double = 0.0
+    private var tripElapsedSec: Long = 0L
+    private var isTripHistoryExpanded: Boolean = false
+    private val tripHistory = mutableListOf<SavedTrip>()
+
+    private val prefs by lazy {
+        getSharedPreferences("insignia_diag_prefs", Context.MODE_PRIVATE)
+    }
 
     private val bluetoothPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { permissions ->
@@ -58,12 +88,17 @@ class MainActivity : AppCompatActivity() {
             egtTempC = null
         )
 
+        loadTripHistory()
+        renderTripHistory()
+        updateTripUi()
+
         binding.btnConnect.setOnClickListener {
             ensurePermissionsAndPickDevice()
         }
 
         binding.btnDisconnect.setOnClickListener {
             stopAutoRefresh()
+            finalizeCurrentTripIfNeeded("rozłączenie BT")
             elmManager.disconnect()
             binding.tvStatus.text = "● Nie połączono"
             appendLog("Rozłączono.")
@@ -82,6 +117,23 @@ class MainActivity : AppCompatActivity() {
 
         binding.cardDpfRegen.setOnClickListener {
             appendLog("Regeneracja DPF: trwa automatycznie po spełnieniu warunków (temp. spalin ~580–650°C). Nie gaś silnika w trakcie wypalania.")
+        }
+
+        binding.btnSaveTrip.setOnClickListener {
+            saveCurrentTripManual()
+        }
+
+        binding.btnResetTrip.setOnClickListener {
+            resetCurrentTrip()
+            appendLog("Wyzerowano licznik bieżącej trasy.")
+        }
+
+        binding.btnToggleTripHistory.setOnClickListener {
+            isTripHistoryExpanded = !isTripHistoryExpanded
+            binding.layoutTripHistoryContainer.visibility =
+                if (isTripHistoryExpanded) View.VISIBLE else View.GONE
+            binding.tvTripHistoryToggleLabel.text =
+                if (isTripHistoryExpanded) "Ukryj ▲" else "Pokaż ▼"
         }
     }
 
@@ -180,6 +232,7 @@ class MainActivity : AppCompatActivity() {
         if (!elmManager.isConnected() || isDpfCheckRunning) return
         fetchRpmNow()
         fetchSpeedNow()
+        fetchMafAndUpdateTripNow()
         fetchCoolantTempNow()
         fetchBoostPressureNow()
         fetchVoltageNow()
@@ -339,6 +392,251 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.tvDpfDistanceValue.text = regenDistanceKm?.let { "$it km" } ?: "— km"
+    }
+
+    private suspend fun fetchMafAndUpdateTripNow() {
+        if (!elmManager.isConnected()) return
+        val res = elmManager.sendCommand("0110")
+        res.onSuccess { raw ->
+            val bytes = extractHexBytes(raw, "41", "10")
+            val nowMs = System.currentTimeMillis()
+            val rpmVal = lastRpm ?: 0.0
+            val speedVal = (lastSpeed ?: 0).coerceAtLeast(0)
+
+            val engineOnNow = rpmVal >= 400.0
+            if (isEngineRunning && !engineOnNow && tripDistanceKm >= 0.1) {
+                finalizeCurrentTripIfNeeded("zgaszenie silnika")
+            }
+            isEngineRunning = engineOnNow
+
+            if (bytes != null && bytes.size >= 2) {
+                val mafGs = ((bytes[0] * 256) + bytes[1]) / 100.0
+                lastMafGs = mafGs
+
+                // Szacowanie spalania dla diesla (gęstość ON ~0.835 kg/l, przybliżony AFR ~16.5:1)
+                val fuelGramsPerSec = if (engineOnNow) mafGs / 16.5 else 0.0
+                val litersPerHour = if (engineOnNow) (fuelGramsPerSec * 3600.0) / 835.0 else 0.0
+
+                val prevTime = lastSampleTimeMs
+                if (prevTime != null && nowMs > prevTime) {
+                    val dtSec = ((nowMs - prevTime) / 1000.0).coerceIn(0.1, 15.0)
+                    if (engineOnNow) {
+                        tripElapsedSec += dtSec.toLong()
+                        val deltaKm = (speedVal / 3.6) * dtSec / 1000.0
+                        val deltaLiters = (litersPerHour / 3600.0) * dtSec
+                        tripDistanceKm += deltaKm
+                        tripFuelLiters += deltaLiters
+                    }
+                }
+                lastSampleTimeMs = nowMs
+
+                val instant100: Double? = if (!engineOnNow) {
+                    0.0
+                } else if (speedVal >= 4) {
+                    (litersPerHour * 100.0) / speedVal.toDouble()
+                } else {
+                    null
+                }
+
+                updateInstantAndTripDisplay(
+                    engineRunning = engineOnNow,
+                    litersPerHour = if (engineOnNow) litersPerHour else null,
+                    instant100 = instant100
+                )
+            } else {
+                lastSampleTimeMs = nowMs
+                updateInstantAndTripDisplay(
+                    engineRunning = engineOnNow,
+                    litersPerHour = null,
+                    instant100 = null
+                )
+            }
+        }
+    }
+
+    private fun updateInstantAndTripDisplay(
+        engineRunning: Boolean,
+        litersPerHour: Double?,
+        instant100: Double?
+    ) {
+        if (engineRunning) {
+            binding.tvEngineStateBadge.text = "Silnik: Praca"
+            binding.tvEngineStateBadge.setBackgroundColor(Color.parseColor("#DCFCE7"))
+            binding.tvEngineStateBadge.setTextColor(Color.parseColor("#166534"))
+            binding.tvTripDot.setTextColor(Color.parseColor("#16A34A"))
+        } else {
+            binding.tvEngineStateBadge.text = "Silnik: Oczekiwanie"
+            binding.tvEngineStateBadge.setBackgroundColor(Color.parseColor("#E5E7EB"))
+            binding.tvEngineStateBadge.setTextColor(Color.parseColor("#374151"))
+            binding.tvTripDot.setTextColor(Color.parseColor("#D1D5DB"))
+        }
+
+        binding.tvFuelPerHour.text = litersPerHour?.let {
+            "${"%.1f".format(it).replace('.', ',')} l/h"
+        } ?: "— l/h"
+
+        binding.tvInstantFuel100.text = when {
+            !engineRunning -> "—"
+            instant100 == null -> "—"
+            instant100 > 30.0 -> "30,0+"
+            else -> "%.1f".format(instant100).replace('.', ',')
+        }
+
+        updateTripUi()
+    }
+
+    private fun updateTripUi() {
+        val mins = (tripElapsedSec / 60L) % 60L
+        val hours = tripElapsedSec / 3600L
+        binding.tvTripElapsedTime.text = if (hours > 0) {
+            "Czas: %d:%02d".format(hours, mins)
+        } else {
+            "Czas: %02d:%02d".format(mins, tripElapsedSec % 60L)
+        }
+
+        binding.tvTripDistance.text = "🛣️ ${"%.1f".format(tripDistanceKm).replace('.', ',')} km"
+        binding.tvTripFuelUsed.text = "⛽ ${"%.2f".format(tripFuelLiters).replace('.', ',')} l"
+
+        if (tripDistanceKm >= 0.1) {
+            val avg = (tripFuelLiters * 100.0) / tripDistanceKm
+            binding.tvTripAvgFuel.text = "%.1f".format(avg).replace('.', ',')
+        } else {
+            binding.tvTripAvgFuel.text = "—"
+        }
+
+        val last = tripHistory.firstOrNull()
+        if (last != null) {
+            binding.tvLastTripMeta.text = last.timestamp
+            binding.tvLastTripMeta.setTextColor(Color.parseColor("#374151"))
+            binding.tvLastTripDistance.text = "%.1f".format(last.distanceKm).replace('.', ',')
+            binding.tvLastTripAvg.text = "📊 ${"%.1f".format(last.avgL100).replace('.', ',')} l/100"
+            binding.tvLastTripFuel.text = "⛽ ${"%.2f".format(last.fuelLiters).replace('.', ',')} l"
+        } else {
+            binding.tvLastTripMeta.text = "Brak zapisu"
+            binding.tvLastTripMeta.setTextColor(Color.parseColor("#9CA3AF"))
+            binding.tvLastTripDistance.text = "—"
+            binding.tvLastTripAvg.text = "📊 — l/100"
+            binding.tvLastTripFuel.text = "⛽ — l"
+        }
+
+        binding.tvTripHistoryTitle.text = "HISTORIA TRAS (${tripHistory.size}/20)"
+    }
+
+    private fun saveCurrentTripManual() {
+        if (tripDistanceKm < 0.05 && tripFuelLiters < 0.02) {
+            appendLog("Brak danych trasy do zapisu.")
+            return
+        }
+        recordTripToHistory(reason = "ręczny zapis")
+        resetCurrentTrip()
+        appendLog("Zapisano trasę do historii (max 20).")
+    }
+
+    private fun finalizeCurrentTripIfNeeded(reason: String) {
+        if (tripDistanceKm >= 0.1 && tripFuelLiters > 0.01) {
+            recordTripToHistory(reason = reason)
+            resetCurrentTrip()
+            appendLog("Zapisano trasę ($reason).")
+        }
+    }
+
+    private fun recordTripToHistory(reason: String) {
+        val safeDist = tripDistanceKm.coerceAtLeast(0.1)
+        val avg = if (safeDist >= 0.1) (tripFuelLiters * 100.0) / safeDist else 0.0
+        val stamp = SimpleDateFormat("dd.MM HH:mm", Locale.getDefault()).format(Date())
+
+        val entry = SavedTrip(
+            timestamp = "$stamp · $reason",
+            distanceKm = tripDistanceKm,
+            fuelLiters = tripFuelLiters,
+            avgL100 = avg,
+            durationSec = tripElapsedSec
+        )
+
+        tripHistory.add(0, entry)
+        while (tripHistory.size > 20) {
+            tripHistory.removeAt(tripHistory.lastIndex)
+        }
+
+        persistTripHistory()
+        renderTripHistory()
+        updateTripUi()
+    }
+
+    private fun resetCurrentTrip() {
+        tripDistanceKm = 0.0
+        tripFuelLiters = 0.0
+        tripElapsedSec = 0L
+        lastSampleTimeMs = System.currentTimeMillis()
+        updateTripUi()
+    }
+
+    private fun persistTripHistory() {
+        val arr = JSONArray()
+        for (item in tripHistory) {
+            val obj = JSONObject().apply {
+                put("ts", item.timestamp)
+                put("dist", item.distanceKm)
+                put("fuel", item.fuelLiters)
+                put("avg", item.avgL100)
+                put("dur", item.durationSec)
+            }
+            arr.put(obj)
+        }
+        prefs.edit().putString("trip_history_20", arr.toString()).apply()
+    }
+
+    private fun loadTripHistory() {
+        tripHistory.clear()
+        val rawJson = prefs.getString("trip_history_20", null) ?: return
+        try {
+            val arr = JSONArray(rawJson)
+            for (i in 0 until arr.length()) {
+                val obj = arr.getJSONObject(i)
+                tripHistory.add(
+                    SavedTrip(
+                        timestamp = obj.optString("ts", "—"),
+                        distanceKm = obj.optDouble("dist", 0.0),
+                        fuelLiters = obj.optDouble("fuel", 0.0),
+                        avgL100 = obj.optDouble("avg", 0.0),
+                        durationSec = obj.optLong("dur", 0L)
+                    )
+                )
+            }
+        } catch (_: Exception) {
+            // Ignoruj uszkodzony wpis
+        }
+    }
+
+    private fun renderTripHistory() {
+        binding.layoutTripHistoryContainer.removeAllViews()
+        if (tripHistory.isEmpty()) {
+            val emptyTv = TextView(this).apply {
+                text = "Brak zapisanych tras. Pojawią się tutaj (do 20 ostatnich)."
+                setTextColor(Color.parseColor("#6B7280"))
+                textSize = 12sp
+            }
+            binding.layoutTripHistoryContainer.addView(emptyTv)
+            return
+        }
+
+        tripHistory.forEachIndexed { idx, trip ->
+            val row = TextView(this).apply {
+                val mins = trip.durationSec / 60L
+                text = "#${idx + 1} · ${trip.timestamp}\n" +
+                    "🛣️ ${"%.1f".format(trip.distanceKm).replace('.', ',')} km  |  " +
+                    "📊 ${"%.1f".format(trip.avgL100).replace('.', ',')} l/100  |  " +
+                    "⛽ ${"%.2f".format(trip.fuelLiters).replace('.', ',')} l  |  " +
+                    "⏱️ ${mins} min"
+                setTextColor(Color.parseColor("#111827"))
+                textSize = 12sp
+                setPadding(16, 12, 16, 12)
+                setBackgroundColor(
+                    if (idx % 2 == 0) Color.parseColor("#F9FAFB") else Color.parseColor("#F3F4F6")
+                )
+            }
+            binding.layoutTripHistoryContainer.addView(row)
+        }
     }
 
     private fun parseDidPayload(raw: String, pid: String): List<Int>? {
@@ -507,6 +805,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         stopAutoRefresh()
+        finalizeCurrentTripIfNeeded("zamknięcie aplikacji")
         elmManager.disconnect()
         super.onDestroy()
     }
