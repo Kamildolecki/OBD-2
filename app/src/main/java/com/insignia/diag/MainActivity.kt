@@ -28,6 +28,10 @@ class MainActivity : AppCompatActivity() {
     private var autoRefreshJob: Job? = null
     private var isDpfCheckRunning = false
 
+    private var lastRpm: Double? = null
+    private var lastSpeed: Int? = null
+    private var lastBaroKpa: Int? = null
+
     private val bluetoothPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { permissions ->
             val granted = permissions.values.all { it }
@@ -46,6 +50,8 @@ class MainActivity : AppCompatActivity() {
         val bluetoothManager = getSystemService(BluetoothManager::class.java)
         elmManager = Elm327Manager(bluetoothManager?.adapter)
 
+        binding.gaugeRpm.configure(min = 0f, max = 5000f, activeHex = "#111827", dangerZone = true)
+        binding.gaugeSpeed.configure(min = 0f, max = 240f, activeHex = "#2563EB", dangerZone = false)
         updateDpfProgress(0)
 
         binding.btnConnect.setOnClickListener {
@@ -59,7 +65,6 @@ class MainActivity : AppCompatActivity() {
             appendLog("Rozłączono.")
         }
 
-        // Kliknięcia kafelków nadal działają jako wymuszenie natychmiastowego odświeżenia
         binding.cardRpm.setOnClickListener { fetchRpmOnce() }
         binding.cardSpeed.setOnClickListener { fetchSpeedOnce() }
         binding.cardCoolant.setOnClickListener { fetchCoolantTempOnce() }
@@ -148,7 +153,6 @@ class MainActivity : AppCompatActivity() {
                 if (!isDpfCheckRunning) {
                     refreshAllOnce()
                 }
-                // Co 6 cykli (~7 s) automatycznie odśwież aktywne PID-y DPF bez klikania
                 if (tick % 6 == 0 && !isDpfCheckRunning) {
                     runDpfScanSuspend()
                 }
@@ -173,29 +177,12 @@ class MainActivity : AppCompatActivity() {
         fetchOilTempNow()
     }
 
-    private fun fetchRpmOnce() {
-        lifecycleScope.launch { fetchRpmNow() }
-    }
-
-    private fun fetchSpeedOnce() {
-        lifecycleScope.launch { fetchSpeedNow() }
-    }
-
-    private fun fetchCoolantTempOnce() {
-        lifecycleScope.launch { fetchCoolantTempNow() }
-    }
-
-    private fun fetchBoostPressureOnce() {
-        lifecycleScope.launch { fetchBoostPressureNow() }
-    }
-
-    private fun fetchVoltageOnce() {
-        lifecycleScope.launch { fetchVoltageNow() }
-    }
-
-    private fun fetchOilTempOnce() {
-        lifecycleScope.launch { fetchOilTempNow() }
-    }
+    private fun fetchRpmOnce() = lifecycleScope.launch { fetchRpmNow() }
+    private fun fetchSpeedOnce() = lifecycleScope.launch { fetchSpeedNow() }
+    private fun fetchCoolantTempOnce() = lifecycleScope.launch { fetchCoolantTempNow() }
+    private fun fetchBoostPressureOnce() = lifecycleScope.launch { fetchBoostPressureNow() }
+    private fun fetchVoltageOnce() = lifecycleScope.launch { fetchVoltageNow() }
+    private fun fetchOilTempOnce() = lifecycleScope.launch { fetchOilTempNow() }
 
     private fun checkDpfOnce() {
         if (!elmManager.isConnected()) {
@@ -203,10 +190,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         if (isDpfCheckRunning) return
-
-        lifecycleScope.launch {
-            runDpfScanSuspend()
-        }
+        lifecycleScope.launch { runDpfScanSuspend() }
     }
 
     private suspend fun runDpfScanSuspend() {
@@ -219,7 +203,6 @@ class MainActivity : AppCompatActivity() {
             elmManager.sendCommand("ATCRA 7E8")
             delay(120L)
 
-            // Aktywne DID-y potwierdzone odpowiedzią 62 XX YY na A20DTH
             val activeDpfPids = listOf(
                 "223275",
                 "223274",
@@ -238,6 +221,8 @@ class MainActivity : AppCompatActivity() {
             val positiveHits = mutableListOf<String>()
             var sootPercent: Int? = null
             var statusByte: Int? = null
+            var egtTempC: Int? = null
+            var diffPressureKpa: Double? = null
 
             for (pid in activeDpfPids) {
                 if (!elmManager.isConnected()) break
@@ -246,14 +231,19 @@ class MainActivity : AppCompatActivity() {
                     val line = cleanLine(raw)
                     val bytes = parseDidPayload(raw, pid)
                     if (bytes != null && bytes.isNotEmpty()) {
-                        val hexPayload = bytes.joinToString(" ") { b ->
-                            "%02X".format(b)
-                        }
+                        val hexPayload = bytes.joinToString(" ") { b -> "%02X".format(b) }
                         positiveHits.add("$pid=[$hexPayload]")
 
                         when (pid.uppercase()) {
                             "223275" -> sootPercent = bytes[0].coerceIn(0, 100)
                             "223274" -> statusByte = bytes[0]
+                            "223279" -> egtTempC = bytes[0] - 40
+                            "22327A" -> {
+                                if (bytes.size >= 2) {
+                                    val rawWord = (bytes[0] * 256) + bytes[1]
+                                    diffPressureKpa = rawWord / 100.0
+                                }
+                            }
                         }
                     } else if (line.contains("62")) {
                         positiveHits.add("$pid=$line")
@@ -275,6 +265,11 @@ class MainActivity : AppCompatActivity() {
                 binding.tvDpfSootValue.text = "Brak"
                 updateDpfProgress(0)
             }
+
+            binding.tvDpfTempValue.text = egtTempC?.let { "$it °C" } ?: "— °C"
+            binding.tvDpfDiffValue.text = diffPressureKpa?.let {
+                "${"%.2f".format(it)} kPa"
+            } ?: "— kPa"
 
             val hitsText = if (positiveHits.isEmpty()) {
                 "Brak odpowiedzi 62"
@@ -326,13 +321,38 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    private fun updateGearEstimate() {
+        val rpm = lastRpm ?: return
+        val speed = lastSpeed ?: return
+        if (speed < 5 || rpm < 700) {
+            binding.tvGearBadge.text = if (speed < 2) "BIEG N/0" else "BIEG —"
+            return
+        }
+        // Szacunek przełożenia dla typowego 6-biegowego manuala A20DTH
+        val ratio = rpm / speed.toDouble()
+        val gear = when {
+            ratio > 48.0 -> "1"
+            ratio > 29.0 -> "2"
+            ratio > 20.5 -> "3"
+            ratio > 15.5 -> "4"
+            ratio > 12.2 -> "5"
+            else -> "6"
+        }
+        binding.tvGearBadge.text = "BIEG $gear"
+    }
+
     private suspend fun fetchRpmNow() {
         queryObd("010C") { raw ->
             val bytes = extractHexBytes(raw, "41", "0C")
             if (bytes != null && bytes.size >= 2) {
                 val rpm = ((bytes[0] * 256) + bytes[1]) / 4.0
+                lastRpm = rpm
                 val formatted = "%.0f".format(rpm)
+                val thousandths = "%.1f".format(rpm / 1000.0).replace('.', ',')
                 binding.tvRpmValue.text = formatted
+                binding.tvRpmSub.text = "OBR./MIN ×1000: $thousandths"
+                binding.gaugeRpm.setValue(rpm.toFloat())
+                updateGearEstimate()
                 "Auto • Obroty: $formatted RPM"
             } else {
                 "010C: ${cleanLine(raw)}"
@@ -345,7 +365,10 @@ class MainActivity : AppCompatActivity() {
             val bytes = extractHexBytes(raw, "41", "0D")
             if (bytes != null && bytes.isNotEmpty()) {
                 val speed = bytes[0]
+                lastSpeed = speed
                 binding.tvSpeedValue.text = speed.toString()
+                binding.gaugeSpeed.setValue(speed.toFloat())
+                updateGearEstimate()
                 "Auto • Prędkość: $speed km/h"
             } else {
                 "010D: ${cleanLine(raw)}"
@@ -371,10 +394,12 @@ class MainActivity : AppCompatActivity() {
             val bytes = extractHexBytes(raw, "41", "0B")
             if (bytes != null && bytes.isNotEmpty()) {
                 val mapKpa = bytes[0]
-                val boostBar = (mapKpa - 101) / 100.0
-                binding.tvBoostValue.text = "${"%.2f".format(boostBar)} bar"
-                binding.tvMapInfo.text = "MAP: $mapKpa kPa"
-                "Auto • MAP: $mapKpa kPa (${"%.2f".format(boostBar)} bar)"
+                val refBaro = lastBaroKpa ?: 101
+                val boostBar = (mapKpa - refBaro) / 100.0
+                val formattedBar = "%+.2f".format(boostBar).replace('.', ',')
+                binding.tvBoostValue.text = "$formattedBar bar"
+                binding.tvMapInfo.text = "MAP: $mapKpa kPa · baro: $refBaro kPa"
+                "Auto • MAP: $mapKpa kPa ($formattedBar bar)"
             } else {
                 "010B: ${cleanLine(raw)}"
             }
@@ -404,15 +429,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private suspend fun queryObd(command: String, onParsed: (String) -> String) {
-        if (!elmManager.isConnected()) {
-            return
-        }
+        if (!elmManager.isConnected()) return
         val res = elmManager.sendCommand(command)
-        res.onSuccess { raw ->
-            appendLog(onParsed(raw))
-        }.onFailure { err ->
-            appendLog("Błąd ($command): ${err.message}")
-        }
+        res.onSuccess { raw -> appendLog(onParsed(raw)) }
+            .onFailure { err -> appendLog("Błąd ($command): ${err.message}") }
     }
 
     private fun extractHexBytes(raw: String, modeResp: String, pid: String): List<Int>? {
