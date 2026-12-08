@@ -60,6 +60,11 @@ class MainActivity : AppCompatActivity() {
     private var lastSpeed: Int? = null
     private var lastBaroKpa: Int? = null
     private var lastMafGs: Double? = null
+    private var lastEstimatedGear: String? = null
+    private var gearStableCount: Int = 0
+
+    // Współczynnik kalibracji spalania z MAF dla diesla A20DTH (zależny od EGR i masy wtrysku)
+    private val dieselMafFuelFactor = 0.34
 
     // Stan komputera podróży ("od włączenia silnika")
     private var isEngineRunning = false
@@ -88,6 +93,8 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+
+        binding.tvDpfStatusHint.visibility = View.GONE
 
         val bluetoothManager = getSystemService(BluetoothManager::class.java)
         elmManager = Elm327Manager(bluetoothManager?.adapter)
@@ -221,7 +228,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun isNightBySchedule(): Boolean {
         val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        // Jak w nawigacji: dzień 06:00–18:59, noc 19:00–05:59
         return hour >= 19 || hour < 6
     }
 
@@ -600,6 +606,7 @@ class MainActivity : AppCompatActivity() {
                 appendLog(msg)
                 elmManager.sendCommand("ATE0")
                 elmManager.sendCommand("ATSP0")
+                elmManager.sendCommand("ATST20")
                 startAutoRefresh()
             }.onFailure { err ->
                 isConnectedNow = false
@@ -615,13 +622,26 @@ class MainActivity : AppCompatActivity() {
             var tick = 0
             while (isActive && elmManager.isConnected()) {
                 if (!isDpfCheckRunning) {
-                    refreshAllOnce()
+                    // Szybki odczyt obrotów i prędkości w każdym cyklu dla płynnej reakcji zegarów
+                    fetchRpmNow()
+                    fetchSpeedNow()
+                    fetchMafAndUpdateTripNow()
+
+                    when (tick % 4) {
+                        0 -> fetchBoostPressureNow()
+                        1 -> fetchCoolantTempNow()
+                        2 -> fetchVoltageNow()
+                        3 -> {
+                            fetchBaroNow()
+                            fetchOilTempNow()
+                        }
+                    }
                 }
-                if (tick % 6 == 0 && !isDpfCheckRunning) {
+                if (tick > 0 && tick % 24 == 0 && !isDpfCheckRunning) {
                     runDpfScanSuspend()
                 }
                 tick++
-                delay(1200L)
+                delay(220L)
             }
         }
     }
@@ -629,18 +649,6 @@ class MainActivity : AppCompatActivity() {
     private fun stopAutoRefresh() {
         autoRefreshJob?.cancel()
         autoRefreshJob = null
-    }
-
-    private suspend fun refreshAllOnce() {
-        if (!elmManager.isConnected() || isDpfCheckRunning) return
-        fetchRpmNow()
-        fetchSpeedNow()
-        fetchBaroNow()
-        fetchMafAndUpdateTripNow()
-        fetchCoolantTempNow()
-        fetchBoostPressureNow()
-        fetchVoltageNow()
-        fetchOilTempNow()
     }
 
     private fun fetchRpmOnce() = lifecycleScope.launch { fetchRpmNow() }
@@ -663,28 +671,20 @@ class MainActivity : AppCompatActivity() {
         if (!elmManager.isConnected() || isDpfCheckRunning) return
         isDpfCheckRunning = true
         try {
-            binding.tvDpfStatusHint.text = "Auto-DPF (ECU 7E0)..."
-
             elmManager.sendCommand("ATSH 7E0")
             elmManager.sendCommand("ATCRA 7E8")
-            delay(120L)
+            delay(60L)
 
             val activeDpfPids = listOf(
                 "223275",
                 "223274",
-                "223271",
-                "223272",
-                "223273",
-                "223276",
-                "223277",
-                "223278",
                 "223279",
                 "22327A",
-                "221144",
-                "22324B"
+                "223276",
+                "223277",
+                "223278"
             )
 
-            val positiveHits = mutableListOf<String>()
             var sootPercent: Int? = null
             var statusByte: Int? = null
             var egtTempC: Int? = null
@@ -695,12 +695,8 @@ class MainActivity : AppCompatActivity() {
                 if (!elmManager.isConnected()) break
                 val res = elmManager.sendCommand(pid)
                 res.onSuccess { raw ->
-                    val line = cleanLine(raw)
                     val bytes = parseDidPayload(raw, pid)
                     if (bytes != null && bytes.isNotEmpty()) {
-                        val hexPayload = bytes.joinToString(" ") { b -> "%02X".format(b) }
-                        positiveHits.add("$pid=[$hexPayload]")
-
                         when (pid.uppercase()) {
                             "223275" -> sootPercent = bytes[0].coerceIn(0, 100)
                             "223274" -> statusByte = bytes[0]
@@ -720,13 +716,9 @@ class MainActivity : AppCompatActivity() {
                                 }
                             }
                         }
-                    } else if (line.contains("62")) {
-                        positiveHits.add("$pid=$line")
                     }
-                }.onFailure { err ->
-                    appendLog("DPF $pid err: ${err.message}")
                 }
-                delay(90L)
+                delay(45L)
             }
 
             elmManager.sendCommand("ATSH 7DF")
@@ -743,16 +735,6 @@ class MainActivity : AppCompatActivity() {
             binding.tvDpfDiffValue.text = diffPressureKpa?.let {
                 "${"%.2f".format(it)} kPa"
             } ?: "— kPa"
-
-            val hitsText = if (positiveHits.isEmpty()) {
-                "Brak odpowiedzi 62"
-            } else {
-                positiveHits.joinToString(" | ")
-            }
-            val statusInfo = statusByte?.let { " | 223274=0x${"%02X".format(it)}" } ?: ""
-
-            binding.tvDpfStatusHint.text = "$hitsText$statusInfo"
-            appendLog("Auto DPF: $hitsText$statusInfo")
         } finally {
             isDpfCheckRunning = false
         }
@@ -829,12 +811,17 @@ class MainActivity : AppCompatActivity() {
                 lastMafGs = mafGs
                 binding.tvMafInfo.text = "MAF: ${"%.1f".format(mafGs).replace('.', ',')} g/s · ECU"
 
-                val fuelGramsPerSec = if (engineOnNow) mafGs / 16.5 else 0.0
-                val litersPerHour = if (engineOnNow) (fuelGramsPerSec * 3600.0) / 835.0 else 0.0
+                // Kalibracja pod 2.0 CDTi (uwzględnia EGR i realny wydatek paliwa na jałowym ok. 0.8–1.3 l/h)
+                val baseFuelGramsPerSec = if (engineOnNow) mafGs / 16.5 else 0.0
+                val litersPerHour = if (engineOnNow) {
+                    ((baseFuelGramsPerSec * 3600.0) / 835.0) * dieselMafFuelFactor
+                } else {
+                    0.0
+                }
 
                 val prevTime = lastSampleTimeMs
                 if (prevTime != null && nowMs > prevTime) {
-                    val dtSec = ((nowMs - prevTime) / 1000.0).coerceIn(0.1, 15.0)
+                    val dtSec = ((nowMs - prevTime) / 1000.0).coerceIn(0.05, 15.0)
                     if (engineOnNow) {
                         tripElapsedSec += dtSec.toLong()
                         val deltaKm = (speedVal / 3.6) * dtSec / 1000.0
@@ -1087,20 +1074,34 @@ class MainActivity : AppCompatActivity() {
     private fun updateGearEstimate() {
         val rpm = lastRpm ?: return
         val speed = lastSpeed ?: return
-        if (speed < 5 || rpm < 700) {
+        if (speed < 5 || rpm < 750) {
+            lastEstimatedGear = null
+            gearStableCount = 0
             binding.tvGearBadge.text = if (speed < 2) "BIEG N/0" else "BIEG —"
             return
         }
         val ratio = rpm / speed.toDouble()
-        val gear = when {
-            ratio > 48.0 -> "1"
-            ratio > 29.0 -> "2"
-            ratio > 20.5 -> "3"
-            ratio > 15.5 -> "4"
-            ratio > 12.2 -> "5"
-            else -> "6"
+        val candidate = when {
+            ratio in 46.0..68.0 -> "1"
+            ratio in 28.0..41.0 -> "2"
+            ratio in 19.5..26.5 -> "3"
+            ratio in 14.5..19.0 -> "4"
+            ratio in 11.2..14.2 -> "5"
+            ratio in 8.5..11.0 -> "6"
+            else -> "?"
         }
-        binding.tvGearBadge.text = "BIEG $gear"
+
+        if (candidate == lastEstimatedGear) {
+            gearStableCount++
+        } else {
+            lastEstimatedGear = candidate
+            gearStableCount = 1
+        }
+
+        // Wymaga 2 spójnych próbek, żeby nie migotało podczas zmiany biegu
+        if (gearStableCount >= 2 || candidate == "?") {
+            binding.tvGearBadge.text = if (candidate == "?") "BIEG ?" else "BIEG $candidate"
+        }
     }
 
     private suspend fun fetchRpmNow() {
@@ -1221,11 +1222,6 @@ class MainActivity : AppCompatActivity() {
         runOnUiThread {
             binding.tvLog.text = message
         }
-    }
-
-    override fun onStop() {
-        stopAutoRefresh()
-        super.onStop()
     }
 
     override fun onDestroy() {
