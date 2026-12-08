@@ -82,7 +82,15 @@ class MainActivity : AppCompatActivity() {
             fetchOilTempOnce()
         }
 
-        binding.btnCheckDpf.setOnClickListener {
+        binding.cardDpfSoot.setOnClickListener {
+            checkDpfOnce()
+        }
+
+        binding.cardDpfTemp.setOnClickListener {
+            checkDpfOnce()
+        }
+
+        binding.cardDpfDiff.setOnClickListener {
             checkDpfOnce()
         }
     }
@@ -212,7 +220,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         lifecycleScope.launch {
-            binding.tvDpfRawInfo.text = "Odpytywanie ECU dla DPF..."
+            binding.tvDpfStatusHint.text = "Odpytywanie ECU dla DPF..."
 
             val sootRes = elmManager.sendCommand("22336A")
             sootRes.onSuccess { raw ->
@@ -220,44 +228,49 @@ class MainActivity : AppCompatActivity() {
                 val bytes = extractHexBytes(raw, "62", "33")
                 if (bytes != null && bytes.size >= 2 && bytes[0] == 0x6A) {
                     val sootPercent = bytes[1].coerceIn(0, 100)
-                    binding.tvDpfSoot.text = "$sootPercent %"
+                    binding.tvDpfSootValue.text = "$sootPercent %"
+                    binding.tvDpfStatusHint.text = "22336A -> $line"
                     updateDpfProgress(sootPercent)
                 } else {
-                    binding.tvDpfSoot.text = "Brak PID"
+                    binding.tvDpfSootValue.text = "Brak"
+                    binding.tvDpfStatusHint.text = "22336A -> $line"
                     updateDpfProgress(0)
                 }
-                binding.tvDpfRawInfo.text = "22336A -> $line"
+                appendLog("DPF 22336A: $line")
             }.onFailure { err ->
-                binding.tvDpfRawInfo.text = "Błąd 22336A: ${err.message}"
+                binding.tvDpfSootValue.text = "Błąd"
+                binding.tvDpfStatusHint.text = "Błąd 22336A: ${err.message}"
                 updateDpfProgress(0)
+                appendLog("Błąd DPF 22336A: ${err.message}")
             }
 
             val regenRes = elmManager.sendCommand("2220F2")
             regenRes.onSuccess { raw ->
+                val line = cleanLine(raw)
                 val bytes = extractHexBytes(raw, "62", "20")
                 if (bytes != null && bytes.size >= 2 && bytes[0] == 0xF2) {
                     val active = bytes[1] != 0
-                    binding.tvDpfRegen.text = if (active) "AKTYWNA" else "Nieaktywna"
+                    appendLog("DPF 2220F2 (${if (active) "AKTYWNA" else "Nieaktywna"}): $line")
                 } else {
-                    binding.tvDpfRegen.text = "Brak PID"
+                    appendLog("DPF 2220F2: $line")
                 }
-            }.onFailure {
-                binding.tvDpfRegen.text = "Błąd"
+            }.onFailure { err ->
+                appendLog("Błąd DPF 2220F2: ${err.message}")
             }
         }
     }
 
     private fun updateDpfProgress(percent: Int) {
         val clamped = percent.coerceIn(0, 100)
-        binding.progressBarDpf.max = 100
-        binding.progressBarDpf.progress = clamped
+        binding.dpfProgressBar.max = 100
+        binding.dpfProgressBar.progress = clamped
 
         val color = when {
             clamped >= 90 -> Color.parseColor("#DC2626")
             clamped >= 70 -> Color.parseColor("#F59E0B")
             else -> Color.parseColor("#16A34A")
         }
-        binding.progressBarDpf.progressDrawable?.mutate()?.setColorFilter(
+        binding.dpfProgressBar.progressDrawable?.mutate()?.setColorFilter(
             color,
             PorterDuff.Mode.SRC_IN
         )
