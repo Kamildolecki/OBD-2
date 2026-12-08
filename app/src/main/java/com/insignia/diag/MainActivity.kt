@@ -8,9 +8,13 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.os.Build
 import android.os.Bundle
+import android.view.KeyEvent
 import android.view.View
+import android.widget.SeekBar
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
@@ -35,6 +39,14 @@ class MainActivity : AppCompatActivity() {
         LIGHT, DARK, AUTO
     }
 
+    private enum class SoundEvent {
+        BT_CONNECTED,
+        BT_DISCONNECTED,
+        DPF_REGEN_START,
+        HIGH_THRESHOLD,
+        TRIP_SAVED
+    }
+
     private data class SavedTrip(
         val timestamp: String,
         val distanceKm: Double,
@@ -54,12 +66,23 @@ class MainActivity : AppCompatActivity() {
     private var themeWatcherJob: Job? = null
     private var isDpfCheckRunning = false
     private var isSettingsExpanded = false
+    private var isSoundTabExpanded = false
     private var themeMode: ThemeMode = ThemeMode.AUTO
+
+    private var soundsEnabled: Boolean = true
+    private var soundVolumePercent: Int = 85
+    private var isUpdatingVolumeUi: Boolean = false
+
+    private var toneGenerator: ToneGenerator? = null
+    private var wasRegenActive: Boolean = false
+    private var highThresholdAlerted: Boolean = false
 
     private var lastRpm: Double? = null
     private var lastSpeed: Int? = null
     private var lastBaroKpa: Int? = null
     private var lastMafGs: Double? = null
+    private var lastCoolantC: Int? = null
+    private var lastOilTempC: Int? = null
     private var lastEstimatedGear: String? = null
     private var gearStableCount: Int = 0
 
@@ -101,6 +124,8 @@ class MainActivity : AppCompatActivity() {
 
         loadSavedDevice()
         loadThemeMode()
+        loadSoundSettings()
+        rebuildToneGenerator()
 
         binding.gaugeRpm.configure(min = 0f, max = 5000f, activeHex = "#111827", dangerZone = true)
         binding.gaugeSpeed.configure(min = 0f, max = 240f, activeHex = "#2563EB", dangerZone = false)
@@ -125,6 +150,58 @@ class MainActivity : AppCompatActivity() {
                 if (isSettingsExpanded) "⚙️ Ustawienia ▲" else "⚙️ Ustawienia ▼"
         }
 
+        binding.btnToggleSoundTab.setOnClickListener {
+            isSoundTabExpanded = !isSoundTabExpanded
+            binding.layoutSoundOptions.visibility =
+                if (isSoundTabExpanded) View.VISIBLE else View.GONE
+            binding.tvSoundTabArrow.text = if (isSoundTabExpanded) "▲" else "▼"
+        }
+
+        binding.btnSoundMute.setOnClickListener {
+            setSoundEnabledState(enabled = false, playFeedback = false)
+            appendLog("Dźwięk wyciszony.")
+        }
+
+        binding.btnSoundUnmute.setOnClickListener {
+            if (soundVolumePercent <= 0) {
+                soundVolumePercent = 75
+            }
+            setSoundEnabledState(enabled = true, playFeedback = true)
+            appendLog("Dźwięk włączony (${soundVolumePercent}%).")
+        }
+
+        binding.seekBarSoundVolume.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (isUpdatingVolumeUi) return
+                soundVolumePercent = progress.coerceIn(0, 100)
+                if (fromUser) {
+                    if (soundVolumePercent == 0) {
+                        soundsEnabled = false
+                    } else if (!soundsEnabled) {
+                        soundsEnabled = true
+                    }
+                    rebuildToneGenerator()
+                    saveSoundSettings()
+                    updateSoundUi()
+                }
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                if (soundsEnabled && soundVolumePercent > 0) {
+                    playSound(SoundEvent.TRIP_SAVED)
+                }
+                appendLog(
+                    if (soundsEnabled && soundVolumePercent > 0) {
+                        "Głośność dźwięków: ${soundVolumePercent}%."
+                    } else {
+                        "Dźwięk wyciszony."
+                    }
+                )
+            }
+        })
+
         binding.btnConnect.setOnClickListener {
             ensurePermissionsAndPickDevice()
         }
@@ -142,7 +219,10 @@ class MainActivity : AppCompatActivity() {
             finalizeCurrentTripIfNeeded("rozłączenie BT")
             elmManager.disconnect()
             isConnectedNow = false
+            wasRegenActive = false
+            highThresholdAlerted = false
             updateConnectionUi()
+            playSound(SoundEvent.BT_DISCONNECTED)
             appendLog("Rozłączono.")
         }
 
@@ -212,6 +292,159 @@ class MainActivity : AppCompatActivity() {
 
         startThemeWatcher()
         runSplashLoadingAnimation()
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        return when (keyCode) {
+            KeyEvent.KEYCODE_VOLUME_UP -> {
+                adjustSoundVolumeBy(stepPercent = 10)
+                true
+            }
+            KeyEvent.KEYCODE_VOLUME_DOWN -> {
+                adjustSoundVolumeBy(stepPercent = -10)
+                true
+            }
+            else -> super.onKeyDown(keyCode, event)
+        }
+    }
+
+    private fun adjustSoundVolumeBy(stepPercent: Int) {
+        val next = (soundVolumePercent + stepPercent).coerceIn(0, 100)
+        soundVolumePercent = next
+        if (next <= 0) {
+            soundsEnabled = false
+        } else if (stepPercent > 0) {
+            soundsEnabled = true
+        }
+        rebuildToneGenerator()
+        saveSoundSettings()
+        updateSoundUi()
+
+        if (soundsEnabled && soundVolumePercent > 0) {
+            playSound(SoundEvent.TRIP_SAVED)
+            appendLog("Głośność: ${soundVolumePercent}%")
+        } else {
+            appendLog("Dźwięk: wyciszony")
+        }
+    }
+
+    private fun setSoundEnabledState(enabled: Boolean, playFeedback: Boolean) {
+        soundsEnabled = enabled
+        rebuildToneGenerator()
+        saveSoundSettings()
+        updateSoundUi()
+        if (enabled && playFeedback) {
+            playSound(SoundEvent.BT_CONNECTED)
+        }
+    }
+
+    private fun rebuildToneGenerator() {
+        toneGenerator?.release()
+        toneGenerator = null
+        if (!soundsEnabled || soundVolumePercent <= 0) return
+        try {
+            val vol = soundVolumePercent.coerceIn(1, 100)
+            toneGenerator = ToneGenerator(AudioManager.STREAM_NOTIFICATION, vol)
+        } catch (_: Exception) {
+            toneGenerator = null
+        }
+    }
+
+    private fun loadSoundSettings() {
+        soundsEnabled = prefs.getBoolean("sounds_enabled", true)
+        soundVolumePercent = prefs.getInt("sound_volume_percent", 85).coerceIn(0, 100)
+    }
+
+    private fun saveSoundSettings() {
+        prefs.edit()
+            .putBoolean("sounds_enabled", soundsEnabled)
+            .putInt("sound_volume_percent", soundVolumePercent)
+            .apply()
+    }
+
+    private fun updateSoundUi() {
+        val dark = resolveDarkTheme()
+        val effectiveActive = soundsEnabled && soundVolumePercent > 0
+
+        isUpdatingVolumeUi = true
+        binding.seekBarSoundVolume.progress = soundVolumePercent
+        isUpdatingVolumeUi = false
+
+        binding.tvVolumeLabel.text = "Głośność dźwięków: ${soundVolumePercent}%"
+        binding.tvSoundTabSummary.text = if (effectiveActive) {
+            "Dźwięk · Głośność: ${soundVolumePercent}%"
+        } else {
+            "Wyciszenie"
+        }
+
+        val activeTint = Color.parseColor(if (dark) "#2563EB" else "#1D4ED8")
+        val inactiveTint = Color.parseColor(if (dark) "#1E293B" else "#E5E7EB")
+        val inactiveText = Color.parseColor(if (dark) "#D1D5DB" else "#374151")
+
+        if (!effectiveActive) {
+            binding.btnSoundMute.backgroundTintList = ColorStateList.valueOf(activeTint)
+            binding.btnSoundMute.setTextColor(Color.WHITE)
+            binding.btnSoundUnmute.backgroundTintList = ColorStateList.valueOf(inactiveTint)
+            binding.btnSoundUnmute.setTextColor(inactiveText)
+        } else {
+            binding.btnSoundUnmute.backgroundTintList = ColorStateList.valueOf(activeTint)
+            binding.btnSoundUnmute.setTextColor(Color.WHITE)
+            binding.btnSoundMute.backgroundTintList = ColorStateList.valueOf(inactiveTint)
+            binding.btnSoundMute.setTextColor(inactiveText)
+        }
+
+        val alphaControls = if (effectiveActive) 1f else 0.55f
+        binding.layoutVolumeControls.alpha = alphaControls
+        binding.seekBarSoundVolume.alpha = alphaControls
+    }
+
+    private fun playSound(event: SoundEvent) {
+        if (!soundsEnabled || soundVolumePercent <= 0) return
+        if (toneGenerator == null) {
+            rebuildToneGenerator()
+        }
+        val tg = toneGenerator ?: return
+
+        lifecycleScope.launch {
+            try {
+                when (event) {
+                    SoundEvent.BT_CONNECTED -> {
+                        tg.startTone(ToneGenerator.TONE_PROP_ACK, 120)
+                    }
+                    SoundEvent.BT_DISCONNECTED -> {
+                        tg.startTone(ToneGenerator.TONE_PROP_NACK, 140)
+                    }
+                    SoundEvent.TRIP_SAVED -> {
+                        tg.startTone(ToneGenerator.TONE_PROP_BEEP, 110)
+                    }
+                    SoundEvent.DPF_REGEN_START -> {
+                        tg.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 220)
+                        delay(280L)
+                        tg.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 220)
+                    }
+                    SoundEvent.HIGH_THRESHOLD -> {
+                        tg.startTone(ToneGenerator.TONE_SUP_ERROR, 260)
+                    }
+                }
+            } catch (_: Exception) {
+                // Ignoruj chwilowy błąd toru audio
+            }
+        }
+    }
+
+    private fun evaluateThresholdAlerts(sootPercent: Int?, egtTempC: Int?) {
+        val coolantOver = (lastCoolantC ?: 0) >= 105
+        val oilOver = (lastOilTempC ?: 0) >= 125
+        val egtOver = (egtTempC ?: 0) >= 680
+        val sootOver = (sootPercent ?: 0) >= 85
+
+        val anyHigh = coolantOver || oilOver || egtOver || sootOver
+        if (anyHigh && !highThresholdAlerted) {
+            highThresholdAlerted = true
+            playSound(SoundEvent.HIGH_THRESHOLD)
+        } else if (!anyHigh) {
+            highThresholdAlerted = false
+        }
     }
 
     private fun startThemeWatcher() {
@@ -289,6 +522,7 @@ class MainActivity : AppCompatActivity() {
         cards.forEach { it.setBackgroundColor(bgCard) }
 
         binding.settingsDivider.setBackgroundColor(dividerCol)
+        binding.soundDivider.setBackgroundColor(dividerCol)
         binding.tvSelectedDevice.setBackgroundColor(bgSoft)
         binding.btnCycleTheme.setBackgroundColor(bgSoft)
         binding.btnDisconnect.backgroundTintList = ColorStateList.valueOf(bgSoft)
@@ -314,7 +548,8 @@ class MainActivity : AppCompatActivity() {
             binding.tvLastTripDistance,
             binding.tvTripHistoryTitle,
             binding.tvSelectedDevice,
-            binding.btnCycleTheme
+            binding.btnCycleTheme,
+            binding.tvSoundTabTitle
         )
         primaryTexts.forEach { it.setTextColor(textPrimary) }
 
@@ -350,6 +585,9 @@ class MainActivity : AppCompatActivity() {
             binding.tvLastTripHint,
             binding.tvSettingsBtTitle,
             binding.tvSettingsThemeTitle,
+            binding.tvSoundTabSummary,
+            binding.tvSoundTabArrow,
+            binding.tvVolumeHwHint,
             binding.tvThemeHint
         )
         secondaryTexts.forEach { it.setTextColor(textSecondary) }
@@ -363,6 +601,7 @@ class MainActivity : AppCompatActivity() {
             binding.tvLastTripUnit,
             binding.tvLastTripAvg,
             binding.tvLastTripFuel,
+            binding.tvVolumeLabel,
             binding.tvLog
         )
         mediumTexts.forEach { it.setTextColor(textMedium) }
@@ -408,6 +647,7 @@ class MainActivity : AppCompatActivity() {
             btn.setTextColor(if (selected) Color.WHITE else inactiveBtnText)
         }
 
+        updateSoundUi()
         updateConnectionUi()
         renderTripHistory()
     }
@@ -603,6 +843,7 @@ class MainActivity : AppCompatActivity() {
             result.onSuccess { msg ->
                 isConnectedNow = true
                 updateConnectionUi()
+                playSound(SoundEvent.BT_CONNECTED)
                 appendLog(msg)
                 elmManager.sendCommand("ATE0")
                 elmManager.sendCommand("ATSP0")
@@ -622,7 +863,6 @@ class MainActivity : AppCompatActivity() {
             var tick = 0
             while (isActive && elmManager.isConnected()) {
                 if (!isDpfCheckRunning) {
-                    // Szybki odczyt obrotów i prędkości w każdym cyklu dla płynnej reakcji zegarów
                     fetchRpmNow()
                     fetchSpeedNow()
                     fetchMafAndUpdateTripNow()
@@ -735,6 +975,8 @@ class MainActivity : AppCompatActivity() {
             binding.tvDpfDiffValue.text = diffPressureKpa?.let {
                 "${"%.2f".format(it)} kPa"
             } ?: "— kPa"
+
+            evaluateThresholdAlerts(sootPercent = sootPercent, egtTempC = egtTempC)
         } finally {
             isDpfCheckRunning = false
         }
@@ -768,10 +1010,15 @@ class MainActivity : AppCompatActivity() {
 
         val isRegenActive = (statusByte != null && (statusByte and 0x01) != 0) || ((egtTempC ?: 0) >= 520)
         if (isRegenActive) {
+            if (!wasRegenActive) {
+                playSound(SoundEvent.DPF_REGEN_START)
+            }
+            wasRegenActive = true
             binding.tvRegenStatus.text = "🔥 Aktywna regeneracja"
             binding.tvRegenStatus.setTextColor(Color.parseColor("#EA580C"))
             binding.tvRegenHint.text = "Trwa wypalanie DPF – nie gaś silnika"
         } else {
+            wasRegenActive = false
             binding.tvRegenStatus.text = "● Nieaktywna"
             binding.tvRegenStatus.setTextColor(Color.parseColor("#16A34A"))
             binding.tvRegenHint.text = "Praca normalna filtra"
@@ -811,7 +1058,6 @@ class MainActivity : AppCompatActivity() {
                 lastMafGs = mafGs
                 binding.tvMafInfo.text = "MAF: ${"%.1f".format(mafGs).replace('.', ',')} g/s · ECU"
 
-                // Kalibracja pod 2.0 CDTi (uwzględnia EGR i realny wydatek paliwa na jałowym ok. 0.8–1.3 l/h)
                 val baseFuelGramsPerSec = if (engineOnNow) mafGs / 16.5 else 0.0
                 val litersPerHour = if (engineOnNow) {
                     ((baseFuelGramsPerSec * 3600.0) / 835.0) * dieselMafFuelFactor
@@ -934,6 +1180,7 @@ class MainActivity : AppCompatActivity() {
         }
         recordTripToHistory(reason = "ręczny zapis")
         resetCurrentTrip()
+        playSound(SoundEvent.TRIP_SAVED)
         appendLog("Zapisano trasę do historii (max 20).")
     }
 
@@ -941,6 +1188,7 @@ class MainActivity : AppCompatActivity() {
         if (tripDistanceKm >= 0.1 && tripFuelLiters > 0.01) {
             recordTripToHistory(reason = reason)
             resetCurrentTrip()
+            playSound(SoundEvent.TRIP_SAVED)
             appendLog("Zapisano trasę ($reason).")
         }
     }
@@ -1098,7 +1346,6 @@ class MainActivity : AppCompatActivity() {
             gearStableCount = 1
         }
 
-        // Wymaga 2 spójnych próbek, żeby nie migotało podczas zmiany biegu
         if (gearStableCount >= 2 || candidate == "?") {
             binding.tvGearBadge.text = if (candidate == "?") "BIEG ?" else "BIEG $candidate"
         }
@@ -1144,7 +1391,9 @@ class MainActivity : AppCompatActivity() {
             val bytes = extractHexBytes(raw, "41", "05")
             if (bytes != null && bytes.isNotEmpty()) {
                 val temp = bytes[0] - 40
+                lastCoolantC = temp
                 binding.tvCoolantValue.text = "$temp °C"
+                evaluateThresholdAlerts(sootPercent = null, egtTempC = null)
                 "Auto • Płyn chłodniczy: $temp °C"
             } else {
                 "0105: ${cleanLine(raw)}"
@@ -1182,7 +1431,9 @@ class MainActivity : AppCompatActivity() {
             val bytes = extractHexBytes(raw, "41", "5C")
             if (bytes != null && bytes.isNotEmpty()) {
                 val temp = bytes[0] - 40
+                lastOilTempC = temp
                 binding.tvOilTempValue.text = "$temp °C"
+                evaluateThresholdAlerts(sootPercent = null, egtTempC = null)
                 "Auto • Temp. oleju: $temp °C"
             } else {
                 binding.tvOilTempValue.text = "Brak"
@@ -1229,6 +1480,8 @@ class MainActivity : AppCompatActivity() {
         themeWatcherJob?.cancel()
         finalizeCurrentTripIfNeeded("zamknięcie aplikacji")
         elmManager.disconnect()
+        toneGenerator?.release()
+        toneGenerator = null
         super.onDestroy()
     }
 }
