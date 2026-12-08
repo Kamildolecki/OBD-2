@@ -16,9 +16,12 @@ import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RadialGradient
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.ClipDrawable
 import android.graphics.drawable.ColorDrawable
@@ -516,7 +519,7 @@ class MainActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
-            alpha = 0.55f
+            alpha = 0.85f
         }
         binding.rootFrame.addView(backdropView, 0)
 
@@ -2419,7 +2422,7 @@ class MainActivity : AppCompatActivity() {
         val topChildren = views.mapNotNull { start ->
             var cur: View = start
             while (cur.parent != null && cur.parent != parent) {
-                cur = cur.parent as View
+                cur = cur.parent as? View ?: break
             }
             if (cur.parent == parent) cur else null
         }.distinct()
@@ -3091,8 +3094,8 @@ class MainActivity : AppCompatActivity() {
         val dividerCol = Color.parseColor(if (dark) "#263248" else "#E5E7EB")
         val settingsDividerCol = Color.parseColor(if (dark) "#3B4D6B" else "#CBD5E1")
 
-        binding.rootFrame.setBackgroundColor(bgScreen)
-        binding.mainScrollView.setBackgroundColor(bgScreen)
+        binding.rootFrame.setBackgroundColor(Color.TRANSPARENT)
+        binding.mainScrollView.setBackgroundColor(Color.TRANSPARENT)
 
         val cards = listOf(
             binding.cardTopHeader,
@@ -3349,6 +3352,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         if (::backdropView.isInitialized) {
+            backdropView.alpha = if (dark) 0.90f else 0.78f
             backdropView.setTheme(dark)
         }
         if (::tvCornerClock.isInitialized) {
@@ -4656,13 +4660,40 @@ class TelemetryBackdropView @JvmOverloads constructor(
 
     private var darkTheme: Boolean = false
 
+    private val skyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
     private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 1.2f
+        strokeWidth = 1.1f
     }
-    private val wavePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val horizonGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+    private val carBodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+    private val carStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 2.5f
+        strokeWidth = 2.2f
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val headlightBeamPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+    private val headlightLampPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+    private val taillightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+    private val wheelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+    private val wheelRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2f
     }
 
     fun setTheme(dark: Boolean) {
@@ -4676,30 +4707,160 @@ class TelemetryBackdropView @JvmOverloads constructor(
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
 
-        gridPaint.color = Color.parseColor(if (darkTheme) "#1E293B" else "#CBD5E1")
-        wavePaint.color = Color.parseColor(if (darkTheme) "#1D4ED8" else "#93C5FD")
+        val topColor = if (darkTheme) Color.parseColor("#070B14") else Color.parseColor("#E6EEF8")
+        val midColor = if (darkTheme) Color.parseColor("#0D172A") else Color.parseColor("#DCE7F5")
+        val botColor = if (darkTheme) Color.parseColor("#111F36") else Color.parseColor("#CBD9EC")
 
-        val step = 64f
-        var x = 0f
-        while (x <= w) {
-            canvas.drawLine(x, 0f, x, h, gridPaint)
-            x += step
+        skyPaint.shader = LinearGradient(
+            0f, 0f, 0f, h,
+            intArrayOf(topColor, midColor, botColor),
+            floatArrayOf(0f, 0.58f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(0f, 0f, w, h, skyPaint)
+
+        gridPaint.color = if (darkTheme) {
+            Color.argb(38, 56, 189, 248)
+        } else {
+            Color.argb(45, 37, 99, 235)
         }
-        var y = 0f
-        while (y <= h) {
-            canvas.drawLine(0f, y, w, y, gridPaint)
-            y += step
+        val step = 72f
+        var gx = 0f
+        while (gx <= w) {
+            canvas.drawLine(gx, 0f, gx, h * 0.72f, gridPaint)
+            gx += step
+        }
+        var gy = 0f
+        while (gy <= h * 0.72f) {
+            canvas.drawLine(0f, gy, w, gy, gridPaint)
+            gy += step
         }
 
-        val wavePath = Path()
-        val baseY = h * 0.24f
-        var wx = 0f
-        while (wx <= w) {
-            val wy = baseY + kotlin.math.sin((wx / w) * Math.PI * 3.0).toFloat() * 26f
-            if (wx == 0f) wavePath.moveTo(wx, wy) else wavePath.lineTo(wx, wy)
-            wx += 16f
+        val roadY = h * 0.89f
+        horizonGlowPaint.shader = RadialGradient(
+            w * 0.52f,
+            roadY - 26f,
+            w * 0.52f,
+            if (darkTheme) Color.argb(65, 37, 99, 235) else Color.argb(55, 59, 130, 246),
+            Color.TRANSPARENT,
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(0f, roadY - 190f, w, roadY + 40f, horizonGlowPaint)
+
+        carStrokePaint.color = if (darkTheme) {
+            Color.argb(120, 100, 116, 139)
+        } else {
+            Color.argb(120, 71, 85, 105)
         }
-        canvas.drawPath(wavePath, wavePaint)
+        canvas.drawLine(0f, roadY, w, roadY, carStrokePaint)
+
+        val carW = (w * 0.62f).coerceIn(200f, 520f)
+        val carH = carW * 0.27f
+        val startX = (w - carW) * 0.5f
+        val baseY = roadY - 4f
+
+        val rRearX = startX + carW * 0.03f
+        val rRearY = baseY - carH * 0.24f
+        val spoilerX = startX + carW * 0.01f
+        val spoilerY = baseY - carH * 0.92f
+        val roofPeakX = startX + carW * 0.34f
+        val roofPeakY = baseY - carH * 0.96f
+        val windshieldBaseX = startX + carW * 0.65f
+        val windshieldBaseY = baseY - carH * 0.54f
+        val hoodTipX = startX + carW * 0.97f
+        val hoodTipY = baseY - carH * 0.44f
+        val frontBottomX = startX + carW * 0.99f
+        val rearBottomX = startX + carW * 0.02f
+
+        val beamPath = Path().apply {
+            moveTo(hoodTipX - 4f, hoodTipY + 4f)
+            lineTo(w, roadY - carH * 0.42f)
+            lineTo(w, roadY)
+            lineTo(hoodTipX - 4f, baseY - carH * 0.14f)
+            close()
+        }
+        headlightBeamPaint.shader = LinearGradient(
+            hoodTipX, hoodTipY, w, roadY,
+            if (darkTheme) Color.argb(75, 186, 230, 253) else Color.argb(55, 59, 130, 246),
+            Color.TRANSPARENT,
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawPath(beamPath, headlightBeamPaint)
+
+        val bodyPath = Path().apply {
+            moveTo(rearBottomX, baseY - carH * 0.18f)
+            lineTo(rRearX, rRearY)
+            lineTo(spoilerX, spoilerY)
+            lineTo(spoilerX + carW * 0.07f, spoilerY - carH * 0.04f)
+            cubicTo(
+                roofPeakX - carW * 0.14f, roofPeakY,
+                roofPeakX + carW * 0.05f, roofPeakY,
+                windshieldBaseX, windshieldBaseY
+            )
+            lineTo(hoodTipX - carW * 0.04f, hoodTipY - carH * 0.04f)
+            quadraticTo(hoodTipX + 6f, hoodTipY + 2f, frontBottomX, baseY - carH * 0.16f)
+            lineTo(rearBottomX, baseY - carH * 0.18f)
+            close()
+        }
+
+        carBodyPaint.color = if (darkTheme) {
+            Color.argb(215, 15, 23, 42)
+        } else {
+            Color.argb(200, 30, 41, 59)
+        }
+        canvas.drawPath(bodyPath, carBodyPaint)
+
+        carStrokePaint.color = if (darkTheme) {
+            Color.argb(190, 148, 163, 184)
+        } else {
+            Color.argb(165, 51, 65, 85)
+        }
+        canvas.drawPath(bodyPath, carStrokePaint)
+
+        val creasePath = Path().apply {
+            moveTo(startX + carW * 0.12f, baseY - carH * 0.45f)
+            quadraticTo(startX + carW * 0.52f, baseY - carH * 0.48f, startX + carW * 0.90f, baseY - carH * 0.36f)
+        }
+        canvas.drawPath(creasePath, carStrokePaint)
+
+        val windowPath = Path().apply {
+            moveTo(startX + carW * 0.13f, baseY - carH * 0.52f)
+            lineTo(startX + carW * 0.15f, roofPeakY + carH * 0.08f)
+            lineTo(roofPeakX - carW * 0.02f, roofPeakY + carH * 0.07f)
+            lineTo(windshieldBaseX - carW * 0.04f, windshieldBaseY + carH * 0.03f)
+            close()
+        }
+        val windowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = if (darkTheme) Color.argb(150, 30, 58, 138) else Color.argb(120, 148, 163, 184)
+        }
+        canvas.drawPath(windowPath, windowPaint)
+
+        taillightPaint.color = Color.argb(225, 239, 68, 68)
+        canvas.drawRoundRect(
+            RectF(rRearX - 2f, rRearY - 4f, rRearX + carW * 0.045f, rRearY + carH * 0.16f),
+            6f, 6f, taillightPaint
+        )
+
+        headlightLampPaint.color = Color.argb(245, 224, 242, 254)
+        canvas.drawRoundRect(
+            RectF(hoodTipX - carW * 0.06f, hoodTipY, hoodTipX + 3f, hoodTipY + carH * 0.14f),
+            6f, 6f, headlightLampPaint
+        )
+
+        val wheelRadius = (carH * 0.34f).coerceIn(14f, 34f)
+        val rearWheelX = startX + carW * 0.22f
+        val frontWheelX = startX + carW * 0.77f
+        val wheelY = baseY - wheelRadius * 0.45f
+
+        wheelPaint.color = Color.parseColor("#090D16")
+        wheelRimPaint.color = if (darkTheme) Color.argb(210, 147, 197, 253) else Color.argb(200, 203, 213, 225)
+
+        for (wx in listOf(rearWheelX, frontWheelX)) {
+            canvas.drawCircle(wx, wheelY, wheelRadius, wheelPaint)
+            canvas.drawCircle(wx, wheelY, wheelRadius * 0.62f, wheelRimPaint)
+            canvas.drawCircle(wx, wheelY, wheelRadius * 0.22f, wheelRimPaint)
+        }
     }
 }
 
