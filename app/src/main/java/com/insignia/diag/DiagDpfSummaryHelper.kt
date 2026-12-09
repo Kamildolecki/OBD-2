@@ -21,7 +21,7 @@ class DiagDpfSummaryHelper(
         val egtC: Int?,
         val regenActive: Boolean,
         val activeElapsedLabel: String?,
-        val controller: DiagDpfController? = null
+        val historyEntries: List<String> = emptyList()
     )
 
     fun buildSummaryText(s: DpfSnapshot): String {
@@ -31,7 +31,6 @@ class DiagDpfSummaryHelper(
             s.regenActive -> "AKTYWNE"
             else -> "nieaktywne"
         }
-        val historyLines = extractHistoryLines(s.controller)
 
         return buildString {
             appendLine("=== RAPORT DPF — OPEL INSIGNIA A20DTH ($ts) ===")
@@ -44,41 +43,12 @@ class DiagDpfSummaryHelper(
             appendLine("Temperatura EGT: ${s.egtC?.let { "$it °C" } ?: "—"}")
             appendLine()
             appendLine("Ostatnie wypalania:")
-            if (historyLines.isEmpty()) {
+            if (s.historyEntries.isEmpty()) {
                 appendLine("• Brak zapisanych wpisów w historii lub brak dostępu do listy.")
             } else {
-                historyLines.take(5).forEach { appendLine("• $it") }
+                s.historyEntries.take(5).forEach { appendLine("• $it") }
             }
         }.trim()
-    }
-
-    private fun extractHistoryLines(controller: DiagDpfController?): List<String> {
-        if (controller == null) return emptyList()
-        val rawItems: Any? = runCatching {
-            val field = controller.javaClass.declaredFields.firstOrNull { f ->
-                List::class.java.isAssignableFrom(f.type)
-            }
-            if (field != null) {
-                field.isAccessible = true
-                field.get(controller)
-            } else {
-                val getter = controller.javaClass.methods.firstOrNull { m ->
-                    m.parameterCount == 0 && List::class.java.isAssignableFrom(m.returnType)
-                }
-                getter?.invoke(controller)
-            }
-        }.getOrNull()
-
-        val list = rawItems as? List<*> ?: return emptyList()
-        return list.mapNotNull { item ->
-            if (item == null) return@mapNotNull null
-            val formatted = runCatching {
-                item.javaClass.methods.firstOrNull { m ->
-                    m.parameterCount == 0 && m.name in listOf("toSummaryString", "formatLine", "toReadableString")
-                }?.invoke(item)?.toString()
-            }.getOrNull()
-            (formatted ?: item.toString()).trim().takeIf { it.isNotEmpty() }
-        }
     }
 
     fun showSummaryDialog(snapshot: DpfSnapshot) {
