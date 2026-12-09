@@ -543,6 +543,13 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    private fun openDpfAssistantDialog() {
+        dpfSummaryHelper.showSummaryDialog(
+            snapshot = buildDpfSnapshot(),
+            snapshotProvider = { buildDpfSnapshot() }
+        )
+    }
+
     private fun setupUiInteractions() {
         v<View>("btnToggleSettings")?.setOnClickListener {
             isSettingsExpanded = !isSettingsExpanded
@@ -668,11 +675,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         v<View>("cardDpfSoot")?.setOnClickListener {
-            dpfSummaryHelper.showSummaryDialog(buildDpfSnapshot())
+            openDpfAssistantDialog()
         }
 
         v<View>("cardDpfRegen")?.setOnClickListener {
-            dpfSummaryHelper.showSummaryDialog(buildDpfSnapshot())
+            openDpfAssistantDialog()
         }
 
         v<View>("btnToggleChartsSection")?.setOnClickListener {
