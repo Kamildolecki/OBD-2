@@ -40,10 +40,11 @@ object DiagObdLogCsvExporter {
     }
 
     fun exportToCsvFile(context: Context, rawLogText: String): File {
-        val dir = context.getExternalFilesDir(null) ?: context.filesDir
+        val dir = DiagPublicStorageHelper.getObdLogsFolder(context)
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
         val outFile = File(dir, "obd_logs_$stamp.csv")
         outFile.writeText(buildCsvFromRawText(rawLogText), Charsets.UTF_8)
+        DiagPublicStorageHelper.notifyFileCreated(context, outFile)
         return outFile
     }
 
