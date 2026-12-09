@@ -97,6 +97,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var modulesScanner: DiagModulesScanner
     private var tileEditor: DiagTileEditor? = null
     private lateinit var obdQueue: DiagObdQueue
+    private lateinit var logHelper: DiagObdLogHelper
 
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val clockHandler = Handler(Looper.getMainLooper())
@@ -280,6 +281,8 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+
+        logHelper = DiagObdLogHelper(v<TextView>("tvRawLog"))
 
         prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         loadPreferences()
@@ -698,6 +701,16 @@ class MainActivity : AppCompatActivity() {
             v<View>("layoutLogsSectionContent")?.let {
                 DiagUiHelpers.setPanelVisibilityAnimated(it, isLogsSectionExpanded)
             }
+        }
+
+        v<TextView>("tvRawLog")?.setOnClickListener {
+            val mode = logHelper.cycleFilter()
+            appendLog("Zmieniono filtr logów na: ${mode.label}")
+        }
+        v<TextView>("tvRawLog")?.setOnLongClickListener {
+            logHelper.clear()
+            logHelper.append("Wyczyszczono logi.")
+            true
         }
 
         v<View>("btnThemeAuto")?.setOnClickListener {
@@ -2297,12 +2310,20 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun appendLog(line: String) {
-        val logView = v<TextView>("tvRawLog") ?: return
-        val ts = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
-        val current = logView.text?.toString().orEmpty()
-        val nextLine = "[$ts] ℹ️ $line"
-        val combined = if (current.isBlank()) nextLine else "$current\n$nextLine"
-        val lines = combined.lines()
-        logView.text = if (lines.size > 120) lines.takeLast(120).joinToString("\n") else combined
+        val tag = when {
+            line.contains("ALERT", true) || line.contains("Błąd", true) || line.contains("ERROR", true) -> "⚠️"
+            line.contains("BT", true) || line.contains("ELM327", true) -> "🔌"
+            else -> "ℹ️"
+        }
+        if (::logHelper.isInitialized) {
+            logHelper.append(line, tag)
+        } else {
+            val logView = v<TextView>("tvRawLog") ?: return
+            val ts = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+            val current = logView.text?.toString().orEmpty()
+            val nextLine = "[$ts] $tag $line"
+            val combined = if (current.isBlank()) nextLine else "$current\n$nextLine"
+            logView.text = combined.lines().takeLast(120).joinToString("\n")
+        }
     }
 }
