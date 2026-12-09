@@ -124,10 +124,10 @@ class MainActivity : AppCompatActivity() {
     private var chartStyleMode: Int = 0
     private var soundVolumePct: Int = 100
 
-    // Stany rozwijanych sekcji i podgrup ustawień
+    // Stany rozwijanych sekcji i wsuwanych podgrup ustawień
     private var isSettingsExpanded = false
-    private var isThemeGroupExpanded = true
-    private var isSoundGroupExpanded = true
+    private var isThemeGroupExpanded = false
+    private var isSoundGroupExpanded = false
     private var isObdAlertsGroupExpanded = false
 
     private var isTripSectionExpanded = false
@@ -421,7 +421,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // Wsuwane podgrupy w Ustawieniach
         v<View>("btnToggleThemeGroup")?.setOnClickListener {
             isThemeGroupExpanded = !isThemeGroupExpanded
             v<TextView>("tvThemeGroupArrow")?.text = if (isThemeGroupExpanded) "▲" else "▼"
@@ -736,8 +735,10 @@ class MainActivity : AppCompatActivity() {
     private fun updateSoundControlsUi() {
         val dark = isDarkThemeActive()
         val enabled = soundController.soundsEnabled
-        val activeBlue = Color.parseColor(if (dark) "#2563EB" else "#1D4ED8")
-        val inactiveBg = Color.parseColor(if (dark) "#1E293B" else "#E5E7EB")
+        val activeBlue = "#2563EB"
+        val activeBorder = "#1D4ED8"
+        val inactiveBg = if (dark) "#1A2438" else "#F1F5F9"
+        val inactiveBorder = if (dark) "#2E3E5C" else "#CBD5E1"
         val inactiveText = Color.parseColor(if (dark) "#CBD5E1" else "#374151")
 
         v<TextView>("tvSoundSummarySub")?.text =
@@ -745,19 +746,31 @@ class MainActivity : AppCompatActivity() {
         v<TextView>("tvSoundVolumeLabel")?.text = "Głośność dźwięków: $soundVolumePct%"
 
         v<Button>("btnMuteSound")?.apply {
-            setBackgroundColor(if (!enabled) activeBlue else inactiveBg)
+            applyTintedRoundedSurface(
+                target = this,
+                fillHex = if (!enabled) activeBlue else inactiveBg,
+                strokeHex = if (!enabled) activeBorder else inactiveBorder,
+                radiusDp = 10f
+            )
             setTextColor(if (!enabled) Color.WHITE else inactiveText)
         }
         v<Button>("btnToggleSoundAlerts")?.apply {
-            setBackgroundColor(if (enabled) activeBlue else inactiveBg)
+            applyTintedRoundedSurface(
+                target = this,
+                fillHex = if (enabled) activeBlue else inactiveBg,
+                strokeHex = if (enabled) activeBorder else inactiveBorder,
+                radiusDp = 10f
+            )
             setTextColor(if (enabled) Color.WHITE else inactiveText)
         }
     }
 
     private fun updateThemeButtonsUi() {
         val dark = isDarkThemeActive()
-        val activeBlue = Color.parseColor(if (dark) "#2563EB" else "#1D4ED8")
-        val inactiveBg = Color.parseColor(if (dark) "#1E293B" else "#E5E7EB")
+        val activeBlue = "#2563EB"
+        val activeBorder = "#1D4ED8"
+        val inactiveBg = if (dark) "#1A2438" else "#F1F5F9"
+        val inactiveBorder = if (dark) "#2E3E5C" else "#CBD5E1"
         val inactiveText = Color.parseColor(if (dark) "#CBD5E1" else "#374151")
 
         val dayNightText = if (isAutoDaytimeNow()) "Dzień" else "Noc"
@@ -768,20 +781,21 @@ class MainActivity : AppCompatActivity() {
                 ThemeMode.DARK -> "Ciemny"
             }} · Auto: dzień 06:00–19:00, noc 19:00–06:00"
 
-        v<Button>("btnThemeLight")?.apply {
-            val sel = themeMode == ThemeMode.LIGHT
-            setBackgroundColor(if (sel) activeBlue else inactiveBg)
-            setTextColor(if (sel) Color.WHITE else inactiveText)
-        }
-        v<Button>("btnThemeDark")?.apply {
-            val sel = themeMode == ThemeMode.DARK
-            setBackgroundColor(if (sel) activeBlue else inactiveBg)
-            setTextColor(if (sel) Color.WHITE else inactiveText)
-        }
-        v<Button>("btnThemeAuto")?.apply {
-            val sel = themeMode == ThemeMode.AUTO
-            setBackgroundColor(if (sel) activeBlue else inactiveBg)
-            setTextColor(if (sel) Color.WHITE else inactiveText)
+        listOf(
+            "btnThemeLight" to ThemeMode.LIGHT,
+            "btnThemeDark" to ThemeMode.DARK,
+            "btnThemeAuto" to ThemeMode.AUTO
+        ).forEach { (id, mode) ->
+            v<Button>(id)?.apply {
+                val sel = themeMode == mode
+                applyTintedRoundedSurface(
+                    target = this,
+                    fillHex = if (sel) activeBlue else inactiveBg,
+                    strokeHex = if (sel) activeBorder else inactiveBorder,
+                    radiusDp = 10f
+                )
+                setTextColor(if (sel) Color.WHITE else inactiveText)
+            }
         }
     }
 
@@ -790,26 +804,30 @@ class MainActivity : AppCompatActivity() {
         v<View>("layoutDtcSensorsTab")?.visibility = if (isAllModulesTabSelected) View.GONE else View.VISIBLE
         v<View>("layoutAllModulesTab")?.visibility = if (isAllModulesTabSelected) View.VISIBLE else View.GONE
 
-        val activeBg = Color.parseColor(if (dark) "#2563EB" else "#1D4ED8")
-        val inactiveBg = Color.parseColor(if (dark) "#1E293B" else "#E5E7EB")
-        val activeText = Color.WHITE
+        val activeBg = "#2563EB"
+        val activeBorder = "#1D4ED8"
+        val inactiveBg = if (dark) "#1E293B" else "#E5E7EB"
+        val inactiveBorder = if (dark) "#334155" else "#CBD5E1"
         val inactiveText = Color.parseColor(if (dark) "#CBD5E1" else "#374151")
 
         v<Button>("btnTabDtcSensors")?.apply {
-            setBackgroundColor(if (!isAllModulesTabSelected) activeBg else inactiveBg)
-            setTextColor(if (!isAllModulesTabSelected) activeText else inactiveText)
+            val sel = !isAllModulesTabSelected
+            applyTintedRoundedSurface(this, if (sel) activeBg else inactiveBg, if (sel) activeBorder else inactiveBorder, 10f)
+            setTextColor(if (sel) Color.WHITE else inactiveText)
         }
         v<Button>("btnTabAllModules")?.apply {
-            setBackgroundColor(if (isAllModulesTabSelected) activeBg else inactiveBg)
-            setTextColor(if (isAllModulesTabSelected) activeText else inactiveText)
+            val sel = isAllModulesTabSelected
+            applyTintedRoundedSurface(this, if (sel) activeBg else inactiveBg, if (sel) activeBorder else inactiveBorder, 10f)
+            setTextColor(if (sel) Color.WHITE else inactiveText)
         }
     }
 
     private fun updateChartChipStyles() {
         val dark = isDarkThemeActive()
-        val activeBg = Color.parseColor(if (dark) "#2563EB" else "#1D4ED8")
-        val inactiveBg = Color.parseColor(if (dark) "#1E293B" else "#E5E7EB")
-        val activeText = Color.WHITE
+        val activeBg = "#2563EB"
+        val activeBorder = "#1D4ED8"
+        val inactiveBg = if (dark) "#1E293B" else "#E5E7EB"
+        val inactiveBorder = if (dark) "#334155" else "#CBD5E1"
         val inactiveText = Color.parseColor(if (dark) "#CBD5E1" else "#374151")
 
         val chipIds = listOf(
@@ -824,10 +842,15 @@ class MainActivity : AppCompatActivity() {
             "btnChartMaf" to ChartMetric.MAF
         )
         chipIds.forEach { (id, metric) ->
-            val selected = metric == selectedChartMetric
             v<Button>(id)?.apply {
-                setBackgroundColor(if (selected) activeBg else inactiveBg)
-                setTextColor(if (selected) activeText else inactiveText)
+                val selected = metric == selectedChartMetric
+                applyTintedRoundedSurface(
+                    target = this,
+                    fillHex = if (selected) activeBg else inactiveBg,
+                    strokeHex = if (selected) activeBorder else inactiveBorder,
+                    radiusDp = 10f
+                )
+                setTextColor(if (selected) Color.WHITE else inactiveText)
             }
         }
     }
@@ -910,6 +933,9 @@ class MainActivity : AppCompatActivity() {
         strokeWidthDp: Float = 1.5f
     ) {
         if (target == null) return
+        if (target is Button) {
+            target.backgroundTintList = null
+        }
         val density = resources.displayMetrics.density
         val drawable = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
@@ -940,7 +966,7 @@ class MainActivity : AppCompatActivity() {
         v<TextView>("tvSoundVolumeLabel")?.setTextColor(textPrimary)
 
         listOf(
-            "cardHeader", "layoutSettingsPanel", "cardRpm", "cardSpeed",
+            "cardHeader", "cardRpm", "cardSpeed",
             "cardTurbo", "cardVoltage", "cardFuelTank", "cardIntakeTemp",
             "cardInstantFuel", "cardTripCurrent", "cardLastTrip", "cardTripHistory",
             "cardOilDetail", "cardDpfSoot", "cardDpfRegen", "cardDpfDistance",
@@ -951,6 +977,59 @@ class MainActivity : AppCompatActivity() {
                 DiagUiHelpers.styleRoundedCard(it, Color.parseColor(bgCard), Color.parseColor(stroke), radiusDp = 16f)
             }
         }
+
+        // Szary panel główny ustawień
+        applyTintedRoundedSurface(
+            target = v<View>("layoutSettingsPanel"),
+            fillHex = if (dark) "#1E293B" else "#E5E7EB",
+            strokeHex = if (dark) "#334155" else "#CBD5E1",
+            radiusDp = 16f,
+            strokeWidthDp = 1.5f
+        )
+
+        // Wyraźny, zaokrąglony przycisk Ustawienia w nagłówku (jak podgrupy)
+        applyTintedRoundedSurface(
+            target = v<View>("btnToggleSettings"),
+            fillHex = if (dark) "#1E3A8A" else "#DBEAFE",
+            strokeHex = if (dark) "#60A5FA" else "#93C5FD",
+            radiusDp = 10f,
+            strokeWidthDp = 1.5f
+        )
+        v<TextView>("btnToggleSettings")?.setTextColor(Color.parseColor(if (dark) "#EFF6FF" else "#1E40AF"))
+
+        // Zaokrąglone elementy sekcji Bluetooth w ustawieniach
+        applyTintedRoundedSurface(
+            target = v<View>("tvSelectedBtDevice"),
+            fillHex = if (dark) "#0F172A" else "#F8FAFC",
+            strokeHex = if (dark) "#334155" else "#CBD5E1",
+            radiusDp = 10f,
+            strokeWidthDp = 1f
+        )
+        applyTintedRoundedSurface(
+            target = v<View>("btnSelectBtDevice"),
+            fillHex = if (dark) "#1E3A8A" else "#DBEAFE",
+            strokeHex = if (dark) "#60A5FA" else "#93C5FD",
+            radiusDp = 10f,
+            strokeWidthDp = 1.5f
+        )
+        v<Button>("btnSelectBtDevice")?.setTextColor(Color.parseColor(if (dark) "#EFF6FF" else "#1D4ED8"))
+
+        applyTintedRoundedSurface(
+            target = v<View>("btnDisconnectBtQuick"),
+            fillHex = if (dark) "#334155" else "#F8FAFC",
+            strokeHex = if (dark) "#475569" else "#CBD5E1",
+            radiusDp = 10f,
+            strokeWidthDp = 1.5f
+        )
+        v<Button>("btnDisconnectBtQuick")?.setTextColor(Color.parseColor(if (dark) "#F1F5F9" else "#334155"))
+
+        applyTintedRoundedSurface(
+            target = v<View>("tvDayNightBadge"),
+            fillHex = if (dark) "#0F172A" else "#F8FAFC",
+            strokeHex = if (dark) "#334155" else "#CBD5E1",
+            radiusDp = 10f,
+            strokeWidthDp = 1f
+        )
 
         // Kolory rozwijanych grup na stronie głównej
         applyTintedRoundedSurface(
@@ -988,10 +1067,10 @@ class MainActivity : AppCompatActivity() {
         listOf("btnToggleThemeGroup", "btnToggleSoundGroup", "btnToggleObdAlertsGroup").forEach { id ->
             applyTintedRoundedSurface(
                 target = v<View>(id),
-                fillHex = if (dark) "#1A2438" else "#F8FAFC",
-                strokeHex = if (dark) "#2E3E5C" else "#E2E8F0",
+                fillHex = if (dark) "#0F172A" else "#F8FAFC",
+                strokeHex = if (dark) "#334155" else "#CBD5E1",
                 radiusDp = 10f,
-                strokeWidthDp = 1f
+                strokeWidthDp = 1.2f
             )
         }
 
@@ -1020,8 +1099,16 @@ class MainActivity : AppCompatActivity() {
         v<TextView>("tvAlertVoltageValue")?.text =
             "${"%.1f".format(alertVoltageMin).replace('.', ',')} V"
 
-        v<Button>("btnToggleChartStyle")?.text =
-            if (chartStyleMode == 0) "Wykresy: Linia" else "Wykresy: Słupek"
+        v<Button>("btnToggleChartStyle")?.apply {
+            text = if (chartStyleMode == 0) "Wykresy: Linia" else "Wykresy: Słupek"
+            applyTintedRoundedSurface(
+                target = this,
+                fillHex = if (dark) "#1E3A8A" else "#DBEAFE",
+                strokeHex = if (dark) "#60A5FA" else "#93C5FD",
+                radiusDp = 10f
+            )
+            setTextColor(Color.parseColor(if (dark) "#EFF6FF" else "#1D4ED8"))
+        }
 
         updateThemeButtonsUi()
         updateSoundControlsUi()
@@ -1772,12 +1859,28 @@ class MainActivity : AppCompatActivity() {
         v<TextView>("tvBtPanelStatus")?.apply {
             text = "● $statusLabel"
             setTextColor(Color.parseColor(if (connected) "#16A34A" else "#DC2626"))
-            setBackgroundColor(Color.parseColor(if (connected) "#DCFCE7" else "#FEF2F2"))
+            applyTintedRoundedSurface(
+                target = this,
+                fillHex = if (connected) "#DCFCE7" else "#FEF2F2",
+                strokeHex = if (connected) "#86EFAC" else "#FECACA",
+                radiusDp = 10f,
+                strokeWidthDp = 1f
+            )
         }
         v<TextView>("tvDayNightBadge")?.text =
             if (isAutoDaytimeNow()) "☀️ Auto (Dzień)" else "🌙 Auto (Noc)"
 
-        v<Button>("btnConnectBt")?.text = if (connected) "• POŁĄCZONO" else "• POŁĄCZ BT"
+        v<Button>("btnConnectBt")?.apply {
+            text = if (connected) "• POŁĄCZONO" else "• POŁĄCZ BT"
+            applyTintedRoundedSurface(
+                target = this,
+                fillHex = if (connected) "#16A34A" else "#F59E0B",
+                strokeHex = if (connected) "#15803D" else "#D97706",
+                radiusDp = 10f,
+                strokeWidthDp = 1.5f
+            )
+            setTextColor(Color.WHITE)
+        }
         v<Button>("btnScanModules")?.isEnabled = connected && !modulesScanner.isScanningModules
 
         notifierAndExport.updateLiveConnectionNotification(
