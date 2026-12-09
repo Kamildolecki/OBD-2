@@ -2020,21 +2020,39 @@ class MainActivity : AppCompatActivity() {
         val voltage = parseVoltageResponse(obdQueue.responseFor("voltage")) ?: lastVoltageV
         val oilTemp = parsePid0105Temp(obdQueue.responseFor("oil")) ?: lastOilTempC
 
+        val raw1154 = obdQueue.responseFor("did_1154")
+        val raw1155 = obdQueue.responseFor("did_1155")
+        val raw1130 = obdQueue.responseFor("did_1130")
+        val raw1152 = obdQueue.responseFor("did_1152")
+        val raw1121 = obdQueue.responseFor("did_1121")
+        val raw3201 = obdQueue.responseFor("did_3201")
+        val raw3202 = obdQueue.responseFor("did_3202")
+        val raw3210 = obdQueue.responseFor("did_3210")
+        val raw3220 = obdQueue.responseFor("did_3220")
+
         val didPairs = listOf(
-            "221154" to obdQueue.responseFor("did_1154"),
-            "221155" to obdQueue.responseFor("did_1155"),
-            "221130" to obdQueue.responseFor("did_1130"),
-            "221152" to obdQueue.responseFor("did_1152"),
-            "221121" to obdQueue.responseFor("did_1121"),
-            "223201" to obdQueue.responseFor("did_3201"),
-            "223202" to obdQueue.responseFor("did_3202"),
-            "223210" to obdQueue.responseFor("did_3210"),
-            "223220" to obdQueue.responseFor("did_3220")
+            "221154" to raw1154,
+            "221155" to raw1155,
+            "221130" to raw1130,
+            "221152" to raw1152,
+            "221121" to raw1121,
+            "223201" to raw3201,
+            "223202" to raw3202,
+            "223210" to raw3210,
+            "223220" to raw3220
         )
 
-        val sootPct = lastSootPercent
+        val b1155 = parseMode22FirstByte(raw1155, "1155")
+        val b1154 = parseMode22FirstByte(raw1154, "1154")
+        val b1152 = parseMode22FirstByte(raw1152, "1152")
+
+        val sootPct = when {
+            b1155 != null && b1155 in 0..100 -> b1155
+            b1154 != null && b1154 in 0..100 -> b1154
+            else -> lastSootPercent
+        }
         val egtC = lastEgtC
-        val diffKpa = lastDpfDiffKpa
+        val diffKpa = b1152 ?: lastDpfDiffKpa
 
         if (voltage != null && voltage > 7.0) {
             minCrankVoltageV = minOf(minCrankVoltageV ?: voltage, voltage)
