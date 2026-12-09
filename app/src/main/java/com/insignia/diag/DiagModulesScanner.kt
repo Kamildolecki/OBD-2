@@ -38,14 +38,20 @@ internal class DiagModulesScanner(
     var isScanningModules: Boolean = false
         private set
 
+    private inline fun <reified T : View> findOptionalView(resName: String): T? {
+        val id = context.resources.getIdentifier(resName, "id", context.packageName)
+        if (id == 0) return null
+        return activity.findViewById(id) as? T
+    }
+
     private val layoutModulesGrid: LinearLayout?
-        get() = activity.findViewById(R.id.layoutModulesGrid)
+        get() = findOptionalView("layoutModulesGrid")
 
     private val btnScanModules: Button?
-        get() = activity.findViewById(R.id.btnScanModules)
+        get() = findOptionalView("btnScanModules")
 
     private val tvModulesSummary: TextView?
-        get() = activity.findViewById(R.id.tvModulesSummary)
+        get() = findOptionalView("tvModulesSummary")
 
     fun buildModuleCards() {
         val grid = layoutModulesGrid ?: return
@@ -211,11 +217,10 @@ internal class DiagModulesScanner(
             isScanningModules = false
             withContext(Dispatchers.Main) {
                 btnScanModules?.isEnabled = isConnected()
-                if (respondedCount == 0 && !isConnected()) {
-                    tvModulesSummary?.text = "Skan przerwany — brak połączenia"
+                tvModulesSummary?.text = if (respondedCount == 0 && !isConnected()) {
+                    "Skan przerwany — brak połączenia"
                 } else {
-                    tvModulesSummary?.text =
-                        "Gotowe: aktywne $respondedCount/${VEHICLE_MODULES.size} · Moduły z DTC: $dtcModulesCount"
+                    "Gotowe: aktywne $respondedCount/${VEHICLE_MODULES.size} · Moduły z DTC: $dtcModulesCount"
                 }
             }
             onLog("Zakończono skan modułów: aktywne $respondedCount/${VEHICLE_MODULES.size}, z DTC: $dtcModulesCount.")
@@ -259,26 +264,26 @@ internal class DiagModulesScanner(
         var anyPositiveReply = false
 
         val probeResp = runCmd(spec.probeCmd, 600L)
-        if (hasPositiveObdHex(probeResp)) {
+        if (hasPositiveReply(probeResp)) {
             anyPositiveReply = true
         }
 
         val mode03Resp = runCmd("03", 650L)
-        if (hasPositiveObdHex(mode03Resp, "43")) {
+        if (hasPositiveReply(mode03Resp, 0x43)) {
             anyPositiveReply = true
-            dtcCodes.addAll(extractObdDtcCodes(mode03Resp))
+            dtcCodes.addAll(ObdParsers.parseStandardDtcCodes(mode03Resp))
         }
 
         val mode07Resp = runCmd("07", 650L)
-        if (hasPositiveObdHex(mode07Resp, "47")) {
+        if (hasPositiveReply(mode07Resp, 0x47)) {
             anyPositiveReply = true
-            dtcCodes.addAll(extractObdDtcCodes(mode07Resp))
+            dtcCodes.addAll(ObdParsers.parseStandardDtcCodes(mode07Resp))
         }
 
         val mode0aResp = runCmd("0A", 650L)
-        if (hasPositiveObdHex(mode0aResp, "4A")) {
+        if (hasPositiveReply(mode0aResp, 0x4A)) {
             anyPositiveReply = true
-            dtcCodes.addAll(extractObdDtcCodes(mode0aResp))
+            dtcCodes.addAll(ObdParsers.parseStandardDtcCodes(mode0aResp))
         }
 
         val rtt = (SystemClock.elapsedRealtime() - startMs).coerceAtLeast(1L)
@@ -311,9 +316,7 @@ internal class DiagModulesScanner(
         )
     }
 
-    private fun hasPositiveObdHex(response: String, expectedPrefix: String? = null): Boolean {
-        val cleaned = response.uppercase().replace(Regex("[^0-9A-F]"), "")
-        if (cleaned.isEmpty()) return false
+    private fun hasPositiveReply(response: String, expectedService: Int? = null): Boolean {
         if (response.contains("NO DATA", ignoreCase = true) ||
             response.contains("ERROR", ignoreCase = true) ||
             response.contains("UNABLE TO CONNECT", ignoreCase = true) ||
@@ -321,39 +324,12 @@ internal class DiagModulesScanner(
         ) {
             return false
         }
-        if (expectedPrefix != null) {
-            return cleaned.contains(expectedPrefix.uppercase())
+        val bytes = ObdParsers.extractHexBytes(response)
+        if (bytes.isEmpty()) return false
+        if (expectedService != null) {
+            return bytes.any { it == expectedService }
         }
-        return Regex("(41|43|47|4A|61|62|7F)").containsMatchIn(cleaned) && !cleaned.startsWith("7F")
-    }
-
-    private fun extractObdDtcCodes(response: String): List<String> {
-        val hex = response.uppercase().replace(Regex("[^0-9A-F]"), "")
-        if (hex.length < 6) return emptyList()
-        val payload = if (hex.startsWith("43") || hex.startsWith("47") || hex.startsWith("4A")) {
-            hex.drop(2)
-        } else {
-            hex
-        }
-        val codes = mutableListOf<String>()
-        var i = 0
-        while (i + 3 < payload.length) {
-            val pair = payload.substring(i, i + 4)
-            if (pair != "0000") {
-                val firstNibble = pair[0].digitToIntOrNull(16) ?: 0
-                val prefixChar = when ((firstNibble shr 2) and 0x03) {
-                    0 -> 'P'
-                    1 -> 'C'
-                    2 -> 'B'
-                    else -> 'U'
-                }
-                val secondDigit = firstNibble and 0x03
-                val rest = pair.substring(1)
-                codes.add("$prefixChar$secondDigit$rest")
-            }
-            i += 4
-        }
-        return codes.distinct()
+        return bytes.any { it in listOf(0x41, 0x42, 0x43, 0x47, 0x4A, 0x61, 0x62) }
     }
 
     private fun styleModuleCard(
