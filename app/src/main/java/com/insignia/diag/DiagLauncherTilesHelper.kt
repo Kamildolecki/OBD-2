@@ -17,6 +17,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -57,6 +58,7 @@ class DiagLauncherTilesHelper(
     private var dragOriginRawX = 0f
     private var dragOriginRawY = 0f
     private var lastSwapTimeMs = 0L
+    private var preDrawListener: ViewTreeObserver.OnPreDrawListener? = null
 
     fun isEditMode(): Boolean = editMode
 
@@ -65,6 +67,7 @@ class DiagLauncherTilesHelper(
         insertToolbarBefore: View?,
         resolveView: (String) -> View?
     ) {
+        detachPreDrawListener()
         rootHost = hostContainer
         viewsByName.clear()
         hiddenNames.clear()
@@ -87,7 +90,28 @@ class DiagLauncherTilesHelper(
         ensureToolbar(hostContainer, insertToolbarBefore)
         applySavedOrder()
         applyHiddenVisibility()
+        installPreDrawListener(hostContainer)
         refreshTheme()
+    }
+
+    private fun installPreDrawListener(host: ViewGroup) {
+        val listener = ViewTreeObserver.OnPreDrawListener {
+            if (editMode) {
+                syncMinusBadgePositions()
+            }
+            true
+        }
+        preDrawListener = listener
+        host.viewTreeObserver.addOnPreDrawListener(listener)
+    }
+
+    private fun detachPreDrawListener() {
+        val host = rootHost ?: return
+        val listener = preDrawListener ?: return
+        if (host.viewTreeObserver.isAlive) {
+            host.viewTreeObserver.removeOnPreDrawListener(listener)
+        }
+        preDrawListener = null
     }
 
     private fun disableConflictingLongClick(view: View) {
@@ -103,7 +127,7 @@ class DiagLauncherTilesHelper(
     @SuppressLint("ClickableViewAccessibility")
     private fun setupTileGestures(name: String, view: View) {
         val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
-        val longPressMs = ViewConfiguration.getLongPressTimeout().toLong().coerceAtMost(420L)
+        val longPressMs = 440L
 
         var downRawX = 0f
         var downRawY = 0f
@@ -111,7 +135,7 @@ class DiagLauncherTilesHelper(
         var enteredEditOnHold = false
 
         val holdRunnable = Runnable {
-            if (!movedTooFar && name !in hiddenNames) {
+            if (!movedTooFar && name !in hiddenNames && view.visibility == View.VISIBLE) {
                 enteredEditOnHold = true
                 runCatching {
                     view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
@@ -181,7 +205,7 @@ class DiagLauncherTilesHelper(
     }
 
     private fun beginDrag(name: String, view: View, rawX: Float, rawY: Float) {
-        if (name in hiddenNames) return
+        if (name in hiddenNames || view.visibility != View.VISIBLE) return
         draggingName = name
         draggingView = view
         dragOriginRawX = rawX - view.translationX
@@ -195,8 +219,8 @@ class DiagLauncherTilesHelper(
         minusBadges[name]?.bringToFront()
 
         view.animate()
-            .scaleX(1.04f)
-            .scaleY(1.04f)
+            .scaleX(1.05f)
+            .scaleY(1.05f)
             .alpha(0.96f)
             .setDuration(100L)
             .start()
@@ -214,7 +238,7 @@ class DiagLauncherTilesHelper(
         syncMinusBadgePositions()
 
         val now = System.currentTimeMillis()
-        if (now - lastSwapTimeMs < 110L) return
+        if (now - lastSwapTimeMs < 115L) return
 
         val targetName = hitTestOtherTile(name, rawX.toInt(), rawY.toInt()) ?: return
         lastSwapTimeMs = now
@@ -318,7 +342,7 @@ class DiagLauncherTilesHelper(
                     otherView.animate()
                         .translationX(0f)
                         .translationY(0f)
-                        .setDuration(165L)
+                        .setDuration(170L)
                         .withEndAction { syncMinusBadgePositions() }
                         .start()
                 }
@@ -341,7 +365,7 @@ class DiagLauncherTilesHelper(
             val startAlpha = view.alpha
 
             ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = 175L
+                duration = 185L
                 addUpdateListener { anim ->
                     val f = anim.animatedValue as Float
                     view.translationX = startTx * (1f - f)
@@ -360,7 +384,7 @@ class DiagLauncherTilesHelper(
                         view.alpha = 1f
                         view.elevation = 0f
                         syncMinusBadgePositions()
-                        if (editMode && name != null && name !in hiddenNames) {
+                        if (editMode && name != null && name !in hiddenNames && view.visibility == View.VISIBLE) {
                             startJiggleForTile(name, view, 0)
                         }
                     }
@@ -373,7 +397,6 @@ class DiagLauncherTilesHelper(
             toolbarStatusTv?.text = "Tryb edycji · − ukrywa · przeciągnij, aby zmienić"
         }
         onLayoutUpdated?.invoke()
-        rootHost?.post { syncMinusBadgePositions() }
     }
 
     fun setEditMode(enabled: Boolean) {
@@ -414,7 +437,7 @@ class DiagLauncherTilesHelper(
                 setTypeface(typeface, Typeface.BOLD)
                 setTextColor(Color.WHITE)
                 gravity = Gravity.CENTER
-                elevation = 32f
+                elevation = 36f
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
                     setColor(Color.parseColor("#DC2626"))
@@ -423,7 +446,9 @@ class DiagLauncherTilesHelper(
                 val size = dp(24f)
                 layoutParams = ViewGroup.LayoutParams(size, size)
                 setOnClickListener {
-                    hideTile(name)
+                    if (editMode && draggingView == null) {
+                        hideTile(name)
+                    }
                 }
                 host.addView(this)
                 minusBadges[name] = this
@@ -433,7 +458,6 @@ class DiagLauncherTilesHelper(
         }
 
         host.post { syncMinusBadgePositions() }
-        host.postDelayed({ syncMinusBadgePositions() }, 60L)
     }
 
     private fun hideAllMinusBadges() {
@@ -449,7 +473,7 @@ class DiagLauncherTilesHelper(
         val hostLoc = IntArray(2).also { host.getLocationOnScreen(it) }
         val density = context.resources.displayMetrics.density
         val sizePx = (24f * density).toInt()
-        val offsetPx = (6f * density).toInt()
+        val insetPx = (5f * density).toInt()
 
         viewsByName.forEach { (name, tile) ->
             val badge = minusBadges[name] ?: return@forEach
@@ -459,8 +483,8 @@ class DiagLauncherTilesHelper(
             }
             val tileLoc = IntArray(2).also { tile.getLocationOnScreen(it) }
             val tileW = (tile.width * tile.scaleX).toInt()
-            val targetX = (tileLoc[0] - hostLoc[0] + tileW - sizePx + offsetPx).toFloat()
-            val targetY = (tileLoc[1] - hostLoc[1] - offsetPx).toFloat()
+            val targetX = (tileLoc[0] - hostLoc[0] + tileW - sizePx - insetPx).toFloat()
+            val targetY = (tileLoc[1] - hostLoc[1] + insetPx).toFloat()
             badge.x = targetX
             badge.y = targetY
             badge.visibility = View.VISIBLE
@@ -485,7 +509,6 @@ class DiagLauncherTilesHelper(
 
         onLayoutUpdated?.invoke()
         rootHost?.post { syncMinusBadgePositions() }
-        rootHost?.postDelayed({ syncMinusBadgePositions() }, 70L)
         onLog?.invoke("Ukryto kafelek.")
     }
 
@@ -542,11 +565,11 @@ class DiagLauncherTilesHelper(
     private fun startJiggleForTile(name: String, view: View, index: Int) {
         wiggles[name]?.cancel()
         val dir = if (index % 2 == 0) 1f else -1f
-        wiggles[name] = ObjectAnimator.ofFloat(view, View.ROTATION, -1.5f * dir, 1.5f * dir).apply {
-            duration = 155L
+        wiggles[name] = ObjectAnimator.ofFloat(view, View.ROTATION, -2.2f * dir, 2.2f * dir).apply {
+            duration = 145L
             repeatMode = ValueAnimator.REVERSE
             repeatCount = ValueAnimator.INFINITE
-            startDelay = (index * 20L).coerceAtMost(140L)
+            startDelay = (index * 20L).coerceAtMost(120L)
             start()
         }
     }
