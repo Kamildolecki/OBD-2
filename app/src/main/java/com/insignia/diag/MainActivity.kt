@@ -827,10 +827,13 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun applyDarkThemeTextFix(dark: Boolean) {
-        if (!dark) return
-        val brightText = Color.parseColor("#F8FAFC")
-        val mutedBright = Color.parseColor("#CBD5E1")
+    private fun applyThemeAdaptiveTextAndFrames(dark: Boolean) {
+        val bannerTitleHex = if (dark) "#F8FAFC" else "#0F172A"
+        val bannerArrowHex = if (dark) "#E2E8F0" else "#334155"
+        val valueColor = Color.parseColor(if (dark) "#F8FAFC" else "#0F172A")
+        val subColor = Color.parseColor(if (dark) "#CBD5E1" else "#475569")
+        val cardBgHex = if (dark) "#131A2A" else "#FFFFFF"
+        val cardFrameHex = if (dark) "#475569" else "#94A3B8"
 
         listOf(
             "btnToggleDpfSection",
@@ -842,8 +845,41 @@ class MainActivity : AppCompatActivity() {
         ).forEach { id ->
             tintSectionBannerText(
                 bannerView = v<View>(id),
-                titleColorHex = "#F8FAFC",
-                arrowColorHex = "#E2E8F0"
+                titleColorHex = bannerTitleHex,
+                arrowColorHex = bannerArrowHex
+            )
+        }
+
+        // Jednolita, wyraźna ramka na każdym kafelku jak w kafelkach temperatury
+        listOf(
+            "cardRpm", "cardSpeed",
+            "cardTurbo", "cardVoltage", "cardFuelTank", "cardIntakeTemp",
+            "cardInstantFuel", "cardTripCurrent", "cardLastTrip", "cardTripHistory",
+            "cardOilDetail", "cardDpfSoot", "cardDpfRegen", "cardDpfDistance",
+            "cardDpfTemp", "cardDpfDiff"
+        ).forEach { id ->
+            applyTintedRoundedSurface(
+                target = v<View>(id),
+                fillHex = cardBgHex,
+                strokeHex = cardFrameHex,
+                radiusDp = 16f,
+                strokeWidthDp = 1.5f
+            )
+        }
+
+        // Ponowne nałożenie ramki termicznej dla płynu i oleju, aby zachowały własny akcent kolorystyczny
+        v<View>("cardCoolant")?.let {
+            DiagUiHelpers.applyThermalAccentToCard(
+                it,
+                DiagUiHelpers.coolantColorForTemp(lastCoolantC, alertCoolantC, dark),
+                dark
+            )
+        }
+        v<View>("cardOilTemp")?.let {
+            DiagUiHelpers.applyThermalAccentToCard(
+                it,
+                DiagUiHelpers.oilColorForTemp(lastOilTempC, alertOilC, dark),
+                dark
             )
         }
 
@@ -865,7 +901,7 @@ class MainActivity : AppCompatActivity() {
             "tvMinCrankVoltage",
             "tvElmPerfStats"
         ).forEach { id ->
-            v<TextView>(id)?.setTextColor(brightText)
+            v<TextView>(id)?.setTextColor(valueColor)
         }
 
         listOf(
@@ -874,25 +910,25 @@ class MainActivity : AppCompatActivity() {
             "tvSelectedChartStats",
             "tvSelectedChartMinMax"
         ).forEach { id ->
-            v<TextView>(id)?.setTextColor(mutedBright)
+            v<TextView>(id)?.setTextColor(subColor)
         }
 
         v<TextView>("tvSelectedBtDevice")?.apply {
-            setTextColor(brightText)
+            setTextColor(valueColor)
             applyTintedRoundedSurface(
                 target = this,
-                fillHex = "#0F172A",
-                strokeHex = "#475569",
+                fillHex = if (dark) "#0F172A" else "#F8FAFC",
+                strokeHex = if (dark) "#475569" else "#94A3B8",
                 radiusDp = 10f,
                 strokeWidthDp = 1.2f
             )
         }
         v<TextView>("tvDayNightBadge")?.apply {
-            setTextColor(Color.parseColor("#FDE047"))
+            setTextColor(Color.parseColor(if (dark) "#FDE047" else "#92400E"))
             applyTintedRoundedSurface(
                 target = this,
-                fillHex = "#0F172A",
-                strokeHex = "#475569",
+                fillHex = if (dark) "#0F172A" else "#FEF9C3",
+                strokeHex = if (dark) "#475569" else "#EAB308",
                 radiusDp = 10f,
                 strokeWidthDp = 1.2f
             )
@@ -908,13 +944,13 @@ class MainActivity : AppCompatActivity() {
             v<View>(id)?.let { btnView ->
                 applyTintedRoundedSurface(
                     target = btnView,
-                    fillHex = "#1E293B",
-                    strokeHex = "#64748B",
+                    fillHex = if (dark) "#1E293B" else "#F1F5F9",
+                    strokeHex = if (dark) "#64748B" else "#94A3B8",
                     radiusDp = 10f,
                     strokeWidthDp = 1.2f
                 )
                 if (btnView is TextView) {
-                    btnView.setTextColor(brightText)
+                    btnView.setTextColor(valueColor)
                 }
             }
         }
@@ -1138,7 +1174,7 @@ class MainActivity : AppCompatActivity() {
         val dark = isDarkThemeActive()
         val bgScreen = Color.parseColor(if (dark) "#0B0F17" else "#F3F4F6")
         val bgCard = if (dark) "#131A2A" else "#FFFFFF"
-        val stroke = if (dark) "#263248" else "#E5E7EB"
+        val stroke = if (dark) "#475569" else "#94A3B8"
         val textPrimary = Color.parseColor(if (dark) "#F9FAFB" else "#111827")
         val accent = Color.parseColor(if (dark) "#38BDF8" else "#2563EB")
 
@@ -1166,7 +1202,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // Wyraźniejszy, ciemniejszy szary dla panelu ustawień
         applyTintedRoundedSurface(
             target = v<View>("layoutSettingsPanel"),
             fillHex = if (dark) "#1E293B" else "#CBD5E1",
@@ -1175,7 +1210,6 @@ class MainActivity : AppCompatActivity() {
             strokeWidthDp = 1.5f
         )
 
-        // Wyraźny, zaokrąglony przycisk Ustawienia w nagłówku
         applyTintedRoundedSurface(
             target = v<View>("btnToggleSettings"),
             fillHex = if (dark) "#1E3A8A" else "#DBEAFE",
@@ -1185,7 +1219,6 @@ class MainActivity : AppCompatActivity() {
         )
         v<TextView>("btnToggleSettings")?.setTextColor(Color.parseColor(if (dark) "#EFF6FF" else "#1E40AF"))
 
-        // Zaokrąglone elementy sekcji Bluetooth w ustawieniach
         applyTintedRoundedSurface(
             target = v<View>("tvSelectedBtDevice"),
             fillHex = if (dark) "#0F172A" else "#F8FAFC",
@@ -1219,39 +1252,37 @@ class MainActivity : AppCompatActivity() {
             strokeWidthDp = 1f
         )
 
-        // Kolory rozwijanych grup na stronie głównej
         applyTintedRoundedSurface(
             target = v<View>("btnToggleDpfSection"),
             fillHex = if (dark) "#0F2942" else "#E0F2FE",
-            strokeHex = if (dark) "#1D4ED8" else "#BAE6FD"
+            strokeHex = if (dark) "#1D4ED8" else "#7DD3FC"
         )
         applyTintedRoundedSurface(
             target = v<View>("btnToggleTripSection"),
             fillHex = if (dark) "#2E260C" else "#FEF9C3",
-            strokeHex = if (dark) "#A16207" else "#FEF08A"
+            strokeHex = if (dark) "#A16207" else "#FDE047"
         )
         applyTintedRoundedSurface(
             target = v<View>("btnToggleOilSection"),
             fillHex = if (dark) "#331B0B" else "#FFEDD5",
-            strokeHex = if (dark) "#C2410C" else "#FED7AA"
+            strokeHex = if (dark) "#C2410C" else "#FDBA74"
         )
         applyTintedRoundedSurface(
             target = v<View>("btnToggleModulesSection"),
             fillHex = if (dark) "#241438" else "#F3E8FF",
-            strokeHex = if (dark) "#7E22CE" else "#E9D5FF"
+            strokeHex = if (dark) "#7E22CE" else "#D8B4FE"
         )
         applyTintedRoundedSurface(
             target = v<View>("btnToggleChartsSection"),
             fillHex = if (dark) "#0E2439" else "#E8F1FE",
-            strokeHex = if (dark) "#0284C7" else "#BFDBFE"
+            strokeHex = if (dark) "#0284C7" else "#93C5FD"
         )
         applyTintedRoundedSurface(
             target = v<View>("btnToggleLogsSection"),
             fillHex = if (dark) "#131A2A" else "#FFFFFF",
-            strokeHex = if (dark) "#263248" else "#E5E7EB"
+            strokeHex = if (dark) "#475569" else "#94A3B8"
         )
 
-        // Niebieskie zakładki w panelu ustawień
         listOf("btnToggleThemeGroup", "btnToggleSoundGroup", "btnToggleObdAlertsGroup").forEach { id ->
             styleBlueSettingsTab(v<View>(id), dark)
         }
@@ -1298,7 +1329,7 @@ class MainActivity : AppCompatActivity() {
         updateDiagnosticsSubTabUi()
         updateChartChipStyles()
         refreshSelectedChartView()
-        applyDarkThemeTextFix(dark)
+        applyThemeAdaptiveTextAndFrames(dark)
 
         dpfController.updateStatsUi()
         tripController.updateTripUi()
