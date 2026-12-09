@@ -22,8 +22,8 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.text.InputType
-import android.view.Gravity
 import android.view.KeyEvent
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -475,6 +475,7 @@ class MainActivity : AppCompatActivity() {
 
         setupUiInteractions()
         attachDpfScanButton()
+        attachObdLogCsvButton()
         applyThemeNow()
         updateSelectedDeviceLabel()
         updateConnectionUi(connected = false, statusLabel = "Nie połączono")
@@ -638,7 +639,7 @@ class MainActivity : AppCompatActivity() {
         val diagContent = v<LinearLayout>("layoutModulesSectionContent")
         val allModulesTab = v<LinearLayout>("layoutAllModulesTab")
         val dark = isDarkThemeActive()
-        val accentHex = if (dark) "#2563EB" else "#2563EB"
+        val accentHex = "#2563EB"
         val strokeHex = if (dark) "#60A5FA" else "#1D4ED8"
         val density = resources.displayMetrics.density
 
@@ -694,6 +695,81 @@ class MainActivity : AppCompatActivity() {
             }
             dpfContent.addView(btnTop, 0)
         }
+    }
+
+    private fun attachObdLogCsvButton() {
+        val logsContent = v<LinearLayout>("layoutLogsSectionContent") ?: return
+        val rawLogView = v<TextView>("tvRawLog") ?: return
+        val dark = isDarkThemeActive()
+        val density = resources.displayMetrics.density
+
+        val existingBar = logsContent.findViewWithTag<LinearLayout>("bar_obd_log_csv")
+        val btnCsv: Button
+        val btnShare: Button
+
+        if (existingBar == null) {
+            val bar = LinearLayout(this).apply {
+                tag = "bar_obd_log_csv"
+                orientation = LinearLayout.HORIZONTAL
+                weightSum = 2f
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    bottomMargin = (8f * density).toInt()
+                }
+            }
+
+            btnCsv = Button(this).apply {
+                tag = "btn_export_obd_csv"
+                text = "📊 EKSPORTUJ LOGI CSV"
+                textSize = 11.5f
+                isAllCaps = true
+                minHeight = (40f * density).toInt()
+                setOnClickListener {
+                    val currentText = rawLogView.text?.toString().orEmpty()
+                    val file = DiagObdLogCsvExporter.exportToCsvFile(this@MainActivity, currentText)
+                    appendLog("Wyeksportowano główne logi OBD do CSV: ${file.name}")
+                }
+            }
+
+            btnShare = Button(this).apply {
+                tag = "btn_share_obd_csv"
+                text = "📤 WYŚLIJ CSV"
+                textSize = 11.5f
+                isAllCaps = true
+                minHeight = (40f * density).toInt()
+                setOnClickListener {
+                    val currentText = rawLogView.text?.toString().orEmpty()
+                    val file = DiagObdLogCsvExporter.exportToCsvFile(this@MainActivity, currentText)
+                    DiagObdLogCsvExporter.shareCsvContent(this@MainActivity, file)
+                }
+            }
+
+            bar.addView(btnCsv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            bar.addView(
+                btnShare,
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    leftMargin = (6f * density).toInt()
+                }
+            )
+
+            val logIndex = logsContent.indexOfChild(rawLogView).coerceAtLeast(0)
+            logsContent.addView(bar, logIndex)
+        } else {
+            btnCsv = existingBar.findViewWithTag("btn_export_obd_csv") ?: return
+            btnShare = existingBar.findViewWithTag("btn_share_obd_csv") ?: return
+        }
+
+        val fillHex = if (dark) "#1E293B" else "#F1F5F9"
+        val strokeHex = if (dark) "#64748B" else "#94A3B8"
+        val textColor = Color.parseColor(if (dark) "#F8FAFC" else "#0F172A")
+
+        applyTintedRoundedSurface(btnCsv, fillHex, strokeHex, radiusDp = 10f, strokeWidthDp = 1.5f)
+        btnCsv.setTextColor(textColor)
+
+        applyTintedRoundedSurface(btnShare, fillHex, strokeHex, radiusDp = 10f, strokeWidthDp = 1.5f)
+        btnShare.setTextColor(textColor)
     }
 
     private fun setupUiInteractions() {
@@ -945,6 +1021,9 @@ class MainActivity : AppCompatActivity() {
             v<TextView>("tvLogsToggleArrow")?.text = if (isLogsSectionExpanded) "▲" else "▼"
             v<View>("layoutLogsSectionContent")?.let {
                 DiagUiHelpers.setPanelVisibilityAnimated(it, isLogsSectionExpanded)
+            }
+            if (isLogsSectionExpanded) {
+                attachObdLogCsvButton()
             }
         }
 
@@ -2039,6 +2118,7 @@ class MainActivity : AppCompatActivity() {
         tripController.renderTripHistory()
         modulesScanner.refreshModuleCardsTheme()
         attachDpfScanButton()
+        attachObdLogCsvButton()
         updateConnectionUi(
             connected = isConnected,
             statusLabel = if (isConnected) "Połączono" else "Nie połączono"
