@@ -72,6 +72,8 @@ class MainActivity : AppCompatActivity() {
         private const val PREF_ALERT_VOLTAGE = "alert_voltage_v"
         private const val PREF_CHART_STYLE = "chart_style_mode"
         private const val PREF_SOUND_VOLUME = "sound_volume_pct"
+        private const val PREF_MAIN_TILES_ORDER = "main_tiles_order_v1"
+        private const val PREF_MAIN_TILES_HIDDEN = "main_tiles_hidden_v1"
 
         private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
     }
@@ -96,6 +98,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var dpfController: DiagDpfController
     private lateinit var modulesScanner: DiagModulesScanner
     private var tileEditor: DiagTileEditor? = null
+    private var launcherTilesHelper: DiagLauncherTilesHelper? = null
     private lateinit var obdQueue: DiagObdQueue
     private lateinit var logHelper: DiagObdLogHelper
     private lateinit var sessionSummaryHelper: DiagSessionSummaryHelper
@@ -374,6 +377,32 @@ class MainActivity : AppCompatActivity() {
             initAndAttach()
         }
 
+        val mainTileNames = listOf(
+            "cardTurbo",
+            "cardVoltage",
+            "cardFuelTank",
+            "cardIntakeTemp",
+            "cardCoolant",
+            "cardOilTemp"
+        )
+        launcherTilesHelper = DiagLauncherTilesHelper(
+            context = this,
+            prefs = prefs,
+            prefsOrderKey = PREF_MAIN_TILES_ORDER,
+            prefsHiddenKey = PREF_MAIN_TILES_HIDDEN,
+            tileResNames = mainTileNames,
+            isDarkTheme = { isDarkThemeActive() },
+            onLayoutUpdated = { applyThemeAdaptiveTextAndFrames(isDarkThemeActive()) },
+            onLog = { appendLog(it) }
+        ).apply {
+            val anchorParent = v<View>("cardTurbo")?.parent as? ViewGroup ?: binding.mainContentContainer
+            attach(
+                hostContainer = anchorParent,
+                insertToolbarBefore = v<View>("cardTurbo"),
+                resolveView = { resName -> v<View>(resName) }
+            )
+        }
+
         obdQueue = DiagObdQueue { cmd, wait -> sendCommandAndRead(cmd, wait) }.apply {
             registerTasks(
                 listOf(
@@ -599,7 +628,26 @@ class MainActivity : AppCompatActivity() {
             disconnectBluetoothManual()
         }
 
-        v<View>("cardTurbo")?.setOnClickListener { openEngineHealthDialog() }
+        v<View>("cardTurbo")?.setOnClickListener {
+            if (launcherTilesHelper?.shouldConsumeClick("cardTurbo") == true) return@setOnClickListener
+            openEngineHealthDialog()
+        }
+        v<View>("cardVoltage")?.setOnClickListener {
+            if (launcherTilesHelper?.shouldConsumeClick("cardVoltage") == true) return@setOnClickListener
+        }
+        v<View>("cardFuelTank")?.setOnClickListener {
+            if (launcherTilesHelper?.shouldConsumeClick("cardFuelTank") == true) return@setOnClickListener
+        }
+        v<View>("cardIntakeTemp")?.setOnClickListener {
+            if (launcherTilesHelper?.shouldConsumeClick("cardIntakeTemp") == true) return@setOnClickListener
+        }
+        v<View>("cardCoolant")?.setOnClickListener {
+            if (launcherTilesHelper?.shouldConsumeClick("cardCoolant") == true) return@setOnClickListener
+        }
+        v<View>("cardOilTemp")?.setOnClickListener {
+            if (launcherTilesHelper?.shouldConsumeClick("cardOilTemp") == true) return@setOnClickListener
+        }
+
         v<View>("tvRailPressure")?.setOnClickListener { openEngineHealthDialog() }
         v<View>("tvEgrAndIat")?.setOnClickListener { openEngineHealthDialog() }
 
@@ -1682,6 +1730,7 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.parseColor(if (dark) "#EFF6FF" else "#1D4ED8"))
         }
 
+        launcherTilesHelper?.refreshTheme()
         updateThemeButtonsUi()
         updateSoundControlsUi()
         updateDiagnosticsSubTabUi()
