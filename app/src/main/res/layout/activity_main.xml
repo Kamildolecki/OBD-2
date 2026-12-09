@@ -45,9 +45,9 @@
                             android:id="@+id/tvAppTitle"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Insignia Diag"
+                            android:text="Monitor OBD – Insignia 2.0 CDTi"
                             android:textColor="#111827"
-                            android:textSize="18sp"
+                            android:textSize="17sp"
                             android:textStyle="bold" />
 
                         <TextView
@@ -90,7 +90,7 @@
                     android:textStyle="bold" />
             </LinearLayout>
 
-            <!-- Rozwijany panel ustawień -->
+            <!-- Rozwijany panel ustawień z podziałem na wsuwane grupy -->
             <LinearLayout
                 android:id="@+id/layoutSettingsPanel"
                 android:layout_width="match_parent"
@@ -105,272 +105,523 @@
                     android:id="@+id/tvSettingsToggleLabel"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="POŁĄCZENIE BLUETOOTH I USTAWIENIA"
-                    android:textColor="#111827"
-                    android:textSize="12sp"
+                    android:text="POŁĄCZENIE BLUETOOTH"
+                    android:textColor="#6B7280"
+                    android:textSize="11sp"
                     android:textStyle="bold" />
 
-                <TextView
-                    android:id="@+id/tvSelectedBtDevice"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:background="#F3F4F6"
-                    android:paddingHorizontal="12dp"
-                    android:paddingVertical="9dp"
-                    android:text="Adapter: nie wybrano"
-                    android:textColor="#111827"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-
+                <!-- Wiersz statusu BT + przycisk POŁĄCZ BT -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
+                    android:gravity="center_vertical"
                     android:orientation="horizontal">
 
-                    <Button
-                        android:id="@+id/btnSelectBtDevice"
+                    <TextView
+                        android:id="@+id/tvBtPanelStatus"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:layout_marginEnd="6dp"
+                        android:layout_marginEnd="8dp"
                         android:layout_weight="1"
-                        android:text="Wybierz BT"
+                        android:background="#FEF2F2"
+                        android:paddingHorizontal="12dp"
+                        android:paddingVertical="10dp"
+                        android:text="● Nie połączono"
+                        android:textColor="#DC2626"
                         android:textSize="12sp"
                         android:textStyle="bold" />
 
                     <Button
                         android:id="@+id/btnConnectBt"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="6dp"
-                        android:layout_weight="1"
-                        android:text="Połącz"
-                        android:textSize="12sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
-
-                <!-- Motyw -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:orientation="horizontal">
-
-                    <Button
-                        android:id="@+id/btnThemeLight"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="4dp"
-                        android:layout_weight="1"
-                        android:text="☀️ Jasny"
-                        android:textSize="12sp"
-                        android:textStyle="bold" />
-
-                    <Button
-                        android:id="@+id/btnThemeDark"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginHorizontal="4dp"
-                        android:layout_weight="1"
-                        android:text="🌙 Ciemny"
-                        android:textSize="12sp"
-                        android:textStyle="bold" />
-
-                    <Button
-                        android:id="@+id/btnThemeAuto"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="4dp"
-                        android:layout_weight="1"
-                        android:text="🕒 Auto"
-                        android:textSize="12sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
-
-                <!-- Interwał odpytywania -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="Interwał odpytywania OBD:"
-                        android:textColor="#374151"
-                        android:textSize="12sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/tvPollIntervalValue"
                         android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="350 ms"
-                        android:textColor="#111827"
+                        android:layout_height="42dp"
+                        android:backgroundTint="#F59E0B"
+                        android:paddingHorizontal="14dp"
+                        android:text="• POŁĄCZ BT"
+                        android:textColor="#FFFFFF"
                         android:textSize="12sp"
                         android:textStyle="bold" />
                 </LinearLayout>
 
-                <SeekBar
-                    android:id="@+id/seekPollInterval"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp" />
-
-                <!-- Korekta spalania MAF -->
+                <!-- Wybór adaptera / Ostatnie -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
+                    android:layout_marginTop="8dp"
+                    android:gravity="center_vertical"
                     android:orientation="horizontal">
 
                     <TextView
+                        android:id="@+id/tvSelectedBtDevice"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
+                        android:layout_marginEnd="8dp"
                         android:layout_weight="1"
-                        android:text="Korekta spalania MAF:"
-                        android:textColor="#374151"
-                        android:textSize="12sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/tvMafFactorValue"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="0,31"
-                        android:textColor="#111827"
-                        android:textSize="12sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
-
-                <SeekBar
-                    android:id="@+id/seekMafFactor"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp" />
-
-                <!-- Progi ostrzegawcze -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="Próg płynu:"
-                        android:textColor="#6B7280"
-                        android:textSize="12sp" />
-
-                    <TextView
-                        android:id="@+id/tvAlertCoolantValue"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
                         android:background="#F3F4F6"
-                        android:paddingHorizontal="8dp"
-                        android:paddingVertical="4dp"
-                        android:text="102 °C"
+                        android:paddingHorizontal="12dp"
+                        android:paddingVertical="10dp"
+                        android:text="Ostatnie: brak ▾"
                         android:textColor="#111827"
                         android:textSize="12sp"
                         android:textStyle="bold" />
 
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="8dp"
-                        android:layout_weight="1"
-                        android:text="Próg oleju:"
-                        android:textColor="#6B7280"
-                        android:textSize="12sp" />
-
-                    <TextView
-                        android:id="@+id/tvAlertOilValue"
+                    <Button
+                        android:id="@+id/btnSelectBtDevice"
                         android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:background="#F3F4F6"
-                        android:paddingHorizontal="8dp"
-                        android:paddingVertical="4dp"
-                        android:text="128 °C"
-                        android:textColor="#111827"
+                        android:layout_height="42dp"
+                        android:backgroundTint="#DBEAFE"
+                        android:paddingHorizontal="14dp"
+                        android:text="⚡ OSTATNIE"
+                        android:textColor="#1D4ED8"
                         android:textSize="12sp"
                         android:textStyle="bold" />
                 </LinearLayout>
 
+                <!-- Rozłącz + podgląd Auto (Dzień/Noc) -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
                     android:orientation="horizontal">
 
-                    <TextView
+                    <Button
+                        android:id="@+id/btnDisconnectBtQuick"
                         android:layout_width="0dp"
-                        android:layout_height="wrap_content"
+                        android:layout_height="40dp"
+                        android:layout_marginEnd="6dp"
                         android:layout_weight="1"
-                        android:text="Próg EGT:"
-                        android:textColor="#6B7280"
-                        android:textSize="12sp" />
-
-                    <TextView
-                        android:id="@+id/tvAlertEgtValue"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:background="#F3F4F6"
-                        android:paddingHorizontal="8dp"
-                        android:paddingVertical="4dp"
-                        android:text="680 °C"
-                        android:textColor="#111827"
+                        android:backgroundTint="#E5E7EB"
+                        android:text="ROZŁĄCZ"
+                        android:textColor="#374151"
                         android:textSize="12sp"
                         android:textStyle="bold" />
 
                     <TextView
+                        android:id="@+id/tvDayNightBadge"
                         android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="8dp"
+                        android:layout_height="40dp"
+                        android:layout_marginStart="6dp"
                         android:layout_weight="1"
-                        android:text="Min. napięcie:"
-                        android:textColor="#6B7280"
-                        android:textSize="12sp" />
-
-                    <TextView
-                        android:id="@+id/tvAlertVoltageValue"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:background="#F3F4F6"
-                        android:paddingHorizontal="8dp"
-                        android:paddingVertical="4dp"
-                        android:text="13,5 V"
+                        android:background="#F9FAFB"
+                        android:gravity="center"
+                        android:text="☀️ Auto (Dzień)"
                         android:textColor="#111827"
                         android:textSize="12sp"
                         android:textStyle="bold" />
                 </LinearLayout>
 
+                <!-- ========================================================= -->
+                <!-- PODGRUPA 1 (WSUWANA): MOTYW APLIKACJI                       -->
+                <!-- ========================================================= -->
                 <LinearLayout
+                    android:id="@+id/btnToggleThemeGroup"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:orientation="horizontal">
+                    android:layout_marginTop="14dp"
+                    android:background="#F8FAFC"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="10dp"
+                    android:paddingVertical="8dp">
 
-                    <Button
-                        android:id="@+id/btnToggleSoundAlerts"
+                    <TextView
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:layout_marginEnd="6dp"
                         android:layout_weight="1"
-                        android:text="Dźwięki alertów: WŁ."
+                        android:text="MOTYW APLIKACJI (JAK W GOOGLE MAPS)"
+                        android:textColor="#6B7280"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tvThemeGroupArrow"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="▲"
+                        android:textColor="#6B7280"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/layoutThemeGroupContent"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/tvThemeScheduleHint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Tryb: Auto (Dzień) · Auto: dzień 06:00–19:00, noc 19:00–06:00"
+                        android:textColor="#6B7280"
+                        android:textSize="11sp" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/btnThemeLight"
+                            android:layout_width="0dp"
+                            android:layout_height="40dp"
+                            android:layout_marginEnd="4dp"
+                            android:layout_weight="1"
+                            android:text="☀️ JASNY"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/btnThemeDark"
+                            android:layout_width="0dp"
+                            android:layout_height="40dp"
+                            android:layout_marginHorizontal="4dp"
+                            android:layout_weight="1"
+                            android:text="🌙 CIEMNY"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/btnThemeAuto"
+                            android:layout_width="0dp"
+                            android:layout_height="40dp"
+                            android:layout_marginStart="4dp"
+                            android:layout_weight="1"
+                            android:text="🕒 AUTO"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- ========================================================= -->
+                <!-- PODGRUPA 2 (WSUWANA): DŹWIĘK                                -->
+                <!-- ========================================================= -->
+                <LinearLayout
+                    android:id="@+id/btnToggleSoundGroup"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:background="#F8FAFC"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="10dp"
+                    android:paddingVertical="8dp">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="🔊 DŹWIĘK"
+                            android:textColor="#111827"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tvSoundSummarySub"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Dźwięk · Głośność: 100%"
+                            android:textColor="#6B7280"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/tvSoundGroupArrow"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="▲"
+                        android:textColor="#6B7280"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/layoutSoundGroupContent"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="vertical">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/btnMuteSound"
+                            android:layout_width="0dp"
+                            android:layout_height="40dp"
+                            android:layout_marginEnd="6dp"
+                            android:layout_weight="1"
+                            android:text="🔇 WYCISZENIE"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/btnToggleSoundAlerts"
+                            android:layout_width="0dp"
+                            android:layout_height="40dp"
+                            android:layout_marginStart="6dp"
+                            android:layout_weight="1"
+                            android:text="🔊 DŹWIĘK"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/tvSoundVolumeLabel"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="Głośność dźwięków: 100%"
+                            android:textColor="#111827"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Przyciski +/-"
+                            android:textColor="#6B7280"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+
+                    <SeekBar
+                        android:id="@+id/seekSoundVolume"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:max="100"
+                        android:progress="100" />
+                </LinearLayout>
+
+                <!-- ========================================================= -->
+                <!-- PODGRUPA 3 (WSUWANA): OBD, SPALANIE I PROGI ALERTÓW        -->
+                <!-- ========================================================= -->
+                <LinearLayout
+                    android:id="@+id/btnToggleObdAlertsGroup"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:background="#F8FAFC"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="10dp"
+                    android:paddingVertical="8dp">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="⚙️ OBD, SPALANIE I PROGI ALERTÓW"
+                        android:textColor="#111827"
                         android:textSize="12sp"
                         android:textStyle="bold" />
 
+                    <TextView
+                        android:id="@+id/tvObdAlertsGroupArrow"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="▼"
+                        android:textColor="#6B7280"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/layoutObdAlertsGroupContent"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <!-- Interwał odpytywania -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="Interwał odpytywania OBD:"
+                            android:textColor="#374151"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tvPollIntervalValue"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="350 ms"
+                            android:textColor="#111827"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <SeekBar
+                        android:id="@+id/seekPollInterval"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp" />
+
+                    <!-- Korekta spalania MAF -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="Korekta spalania MAF:"
+                            android:textColor="#374151"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tvMafFactorValue"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="0,31"
+                            android:textColor="#111827"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <SeekBar
+                        android:id="@+id/seekMafFactor"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp" />
+
+                    <!-- Progi ostrzegawcze -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="Próg płynu:"
+                            android:textColor="#6B7280"
+                            android:textSize="12sp" />
+
+                        <TextView
+                            android:id="@+id/tvAlertCoolantValue"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:background="#F3F4F6"
+                            android:paddingHorizontal="8dp"
+                            android:paddingVertical="4dp"
+                            android:text="102 °C"
+                            android:textColor="#111827"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="8dp"
+                            android:layout_weight="1"
+                            android:text="Próg oleju:"
+                            android:textColor="#6B7280"
+                            android:textSize="12sp" />
+
+                        <TextView
+                            android:id="@+id/tvAlertOilValue"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:background="#F3F4F6"
+                            android:paddingHorizontal="8dp"
+                            android:paddingVertical="4dp"
+                            android:text="128 °C"
+                            android:textColor="#111827"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="Próg EGT:"
+                            android:textColor="#6B7280"
+                            android:textSize="12sp" />
+
+                        <TextView
+                            android:id="@+id/tvAlertEgtValue"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:background="#F3F4F6"
+                            android:paddingHorizontal="8dp"
+                            android:paddingVertical="4dp"
+                            android:text="680 °C"
+                            android:textColor="#111827"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="8dp"
+                            android:layout_weight="1"
+                            android:text="Min. napięcie:"
+                            android:textColor="#6B7280"
+                            android:textSize="12sp" />
+
+                        <TextView
+                            android:id="@+id/tvAlertVoltageValue"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:background="#F3F4F6"
+                            android:paddingHorizontal="8dp"
+                            android:paddingVertical="4dp"
+                            android:text="13,5 V"
+                            android:textColor="#111827"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
                     <Button
                         android:id="@+id/btnToggleChartStyle"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="6dp"
-                        android:layout_weight="1"
+                        android:layout_width="match_parent"
+                        android:layout_height="40dp"
+                        android:layout_marginTop="10dp"
                         android:text="Wykresy: Linia"
                         android:textSize="12sp"
                         android:textStyle="bold" />
@@ -746,9 +997,7 @@
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- ========================================================= -->
-            <!-- GRUPA 1: Paliwo i komputer podróży                         -->
-            <!-- ========================================================= -->
+            <!-- GRUPA 1: Paliwo i komputer podróży -->
             <LinearLayout
                 android:id="@+id/btnToggleTripSection"
                 android:layout_width="match_parent"
@@ -1129,9 +1378,7 @@
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- ========================================================= -->
-            <!-- GRUPA 2: Olej                                             -->
-            <!-- ========================================================= -->
+            <!-- GRUPA 2: Olej -->
             <LinearLayout
                 android:id="@+id/layoutOilSectionContainer"
                 android:layout_width="match_parent"
@@ -1281,9 +1528,7 @@
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- ========================================================= -->
-            <!-- GRUPA 3: Filtr DPF                                        -->
-            <!-- ========================================================= -->
+            <!-- GRUPA 3: Filtr DPF -->
             <LinearLayout
                 android:id="@+id/btnToggleDpfSection"
                 android:layout_width="match_parent"
@@ -1591,9 +1836,7 @@
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- ========================================================= -->
-            <!-- GRUPA 4: Wykresy i statystyki na żywo                     -->
-            <!-- ========================================================= -->
+            <!-- GRUPA 4: Wykresy i statystyki na żywo -->
             <LinearLayout
                 android:id="@+id/btnToggleChartsSection"
                 android:layout_width="match_parent"
@@ -1635,7 +1878,6 @@
                 android:padding="14dp"
                 android:visibility="gone">
 
-                <!-- Rząd 1 chipsów -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -1675,7 +1917,6 @@
                         android:textStyle="bold" />
                 </LinearLayout>
 
-                <!-- Rząd 2 chipsów -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -1716,7 +1957,6 @@
                         android:textStyle="bold" />
                 </LinearLayout>
 
-                <!-- Rząd 3 chipsów -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -1783,9 +2023,7 @@
                     android:layout_marginTop="8dp" />
             </LinearLayout>
 
-            <!-- ========================================================= -->
-            <!-- GRUPA 5: Diagnostyka A20DTH & DTC                         -->
-            <!-- ========================================================= -->
+            <!-- GRUPA 5: Diagnostyka A20DTH & DTC -->
             <LinearLayout
                 android:id="@+id/btnToggleModulesSection"
                 android:layout_width="match_parent"
@@ -1827,7 +2065,6 @@
                 android:padding="14dp"
                 android:visibility="gone">
 
-                <!-- Przełącznik podzakładek: DTC i czujniki / Moduły wszystkie -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -1854,7 +2091,6 @@
                         android:textStyle="bold" />
                 </LinearLayout>
 
-                <!-- Widok 1: DTC i czujniki -->
                 <LinearLayout
                     android:id="@+id/layoutDtcSensorsTab"
                     android:layout_width="match_parent"
@@ -1940,7 +2176,6 @@
                     </LinearLayout>
                 </LinearLayout>
 
-                <!-- Widok 2: Moduły wszystkie -->
                 <LinearLayout
                     android:id="@+id/layoutAllModulesTab"
                     android:layout_width="match_parent"
@@ -1976,9 +2211,7 @@
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- ========================================================= -->
-            <!-- GRUPA 6: Logi OBD                                         -->
-            <!-- ========================================================= -->
+            <!-- GRUPA 6: Logi OBD -->
             <LinearLayout
                 android:id="@+id/btnToggleLogsSection"
                 android:layout_width="match_parent"
