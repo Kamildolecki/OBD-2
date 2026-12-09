@@ -12,6 +12,7 @@ import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -774,11 +775,29 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun applyTintedRoundedSurface(
+        target: View?,
+        fillHex: String,
+        strokeHex: String,
+        radiusDp: Float = 16f,
+        strokeWidthDp: Float = 1.5f
+    ) {
+        if (target == null) return
+        val density = resources.displayMetrics.density
+        val drawable = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = radiusDp * density
+            setColor(Color.parseColor(fillHex))
+            setStroke((strokeWidthDp * density).toInt().coerceAtLeast(1), Color.parseColor(strokeHex))
+        }
+        target.background = drawable
+    }
+
     private fun applyThemeNow() {
         val dark = isDarkThemeActive()
         val bgScreen = Color.parseColor(if (dark) "#0B0F17" else "#F3F4F6")
-        val bgCard = Color.parseColor(if (dark) "#131A2A" else "#FFFFFF")
-        val stroke = Color.parseColor(if (dark) "#263248" else "#E5E7EB")
+        val bgCard = if (dark) "#131A2A" else "#FFFFFF"
+        val stroke = if (dark) "#263248" else "#E5E7EB"
         val textPrimary = Color.parseColor(if (dark) "#F9FAFB" else "#111827")
         val accent = Color.parseColor(if (dark) "#38BDF8" else "#2563EB")
 
@@ -796,16 +815,45 @@ class MainActivity : AppCompatActivity() {
         listOf(
             "cardHeader", "layoutSettingsPanel", "cardRpm", "cardSpeed",
             "cardTurbo", "cardVoltage", "cardFuelTank", "cardIntakeTemp",
-            "btnToggleTripSection", "cardInstantFuel", "cardTripCurrent",
-            "cardLastTrip", "cardTripHistory", "btnToggleOilSection",
-            "cardOilDetail", "btnToggleDpfSection", "cardDpfSoot",
-            "cardDpfRegen", "cardDpfDistance", "cardDpfTemp", "cardDpfDiff",
-            "btnToggleChartsSection", "layoutChartsSectionContent",
-            "btnToggleModulesSection", "layoutModulesSectionContent",
-            "btnToggleLogsSection", "layoutLogsSectionContent"
+            "cardInstantFuel", "cardTripCurrent", "cardLastTrip", "cardTripHistory",
+            "cardOilDetail", "cardDpfSoot", "cardDpfRegen", "cardDpfDistance",
+            "cardDpfTemp", "cardDpfDiff", "layoutChartsSectionContent",
+            "layoutModulesSectionContent", "layoutLogsSectionContent"
         ).forEach { name ->
-            v<View>(name)?.let { DiagUiHelpers.styleRoundedCard(it, bgCard, stroke, radiusDp = 16f) }
+            v<View>(name)?.let { DiagUiHelpers.styleRoundedCard(it, Color.parseColor(bgCard), Color.parseColor(stroke), radiusDp = 16f) }
         }
+
+        // Kolory pastelowe / akcentowe dla przycisków rozwijanych grup (jak na zrzucie)
+        applyTintedRoundedSurface(
+            target = v<View>("btnToggleDpfSection"),
+            fillHex = if (dark) "#0F2942" else "#E0F2FE",
+            strokeHex = if (dark) "#1D4ED8" else "#BAE6FD"
+        )
+        applyTintedRoundedSurface(
+            target = v<View>("btnToggleTripSection"),
+            fillHex = if (dark) "#2E260C" else "#FEF9C3",
+            strokeHex = if (dark) "#A16207" else "#FEF08A"
+        )
+        applyTintedRoundedSurface(
+            target = v<View>("btnToggleOilSection"),
+            fillHex = if (dark) "#331B0B" else "#FFEDD5",
+            strokeHex = if (dark) "#C2410C" else "#FED7AA"
+        )
+        applyTintedRoundedSurface(
+            target = v<View>("btnToggleModulesSection"),
+            fillHex = if (dark) "#241438" else "#F3E8FF",
+            strokeHex = if (dark) "#7E22CE" else "#E9D5FF"
+        )
+        applyTintedRoundedSurface(
+            target = v<View>("btnToggleChartsSection"),
+            fillHex = if (dark) "#0E2439" else "#E8F1FE",
+            strokeHex = if (dark) "#0284C7" else "#BFDBFE"
+        )
+        applyTintedRoundedSurface(
+            target = v<View>("btnToggleLogsSection"),
+            fillHex = if (dark) "#131A2A" else "#FFFFFF",
+            strokeHex = if (dark) "#263248" else "#E5E7EB"
+        )
 
         v<View>("cardCoolant")?.let {
             DiagUiHelpers.applyThermalAccentToCard(
