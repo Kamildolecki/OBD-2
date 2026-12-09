@@ -98,6 +98,7 @@ class MainActivity : AppCompatActivity() {
     private var tileEditor: DiagTileEditor? = null
     private lateinit var obdQueue: DiagObdQueue
     private lateinit var logHelper: DiagObdLogHelper
+    private lateinit var sessionSummaryHelper: DiagSessionSummaryHelper
 
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val clockHandler = Handler(Looper.getMainLooper())
@@ -292,6 +293,11 @@ class MainActivity : AppCompatActivity() {
             onLog = { appendLog(it) }
         )
         notifierAndExport.createNotificationChannels()
+
+        sessionSummaryHelper = DiagSessionSummaryHelper(
+            context = this,
+            notifierAndExport = notifierAndExport
+        )
 
         soundController = DiagSoundController(
             context = this,
@@ -691,6 +697,10 @@ class MainActivity : AppCompatActivity() {
             showDtcDetailsDialog()
         }
 
+        v<View>("tvElmPerfStats")?.setOnClickListener {
+            sessionSummaryHelper.showSummaryDialog(buildSessionSnapshot())
+        }
+
         v<View>("btnScanModules")?.setOnClickListener {
             uiScope.launch { modulesScanner.scanAllModules() }
         }
@@ -843,6 +853,31 @@ class MainActivity : AppCompatActivity() {
             savePreferences()
             applyThemeNow()
         }
+    }
+
+    private fun buildSessionSnapshot(): DiagSessionSummaryHelper.SessionSnapshot {
+        val dist = tripController.tripDistanceKm
+        val fuel = tripController.tripFuelLiters
+        val avg100 = if (dist > 0.05) (fuel / dist) * 100.0 else 0.0
+        return DiagSessionSummaryHelper.SessionSnapshot(
+            deviceLabel = selectedDeviceName ?: selectedDeviceAddress ?: "ELM327",
+            connected = isConnected,
+            tripDistanceKm = dist,
+            tripFuelLiters = fuel,
+            tripAvgFuel100 = avg100,
+            lastSpeedKmh = lastSpeedKmh,
+            coolantC = lastCoolantC,
+            oilTempC = lastOilTempC,
+            egtC = lastEgtC,
+            voltageV = lastVoltageV,
+            sootPct = lastSootPercent,
+            dpfDistanceKm = lastDpfDistanceKm,
+            regenActive = isDpfRegenActive,
+            dtcCodes = detectedDtcCodes,
+            elmRttMs = lastElmRttMs,
+            elmOkCount = elmOkCount,
+            elmErrCount = elmErrCount
+        )
     }
 
     private fun styleOilIntervalBar(dark: Boolean) {
