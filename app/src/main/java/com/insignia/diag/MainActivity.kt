@@ -802,9 +802,7 @@ class MainActivity : AppCompatActivity() {
         v<View>("btnScanModules")?.setOnClickListener {
             uiScope.launch {
                 modulesScanner.scanAllModules()
-                withContext(Dispatchers.IO) {
-                    ensureEngineHeaderActive()
-                }
+                scanMode22DidsForA20Dth()
             }
         }
 
@@ -955,6 +953,45 @@ class MainActivity : AppCompatActivity() {
             chartStyleMode = if (chartStyleMode == 0) 1 else 0
             savePreferences()
             applyThemeNow()
+        }
+    }
+
+    private fun scanMode22DidsForA20Dth() {
+        if (!isConnected) {
+            appendLog("Brak połączenia ELM327 do skanowania DID-ów Mode 22.")
+            return
+        }
+        uiScope.launch(Dispatchers.IO) {
+            ensureEngineHeaderActive()
+            val candidateDids = listOf(
+                "22114E", "22114F", "221150", "221151", "221152", "221153", "221154", "221155",
+                "221180", "221181", "221182", "221183", "221184", "221185",
+                "221200", "221201", "221210", "221220", "221230", "221240", "221250",
+                "221801", "221802", "221803", "221804", "221805",
+                "223201", "223202", "223203", "223204", "223205", "223210", "223220",
+                "221110", "221111", "221112", "221113", "221120", "221121", "221130",
+                "221301", "221302", "221303", "221401", "221402"
+            )
+
+            val hits = mutableListOf<String>()
+            for (did in candidateDids) {
+                val resp = sendCommandAndRead(did, 260L)
+                val clean = resp.uppercase(Locale.US).replace(Regex("[^0-9A-F]"), "")
+                if (clean.contains("62") && !clean.startsWith("7F")) {
+                    hits.add("$did -> ${resp.replace("\n", " ")}")
+                }
+                Thread.sleep(45L)
+            }
+            ensureEngineHeaderActive()
+
+            withContext(Dispatchers.Main) {
+                if (hits.isEmpty()) {
+                    appendLog("Skan Mode 22: brak odpowiedzi 62xx na liście kandydatów.")
+                } else {
+                    appendLog("Skan Mode 22 — aktywne DID-y (${hits.size}):")
+                    hits.forEach { appendLog("  $it") }
+                }
+            }
         }
     }
 
