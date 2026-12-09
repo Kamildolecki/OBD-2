@@ -20,6 +20,8 @@ class ArcGaugeView @JvmOverloads constructor(
     private var minValue = 0f
     private var maxValue = 5000f
     private var currentValue = 0f
+    private var isDarkTheme = false
+
     private var activeColor = Color.parseColor("#111827")
     private var trackColor = Color.parseColor("#E5E7EB")
     private var dangerColor = Color.parseColor("#FCA5A5")
@@ -60,8 +62,34 @@ class ArcGaugeView @JvmOverloads constructor(
     ) {
         minValue = min
         maxValue = max.coerceAtLeast(min + 1f)
-        activeColor = Color.parseColor(activeHex)
+        activeColor = if (isDarkTheme && activeHex.equals("#111827", ignoreCase = true)) {
+            Color.parseColor("#38BDF8")
+        } else {
+            Color.parseColor(activeHex)
+        }
         showDangerZone = dangerZone
+        invalidate()
+    }
+
+    fun setDarkMode(dark: Boolean) {
+        isDarkTheme = dark
+        if (dark) {
+            trackColor = Color.parseColor("#334155")
+            dangerColor = Color.parseColor("#F87171")
+            needlePaint.color = Color.parseColor("#F8FAFC")
+            pivotPaint.color = Color.parseColor("#F8FAFC")
+            if (activeColor == Color.parseColor("#111827")) {
+                activeColor = Color.parseColor("#38BDF8")
+            }
+        } else {
+            trackColor = Color.parseColor("#E5E7EB")
+            dangerColor = Color.parseColor("#FCA5A5")
+            needlePaint.color = Color.parseColor("#111827")
+            pivotPaint.color = Color.parseColor("#111827")
+            if (activeColor == Color.parseColor("#38BDF8")) {
+                activeColor = Color.parseColor("#111827")
+            }
+        }
         invalidate()
     }
 
