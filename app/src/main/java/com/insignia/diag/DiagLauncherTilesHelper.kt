@@ -1,5 +1,7 @@
 package com.insignia.diag
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
 import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
@@ -308,22 +310,39 @@ class DiagLauncherTilesHelper(
         draggingName = null
 
         if (view != null) {
-            view.animate()
-                .translationX(0f)
-                .translationY(0f)
-                .scaleX(1f)
-                .scaleY(1f)
-                .alpha(1f)
-                .setDuration(175L)
-                .withUpdateListener { syncMinusBadgePositions() }
-                .withEndAction {
-                    view.elevation = 0f
+            val startTx = view.translationX
+            val startTy = view.translationY
+            val startScaleX = view.scaleX
+            val startScaleY = view.scaleY
+            val startAlpha = view.alpha
+
+            ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 175L
+                addUpdateListener { anim ->
+                    val f = anim.animatedValue as Float
+                    view.translationX = startTx * (1f - f)
+                    view.translationY = startTy * (1f - f)
+                    view.scaleX = startScaleX + (1f - startScaleX) * f
+                    view.scaleY = startScaleY + (1f - startScaleY) * f
+                    view.alpha = startAlpha + (1f - startAlpha) * f
                     syncMinusBadgePositions()
-                    if (editMode && name != null && name !in hiddenNames) {
-                        startJiggleForTile(name, view, 0)
-                    }
                 }
-                .start()
+                addListener(object : AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: Animator) {
+                        view.translationX = 0f
+                        view.translationY = 0f
+                        view.scaleX = 1f
+                        view.scaleY = 1f
+                        view.alpha = 1f
+                        view.elevation = 0f
+                        syncMinusBadgePositions()
+                        if (editMode && name != null && name !in hiddenNames) {
+                            startJiggleForTile(name, view, 0)
+                        }
+                    }
+                })
+                start()
+            }
         }
 
         if (editMode) {
