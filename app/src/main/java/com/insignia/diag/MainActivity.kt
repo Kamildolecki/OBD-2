@@ -95,6 +95,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tripController: DiagTripController
     private lateinit var dpfController: DiagDpfController
     private lateinit var modulesScanner: DiagModulesScanner
+    private var tileEditor: DiagTileEditor? = null
 
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val clockHandler = Handler(Looper.getMainLooper())
@@ -330,6 +331,18 @@ class MainActivity : AppCompatActivity() {
             onLog = { appendLog(it) }
         ).apply {
             buildModuleCards()
+        }
+
+        tileEditor = DiagTileEditor(
+            context = this,
+            prefs = prefs,
+            mainContainer = binding.mainContentContainer,
+            anchorBeforeView = v<View>("btnToggleTripSection"),
+            isDarkTheme = { isDarkThemeActive() },
+            onLayoutChanged = { applyThemeAdaptiveTextAndFrames(isDarkThemeActive()) },
+            onLog = { appendLog(it) }
+        ).apply {
+            initAndAttach()
         }
 
         val btManager = getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
@@ -961,6 +974,8 @@ class MainActivity : AppCompatActivity() {
         listOf(
             "tvRpmValue",
             "tvSpeedValue",
+            "tvRpmLabel",
+            "tvSpeedLabel",
             "tvTurboValue",
             "tvVoltageValue",
             "tvFuelTankValue",
@@ -983,6 +998,7 @@ class MainActivity : AppCompatActivity() {
 
         listOf(
             "tvRpmSub",
+            "tvSpeedUnit",
             "tvOilLifeStatus",
             "tvDpfStateSubtitle",
             "tvSelectedChartStats",
