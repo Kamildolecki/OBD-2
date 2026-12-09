@@ -17,11 +17,134 @@ import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+data class UniversalDidHit(
+    val did: String,
+    val label: String,
+    val command: String,
+    val rawResponse: String
+)
+
+enum class ScanProfile(val title: String, val shortLabel: String) {
+    ALL("Pełny skan (DPF + EGT + Silnik A20DTH)", "Wszystko"),
+    DPF_EGT("DPF & EGT (sadza, wypalanie, spalin)", "DPF + EGT"),
+    ENGINE("Silnik & Czujniki (MAP, Rail, EGR, Temp)", "Silnik")
+}
+
+private class UniversalA20DthScanner(
+    private val sendRawCommand: (cmd: String, waitMs: Long) -> String
+) {
+    private data class DidSpec(val did: String, val label: String, val group: ScanProfile)
+
+    private val specs: List<DidSpec> = listOf(
+        // DPF & EGT
+        DidSpec("223275", "DPF sadza (%)", ScanProfile.DPF_EGT),
+        DidSpec("223276", "DPF km od wymiany", ScanProfile.DPF_EGT),
+        DidSpec("223277", "DPF km od wypalania", ScanProfile.DPF_EGT),
+        DidSpec("22303B", "EGT temperatura spalin", ScanProfile.DPF_EGT),
+        DidSpec("223047", "Przerwane wypalania DPF", ScanProfile.DPF_EGT),
+        DidSpec("017A", "DPF ciśnienie różnicowe", ScanProfile.DPF_EGT),
+        DidSpec("017C", "EGT / temp. katalizatora/DPF", ScanProfile.DPF_EGT),
+        DidSpec("223201", "DPF / układ wydechowy 3201", ScanProfile.DPF_EGT),
+        DidSpec("223202", "DPF / układ wydechowy 3202", ScanProfile.DPF_EGT),
+        DidSpec("223203", "DPF / układ wydechowy 3203", ScanProfile.DPF_EGT),
+        DidSpec("223204", "DPF / układ wydechowy 3204", ScanProfile.DPF_EGT),
+        DidSpec("223205", "DPF / układ wydechowy 3205", ScanProfile.DPF_EGT),
+        DidSpec("223210", "DPF regeneracja / stan 3210", ScanProfile.DPF_EGT),
+        DidSpec("223220", "DPF / sadza 3220", ScanProfile.DPF_EGT),
+
+        // Silnik, doładowanie, paliwo, EGR, temperatury
+        DidSpec("010C", "Obroty silnika RPM", ScanProfile.ENGINE),
+        DidSpec("010D", "Prędkość pojazdu km/h", ScanProfile.ENGINE),
+        DidSpec("010B", "Doładowanie / MAP kPa", ScanProfile.ENGINE),
+        DidSpec("0133", "Ciśnienie barometryczne kPa", ScanProfile.ENGINE),
+        DidSpec("0110", "Przepływomierz MAF g/s", ScanProfile.ENGINE),
+        DidSpec("0105", "Temp. płynu chłodzącego", ScanProfile.ENGINE),
+        DidSpec("015C", "Temp. oleju silnikowego", ScanProfile.ENGINE),
+        DidSpec("010F", "Temp. powietrza dolotowego IAT", ScanProfile.ENGINE),
+        DidSpec("0123", "Ciśnienie na listwie Rail", ScanProfile.ENGINE),
+        DidSpec("012C", "Wysterowanie EGR %", ScanProfile.ENGINE),
+        DidSpec("012F", "Poziom paliwa w zbiorniku %", ScanProfile.ENGINE),
+        DidSpec("AT RV", "Napięcie akumulatora / ładowania", ScanProfile.ENGINE),
+        DidSpec("221121", "Parametr A20DTH 1121", ScanProfile.ENGINE),
+        DidSpec("221130", "Parametr A20DTH 1130", ScanProfile.ENGINE),
+        DidSpec("221152", "Parametr A20DTH 1152", ScanProfile.ENGINE),
+        DidSpec("221154", "Parametr A20DTH 1154", ScanProfile.ENGINE),
+        DidSpec("221155", "Parametr A20DTH 1155", ScanProfile.ENGINE),
+        DidSpec("221110", "Czujnik / stan 1110", ScanProfile.ENGINE),
+        DidSpec("221111", "Czujnik / stan 1111", ScanProfile.ENGINE),
+        DidSpec("221112", "Czujnik / stan 1112", ScanProfile.ENGINE),
+        DidSpec("221113", "Czujnik / stan 1113", ScanProfile.ENGINE),
+        DidSpec("221120", "Czujnik / stan 1120", ScanProfile.ENGINE),
+        DidSpec("22114E", "Czujnik / stan 114E", ScanProfile.ENGINE),
+        DidSpec("22114F", "Czujnik / stan 114F", ScanProfile.ENGINE),
+        DidSpec("221150", "Czujnik / stan 1150", ScanProfile.ENGINE),
+        DidSpec("221151", "Czujnik / stan 1151", ScanProfile.ENGINE),
+        DidSpec("221153", "Czujnik / stan 1153", ScanProfile.ENGINE),
+        DidSpec("221180", "Czujnik / stan 1180", ScanProfile.ENGINE),
+        DidSpec("221181", "Czujnik / stan 1181", ScanProfile.ENGINE),
+        DidSpec("221200", "Czujnik / stan 1200", ScanProfile.ENGINE),
+        DidSpec("221801", "Czujnik / stan 1801", ScanProfile.ENGINE)
+    )
+
+    fun commandsFor(profile: ScanProfile): List<Pair<String, String>> {
+        val list = when (profile) {
+            ScanProfile.ALL -> specs
+            ScanProfile.DPF_EGT -> specs.filter { it.group == ScanProfile.DPF_EGT }
+            ScanProfile.ENGINE -> specs.filter { it.group == ScanProfile.ENGINE }
+        }
+        return list.map { it.did to it.label }
+    }
+
+    suspend fun scan(
+        profile: ScanProfile,
+        stepDelayMs: Long = 55L,
+        onProgress: suspend (current: Int, total: Int, hit: UniversalDidHit?) -> Unit
+    ): List<UniversalDidHit> {
+        val queue = commandsFor(profile)
+        val total = queue.size
+        val results = mutableListOf<UniversalDidHit>()
+
+        for ((index, item) in queue.withIndex()) {
+            val (cmd, label) = item
+            val resp = sendRawCommand(cmd, 280L)
+            val compact = resp.replace("\n", " ").replace("\r", " ").trim()
+            val cleanHex = compact.uppercase(Locale.US).replace(Regex("[^0-9A-F]"), "")
+
+            val hasValidResponse = compact.isNotBlank() &&
+                !compact.equals("NO DATA", ignoreCase = true) &&
+                !compact.startsWith("NO_CONN", ignoreCase = true) &&
+                !compact.startsWith("IO_ERROR", ignoreCase = true) &&
+                !compact.contains("ERROR", ignoreCase = true) &&
+                !compact.contains("UNABLE", ignoreCase = true) &&
+                !cleanHex.startsWith("7F") &&
+                (cleanHex.length >= 4 || Regex("\\d+[.,]\\d+").containsMatchIn(compact))
+
+            var hit: UniversalDidHit? = null
+            if (hasValidResponse) {
+                hit = UniversalDidHit(
+                    did = cmd,
+                    label = label,
+                    command = cmd,
+                    rawResponse = compact
+                )
+                results.add(hit)
+            }
+
+            onProgress(index + 1, total, hit)
+            if (index + 1 < total) {
+                delay(stepDelayMs)
+            }
+        }
+        return results
+    }
+}
 
 object DpfDiscoveryDialog {
 
@@ -30,7 +153,8 @@ object DpfDiscoveryDialog {
         fillHex: String,
         strokeHex: String,
         textColor: Int,
-        density: Float
+        density: Float,
+        textSp: Float = 11.5f
     ) {
         button.backgroundTintList = null
         button.isAllCaps = true
@@ -38,11 +162,11 @@ object DpfDiscoveryDialog {
         button.ellipsize = TextUtils.TruncateAt.END
         button.gravity = Gravity.CENTER
         button.setTextColor(textColor)
-        button.textSize = 11.5f
+        button.textSize = textSp
         button.setTypeface(button.typeface, Typeface.BOLD)
-        button.minHeight = (44f * density).toInt()
-        val pxH = (8f * density).toInt()
-        val pxV = (8f * density).toInt()
+        button.minHeight = (42f * density).toInt()
+        val pxH = (7f * density).toInt()
+        val pxV = (7f * density).toInt()
         button.setPadding(pxH, pxV, pxH, pxV)
         button.background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
@@ -81,7 +205,7 @@ object DpfDiscoveryDialog {
         val strokeHex = if (dark) "#475569" else "#94A3B8"
         val textColor = Color.parseColor(if (dark) "#F9FAFB" else "#111827")
         val subColor = Color.parseColor(if (dark) "#CBD5E1" else "#475569")
-        val accentHex = if (dark) "#2563EB" else "#2563EB"
+        val accentHex = "#2563EB"
         val accentStrokeHex = if (dark) "#60A5FA" else "#1D4ED8"
         val secondaryFillHex = if (dark) "#1E293B" else "#F1F5F9"
         val secondaryStrokeHex = if (dark) "#64748B" else "#94A3B8"
@@ -89,14 +213,41 @@ object DpfDiscoveryDialog {
         val density = context.resources.displayMetrics.density
         val pad = (14f * density).toInt()
 
-        val previewScanner = DpfDiscoveryScanner(sendRawCommand)
-        val totalCandidateBatches = previewScanner.buildCandidateBatches().size
+        val scanner = UniversalA20DthScanner(sendRawCommand)
+        var selectedProfile = ScanProfile.ALL
+        var queueItems = scanner.commandsFor(selectedProfile)
 
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.parseColor(bgHex))
             setPadding(pad, pad, pad, pad)
         }
+
+        // Wybór profilu skanowania (Wszystko / DPF+EGT / Silnik)
+        val profileRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            weightSum = 3f
+            setPadding(0, 0, 0, (8f * density).toInt())
+        }
+
+        val btnProfAll = Button(context).apply { text = "Wszystko" }
+        val btnProfDpf = Button(context).apply { text = "DPF + EGT" }
+        val btnProfEng = Button(context).apply { text = "Silnik" }
+
+        profileRow.addView(btnProfAll, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        profileRow.addView(
+            btnProfDpf,
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                leftMargin = (5f * density).toInt()
+            }
+        )
+        profileRow.addView(
+            btnProfEng,
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                leftMargin = (5f * density).toInt()
+            }
+        )
+        root.addView(profileRow)
 
         val headerBox = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -105,19 +256,13 @@ object DpfDiscoveryDialog {
         }
 
         val tvStatus = TextView(context).apply {
-            text = if (isConnected()) {
-                "Gotowy do skanowania DPF / EGT (AT SH 7E0)"
-            } else {
-                "Tryb diagnostyczny (brak ELM327) — można podejrzeć listę lub testować"
-            }
             setTextColor(textColor)
             setTypeface(typeface, Typeface.BOLD)
-            textSize = 13.5f
+            textSize = 13f
         }
         headerBox.addView(tvStatus)
 
         val tvProgress = TextView(context).apply {
-            text = "Postęp: 0 / $totalCandidateBatches paczek · Trafienia: 0"
             setTextColor(subColor)
             textSize = 12f
             setPadding(0, (6f * density).toInt(), 0, (6f * density).toInt())
@@ -125,7 +270,7 @@ object DpfDiscoveryDialog {
         headerBox.addView(tvProgress)
 
         val progressBar = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
-            max = totalCandidateBatches.coerceAtLeast(1)
+            max = queueItems.size.coerceAtLeast(1)
             progress = 0
             progressTintList = ColorStateList.valueOf(Color.parseColor(if (dark) "#38BDF8" else "#2563EB"))
         }
@@ -145,13 +290,11 @@ object DpfDiscoveryDialog {
 
         val btnSaveTxt = Button(context).apply {
             text = "💾 Zapisz"
-            isEnabled = false
             stylePillButton(this, secondaryFillHex, secondaryStrokeHex, textColor, density)
         }
 
         val btnShareTxt = Button(context).apply {
             text = "📤 Wyślij"
-            isEnabled = false
             stylePillButton(this, secondaryFillHex, secondaryStrokeHex, textColor, density)
         }
 
@@ -171,8 +314,6 @@ object DpfDiscoveryDialog {
         }
 
         val tvHits = TextView(context).apply {
-            text = "Kolejka paczek Mode 22 gotowa ($totalCandidateBatches paczek).\n" +
-                "Po podłączeniu ELM327 kliknij „▶ START SKAN”, aby odpytać ECU."
             setTextColor(textColor)
             typeface = Typeface.MONOSPACE
             textSize = 11.5f
@@ -182,57 +323,117 @@ object DpfDiscoveryDialog {
         val scroll = ScrollView(context).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                (240f * density).toInt()
+                (250f * density).toInt()
             )
             addView(hitsBox)
         }
         root.addView(scroll)
 
-        val hits = mutableListOf<DpfDiscoveryHit>()
+        val hits = mutableListOf<UniversalDidHit>()
         var lastSavedFile: File? = null
         var scanJob: Job? = null
+
+        fun refreshProfileButtons() {
+            val map = listOf(
+                btnProfAll to ScanProfile.ALL,
+                btnProfDpf to ScanProfile.DPF_EGT,
+                btnProfEng to ScanProfile.ENGINE
+            )
+            map.forEach { (btn, prof) ->
+                val active = prof == selectedProfile
+                stylePillButton(
+                    button = btn,
+                    fillHex = if (active) accentHex else secondaryFillHex,
+                    strokeHex = if (active) accentStrokeHex else secondaryStrokeHex,
+                    textColor = if (active) Color.WHITE else textColor,
+                    density = density,
+                    textSp = 10.5f
+                )
+            }
+        }
+
+        fun renderPreviewText() {
+            val previewLines = queueItems.joinToString("\n") { (cmd, label) ->
+                "• $cmd  —  $label"
+            }
+            tvHits.text = "Podgląd listy (${selectedProfile.shortLabel}, ${queueItems.size} komend):\n" +
+                "$previewLines\n\n" +
+                "Po podłączeniu ELM327 kliknij „▶ START SKAN”, aby zebrać odpowiedzi z ECU."
+        }
+
+        fun syncHeaderPreview() {
+            queueItems = scanner.commandsFor(selectedProfile)
+            progressBar.max = queueItems.size.coerceAtLeast(1)
+            progressBar.progress = 0
+            tvProgress.text = "Postęp: 0 / ${queueItems.size} komend · Trafienia: ${hits.size}"
+            tvStatus.text = if (isConnected()) {
+                "Profil: ${selectedProfile.title}"
+            } else {
+                "Podgląd bez ELM327 · ${selectedProfile.shortLabel} (${queueItems.size} komend)"
+            }
+            refreshProfileButtons()
+            if (hits.isEmpty()) {
+                renderPreviewText()
+            }
+        }
 
         fun buildReportText(): String {
             val ts = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date())
             return buildString {
-                appendLine("INSIGNIA A20DTH — DPF DISCOVERY SCAN")
+                appendLine("INSIGNIA A20DTH — PEŁNY SKAN DID / PID")
                 appendLine("Data: $ts")
-                appendLine("Trafienia: ${hits.size}")
+                appendLine("Profil: ${selectedProfile.title}")
+                appendLine("Trafienia: ${hits.size} / ${queueItems.size}")
                 appendLine("--------------------------------------------------")
-                hits.forEach { hit ->
-                    appendLine("${hit.command} => ${hit.rawResponse.replace("\n", " | ")}")
+                if (hits.isEmpty()) {
+                    appendLine("Lista zaplanowanych komend (${queueItems.size}):")
+                    queueItems.forEach { (cmd, label) ->
+                        appendLine("  $cmd -> $label")
+                    }
+                } else {
+                    hits.forEach { hit ->
+                        appendLine("${hit.command} (${hit.label}) => ${hit.rawResponse}")
+                    }
                 }
             }
         }
 
-        fun saveReportToFile(): File? {
-            if (hits.isEmpty()) return null
+        fun saveReportToFile(): File {
             val dir = context.getExternalFilesDir(null) ?: context.filesDir
             val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-            val outFile = File(dir, "dpf_scan_$stamp.txt")
+            val outFile = File(dir, "a20dth_scan_${selectedProfile.name.lowercase(Locale.US)}_$stamp.txt")
             outFile.writeText(buildReportText(), Charsets.UTF_8)
             lastSavedFile = outFile
             return outFile
         }
 
+        fun selectProfile(prof: ScanProfile) {
+            if (scanJob?.isActive == true) return
+            selectedProfile = prof
+            hits.clear()
+            syncHeaderPreview()
+        }
+
+        btnProfAll.setOnClickListener { selectProfile(ScanProfile.ALL) }
+        btnProfDpf.setOnClickListener { selectProfile(ScanProfile.DPF_EGT) }
+        btnProfEng.setOnClickListener { selectProfile(ScanProfile.ENGINE) }
+
         btnSaveTxt.setOnClickListener {
             val file = saveReportToFile()
-            if (file != null) {
-                tvStatus.text = "Zapisano: ${file.name}"
-                onLog("Zapisano wyniki skanowania DPF: ${file.absolutePath}")
-            }
+            tvStatus.text = "Zapisano plik: ${file.name}"
+            onLog("Zapisano raport skanera A20DTH: ${file.absolutePath}")
         }
 
         btnShareTxt.setOnClickListener {
-            val file = lastSavedFile ?: saveReportToFile() ?: return@setOnClickListener
+            val file = lastSavedFile ?: saveReportToFile()
             val intent = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
-                putExtra(Intent.EXTRA_SUBJECT, "DPF Scan — Insignia A20DTH")
+                putExtra(Intent.EXTRA_SUBJECT, "A20DTH Scan (${selectedProfile.shortLabel}) — ${file.name}")
                 putExtra(Intent.EXTRA_TEXT, buildReportText())
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             runCatching {
-                context.startActivity(Intent.createChooser(intent, "Udostępnij wyniki skanu DPF"))
+                context.startActivity(Intent.createChooser(intent, "Udostępnij raport skanowania"))
             }
         }
 
@@ -240,62 +441,55 @@ object DpfDiscoveryDialog {
             if (scanJob?.isActive == true) {
                 scanJob?.cancel()
                 btnStartStop.text = "▶ Start skan"
-                tvStatus.text = "Zatrzymano skanowanie DPF."
+                tvStatus.text = "Zatrzymano skanowanie (${hits.size} trafień)."
                 return@setOnClickListener
             }
 
             if (!isConnected()) {
-                tvStatus.text = "Brak ELM327 — podłącz BT, aby wysłać komendy do ECU"
-                tvHits.text = previewScanner.buildCandidateBatches()
-                    .take(18)
-                    .joinToString("  ·  ") + "\n\n(Podgląd pierwszych 18 z $totalCandidateBatches paczek)"
-                onLog("Skaner DID DPF otwarty bez ELM327 — wyświetlono podgląd paczek.")
+                tvStatus.text = "Brak ELM327 — podgląd listy (${selectedProfile.shortLabel})"
+                renderPreviewText()
+                onLog("Skaner A20DTH: podgląd ${queueItems.size} komend w profilu ${selectedProfile.shortLabel}.")
                 return@setOnClickListener
             }
 
             hits.clear()
             lastSavedFile = null
-            btnSaveTxt.isEnabled = false
-            stylePillButton(btnSaveTxt, secondaryFillHex, secondaryStrokeHex, textColor, density)
-            btnShareTxt.isEnabled = false
-            stylePillButton(btnShareTxt, secondaryFillHex, secondaryStrokeHex, textColor, density)
-
             btnStartStop.text = "⏹ Stop"
-            tvHits.text = "Skanowanie w toku..."
+            tvHits.text = "Skanowanie (${selectedProfile.shortLabel}) w toku..."
 
-            val scanner = DpfDiscoveryScanner(sendRawCommand)
             scanJob = scope.launch {
-                val totalBatches = scanner.buildCandidateBatches().size
-                progressBar.max = totalBatches.coerceAtLeast(1)
+                val total = queueItems.size
+                progressBar.max = total.coerceAtLeast(1)
                 progressBar.progress = 0
 
-                val found = scanner.scan(stepDelayMs = 60L) { current, total, hit ->
-                    progressBar.max = total.coerceAtLeast(1)
+                val found = scanner.scan(selectedProfile, stepDelayMs = 55L) { current, totalCount, hit ->
+                    progressBar.max = totalCount.coerceAtLeast(1)
                     progressBar.progress = current
                     if (hit != null) {
                         hits.add(hit)
                         tvHits.text = hits.joinToString("\n") {
-                            "${it.command} -> ${it.rawResponse.replace("\n", " ")}"
+                            "${it.command} [${it.label}] -> ${it.rawResponse}"
                         }
                     }
-                    tvProgress.text = "Postęp: $current / $total paczek · Trafienia: ${hits.size}"
+                    tvProgress.text = "Postęp: $current / $totalCount komend · Trafienia: ${hits.size}"
                 }
 
                 btnStartStop.text = "▶ Start skan"
-                tvStatus.text = "Zakończono (${found.size} trafień)"
                 if (found.isNotEmpty()) {
-                    btnSaveTxt.isEnabled = true
-                    stylePillButton(btnSaveTxt, accentHex, accentStrokeHex, Color.WHITE, density)
-                    btnShareTxt.isEnabled = true
-                    stylePillButton(btnShareTxt, secondaryFillHex, secondaryStrokeHex, textColor, density)
-                    saveReportToFile()
+                    val saved = saveReportToFile()
+                    tvStatus.text = "Zakończono: ${found.size} trafień · Zapisano ${saved.name}"
+                    onLog("Skaner A20DTH zakończony: ${found.size} trafień, zapisano ${saved.name}.")
+                } else {
+                    tvStatus.text = "Zakończono: brak odpowiedzi z ECU (0 trafień)"
+                    onLog("Skaner A20DTH zakończony: 0 trafień.")
                 }
-                onLog("Skaner DPF zakończony: ${found.size} trafień.")
             }
         }
 
+        syncHeaderPreview()
+
         val dialog = AlertDialog.Builder(context)
-            .setTitle("Skaner DID — DPF / EGT (A20DTH)")
+            .setTitle("Skaner DID — DPF / EGT / Silnik A20DTH")
             .setView(root)
             .setNegativeButton("Zamknij") { _, _ ->
                 scanJob?.cancel()
