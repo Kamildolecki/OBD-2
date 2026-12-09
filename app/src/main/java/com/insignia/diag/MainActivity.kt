@@ -57,7 +57,11 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -502,6 +506,21 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun setDpfBarThemeSafe(barView: View?, dark: Boolean, trackHex: String, textHex: String) {
+        if (barView == null) return
+        val mSetTheme = runCatching {
+            barView.javaClass.getMethod(
+                "setTheme",
+                Boolean::class.javaPrimitiveType,
+                String::class.java,
+                String::class.java
+            )
+        }.getOrNull()
+        if (mSetTheme != null) {
+            runCatching { mSetTheme.invoke(barView, dark, trackHex, textHex) }
+        }
+    }
+
     private suspend fun initializeElmSafe(): Result<Unit> {
         for (methodName in listOf("initializeElm", "initialize", "initElm", "setupElm")) {
             val m = runCatching { elmManager.javaClass.getMethod(methodName) }.getOrNull()
@@ -580,10 +599,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setRegenStatusSafe(text: String, color: Int) {
-        val tv = bindTextByNames("tvRegenValue")
-        if (tv != null) {
-            tv.text = text
-            tv.setTextColor(color)
+        bindTextByNames("tvRegenValue")?.apply {
+            this.text = text
+            setTextColor(color)
         }
     }
 
@@ -1045,10 +1063,10 @@ class MainActivity : AppCompatActivity() {
             tvOilTempCardHint.text = getEffectiveSectionTileHint(SectionTileId.OIL_TEMP_BOX)
         }
 
-        customSectionTileTitles[SectionTileId.DPF_SOOT]?.let { binding.tvDpfSootTitle.text = it }
-        customSectionTileTitles[SectionTileId.DPF_REGEN]?.let { binding.tvRegenTitle.text = it }
-        customSectionTileTitles[SectionTileId.DPF_DIST]?.let { binding.tvDpfDistTitle.text = it }
-        customSectionTileHints[SectionTileId.DPF_DIST]?.let { binding.tvDpfDistHint.text = it }
+        customSectionTileTitles[SectionTileId.DPF_SOOT]?.let { bindTextByNames("tvDpfSootTitle")?.text = it }
+        customSectionTileTitles[SectionTileId.DPF_REGEN]?.let { bindTextByNames("tvRegenTitle")?.text = it }
+        customSectionTileTitles[SectionTileId.DPF_DIST]?.let { bindTextByNames("tvDpfDistTitle")?.text = it }
+        customSectionTileHints[SectionTileId.DPF_DIST]?.let { bindTextByNames("tvDpfDistHint")?.text = it }
         customSectionTileTitles[SectionTileId.DPF_TEMP]?.let { binding.tvDpfTempTitle.text = it }
         customSectionTileHints[SectionTileId.DPF_TEMP]?.let { binding.tvDpfTempHint.text = it }
         customSectionTileTitles[SectionTileId.DPF_DIFF]?.let { binding.tvDpfDiffTitle.text = it }
@@ -5935,16 +5953,40 @@ class MainActivity : AppCompatActivity() {
                         synchronized(toneLock) { toneGenerator?.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 220) }
                     }
                     SoundEvent.HIGH_THRESHOLD -> {
-                        repeat(3) { idx ->
-                            synchronized(toneLock) { toneGenerator?.startTone(ToneGenerator.TONE_CDMA_HIGH_L, 180) }
-                            if (idx < 2) delay(230L)
-                        }
+                        synchronized(toneLock) { toneGenerator?.startTone(ToneGenerator.TONE_CDMA_HIGH_L, 280) }
                     }
                     SoundEvent.TRIP_SAVED -> {
                         synchronized(toneLock) { toneGenerator?.startTone(ToneGenerator.TONE_PROP_BEEP, 110) }
                     }
                 }
             }
+        }
+    }
+
+    private fun runSplashLoadingAnimation() {
+        val viewsToAnimate = listOf<View>(
+            binding.tvAppTitle,
+            binding.btnToggleSettings,
+            binding.layoutSettingsPanel,
+            binding.cardRpm,
+            binding.cardSpeed,
+            binding.cardCoolant,
+            binding.cardBoost,
+            binding.cardVoltage,
+            binding.cardOilTemp
+        )
+
+        viewsToAnimate.forEachIndexed { index, view ->
+            if (view.visibility != View.VISIBLE) return@forEachIndexed
+            view.alpha = 0f
+            view.translationY = 18f
+            view.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setStartDelay((index * 35L).coerceAtMost(240L))
+                .setDuration(260L)
+                .setInterpolator(DecelerateInterpolator())
+                .start()
         }
     }
 
@@ -5957,17 +5999,15 @@ class MainActivity : AppCompatActivity() {
         prefs.edit().putString("theme_mode", themeMode.name).apply()
     }
 
-    private fun isNightByClock(): Boolean {
+    private fun isNightBySchedule(): Boolean {
         val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
         return hour >= 19 || hour < 6
     }
 
-    private fun resolveDarkTheme(): Boolean {
-        return when (themeMode) {
-            ThemeMode.DARK -> true
-            ThemeMode.LIGHT -> false
-            ThemeMode.AUTO -> isNightByClock()
-        }
+    private fun resolveDarkTheme(): Boolean = when (themeMode) {
+        ThemeMode.DARK -> true
+        ThemeMode.LIGHT -> false
+        ThemeMode.AUTO -> isNightBySchedule()
     }
 
     private fun startThemeWatcher() {
@@ -5986,127 +6026,215 @@ class MainActivity : AppCompatActivity() {
         view: View,
         fillColor: Int,
         strokeColor: Int,
-        radiusDp: Float = 16f
+        radiusDp: Float = 16f,
+        strokeWidthDp: Float = 1.2f
     ) {
-        val strokeWidthPx = (1.2f * resources.displayMetrics.density).toInt().coerceAtLeast(1)
-        val radiusPx = radiusDp * resources.displayMetrics.density
-        view.background = GradientDrawable().apply {
+        val density = resources.displayMetrics.density
+        val shape = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = radiusPx
+            cornerRadius = radiusDp * density
             setColor(fillColor)
-            setStroke(strokeWidthPx, strokeColor)
+            setStroke((strokeWidthDp * density).toInt().coerceAtLeast(1), strokeColor)
         }
+        view.background = shape
     }
 
     private fun applyThemeNow() {
         val dark = resolveDarkTheme()
 
-        val bgScreen = Color.parseColor(if (dark) "#0B0F17" else "#F4F6F9")
+        val bgMain = Color.parseColor(if (dark) "#0B0F17" else "#F4F6F9")
         val bgCard = Color.parseColor(if (dark) "#131A2A" else "#FFFFFF")
         val bgSubCard = Color.parseColor(if (dark) "#1A2336" else "#F9FAFB")
-        val bgLog = Color.parseColor(if (dark) "#0F1522" else "#EEF2F6")
-
+        val bgLog = Color.parseColor(if (dark) "#0E131F" else "#111827")
         val strokeCard = Color.parseColor(if (dark) "#263248" else "#E5E7EB")
         val strokeSubCard = Color.parseColor(if (dark) "#2E3D59" else "#E5E7EB")
-        val strokeLog = Color.parseColor(if (dark) "#25334D" else "#CBD5E1")
-
         val textPrimary = Color.parseColor(if (dark) "#F9FAFB" else "#111827")
         val textSecondary = Color.parseColor(if (dark) "#9CA3AF" else "#6B7280")
-        val textLog = Color.parseColor(if (dark) "#D1D5DB" else "#1F2937")
+        val textMuted = Color.parseColor(if (dark) "#6B7280" else "#9CA3AF")
+        val textLog = Color.parseColor(if (dark) "#D1D5DB" else "#F3F4F6")
 
-        val trackHex = if (dark) "#263248" else "#E5E7EB"
-        val rpmActiveHex = if (dark) "#60A5FA" else "#111827"
-        val speedActiveHex = if (dark) "#38BDF8" else "#2563EB"
-        val gaugeTextHex = if (dark) "#F9FAFB" else "#111827"
-
-        binding.rootScroll.setBackgroundColor(bgScreen)
-        binding.rootFrame.setBackgroundColor(bgScreen)
+        binding.rootFrame.setBackgroundColor(bgMain)
+        binding.scrollRoot.setBackgroundColor(bgMain)
+        binding.contentContainer.setBackgroundColor(bgMain)
         if (::backdropView.isInitialized) {
-            backdropView.setDarkTheme(dark)
-        }
-        if (::tvCornerClock.isInitialized) {
-            tvCornerClock.text = formatCurrentClock()
-            tvCornerClock.setTextColor(textPrimary)
-            styleRoundedCard(
-                tvCornerClock,
-                fillColor = bgSubCard,
-                strokeColor = strokeSubCard,
-                radiusDp = 10f
-            )
+            backdropView.setTheme(dark)
         }
 
         binding.tvAppTitle.setTextColor(textPrimary)
-        binding.tvSelectedDevice.setTextColor(textSecondary)
+        if (::tvCornerClock.isInitialized) {
+            styleRoundedCard(
+                tvCornerClock,
+                fillColor = Color.parseColor(if (dark) "#1A2336" else "#E5E7EB"),
+                strokeColor = strokeCard,
+                radiusDp = 10f
+            )
+            tvCornerClock.setTextColor(textPrimary)
+        }
+        binding.tvConnectionStatus.setTextColor(textSecondary)
+        binding.tvSelectedDevice.setTextColor(textPrimary)
 
-        styleRoundedCard(binding.btnToggleSettings, fillColor = bgSubCard, strokeColor = strokeSubCard, radiusDp = 12f)
-        binding.btnToggleSettings.backgroundTintList = null
-        binding.btnToggleSettings.setTextColor(textPrimary)
+        val btnDark = Color.parseColor(if (dark) "#1E293B" else "#E5E7EB")
+        val btnStroke = Color.parseColor(if (dark) "#334155" else "#D1D5DB")
+        val btnText = Color.parseColor(if (dark) "#F9FAFB" else "#111827")
+        listOf(
+            binding.btnToggleSettings,
+            binding.btnQuickLastDevice,
+            binding.btnConnect,
+            binding.btnDisconnect,
+            binding.btnCycleTheme,
+            binding.btnSaveTrip,
+            binding.btnResetTrip,
+            binding.btnClearTripHistory
+        ).forEach { btn ->
+            btn.backgroundTintList = null
+            styleRoundedCard(btn, fillColor = btnDark, strokeColor = btnStroke, radiusDp = 12f)
+            btn.setTextColor(btnText)
+        }
 
-        styleRoundedCard(binding.layoutSettingsPanel, fillColor = bgCard, strokeColor = strokeCard, radiusDp = 16f)
-
-        styleRoundedCard(binding.btnToggleBtTab, fillColor = bgSubCard, strokeColor = strokeSubCard, radiusDp = 12f)
-        binding.btnToggleBtTab.backgroundTintList = null
-        binding.tvBtTabLabel.setTextColor(textPrimary)
+        listOf(
+            binding.btnToggleBtTab,
+            binding.btnToggleThemeTab,
+            binding.btnToggleSoundTab
+        ).forEach { tabBtn ->
+            tabBtn.backgroundTintList = null
+            styleRoundedCard(tabBtn, fillColor = bgSubCard, strokeColor = strokeSubCard, radiusDp = 12f)
+        }
+        binding.tvBtTabTitle.setTextColor(textPrimary)
         binding.tvBtTabSummary.setTextColor(textSecondary)
         binding.tvBtTabArrow.setTextColor(textSecondary)
-        styleRoundedCard(binding.layoutBtOptions, fillColor = bgSubCard, strokeColor = strokeSubCard, radiusDp = 12f)
-
-        styleRoundedCard(binding.btnToggleThemeTab, fillColor = bgSubCard, strokeColor = strokeSubCard, radiusDp = 12f)
-        binding.btnToggleThemeTab.backgroundTintList = null
-        binding.tvThemeTabLabel.setTextColor(textPrimary)
-        binding.tvThemeTabSummary.setTextColor(textSecondary)
+        binding.tvThemeTabTitle.setTextColor(textPrimary)
         binding.tvThemeTabArrow.setTextColor(textSecondary)
-        styleRoundedCard(binding.layoutThemeOptions, fillColor = bgSubCard, strokeColor = strokeSubCard, radiusDp = 12f)
-
-        styleRoundedCard(binding.btnToggleSoundTab, fillColor = bgSubCard, strokeColor = strokeSubCard, radiusDp = 12f)
-        binding.btnToggleSoundTab.backgroundTintList = null
-        binding.tvSoundTabLabel.setTextColor(textPrimary)
-        binding.tvSoundTabSummary.setTextColor(textSecondary)
+        binding.tvSoundTabTitle.setTextColor(textPrimary)
         binding.tvSoundTabArrow.setTextColor(textSecondary)
+        binding.tvVolumeLabel.setTextColor(textPrimary)
+
+        styleRoundedCard(binding.layoutSettingsPanel, fillColor = bgCard, strokeColor = strokeCard)
+        styleRoundedCard(binding.layoutBtOptions, fillColor = bgSubCard, strokeColor = strokeSubCard, radiusDp = 12f)
+        styleRoundedCard(binding.layoutThemeOptions, fillColor = bgSubCard, strokeColor = strokeSubCard, radiusDp = 12f)
         styleRoundedCard(binding.layoutSoundOptions, fillColor = bgSubCard, strokeColor = strokeSubCard, radiusDp = 12f)
-        binding.tvVolumeLabel.setTextColor(textSecondary)
-
-        val secondaryBtnTint = Color.parseColor(if (dark) "#25334D" else "#E5E7EB")
-        val secondaryBtnText = Color.parseColor(if (dark) "#F3F4F6" else "#111827")
-        val disconnectBtnTint = Color.parseColor(if (dark) "#3B1720" else "#FEE2E2")
-        val disconnectBtnText = Color.parseColor(if (dark) "#FCA5A5" else "#B91C1C")
-        val cycleBtnTint = Color.parseColor(if (dark) "#1E293B" else "#F3F4F6")
-
-        styleRoundedCard(binding.btnQuickLastDevice, fillColor = secondaryBtnTint, strokeColor = strokeSubCard, radiusDp = 12f)
-        binding.btnQuickLastDevice.backgroundTintList = null
-        binding.btnQuickLastDevice.setTextColor(secondaryBtnText)
-
-        styleRoundedCard(binding.btnDisconnect, fillColor = disconnectBtnTint, strokeColor = disconnectBtnTint, radiusDp = 12f)
-        binding.btnDisconnect.backgroundTintList = null
-        binding.btnDisconnect.setTextColor(disconnectBtnText)
-
-        styleRoundedCard(binding.btnCycleTheme, fillColor = cycleBtnTint, strokeColor = strokeSubCard, radiusDp = 12f)
-        binding.btnCycleTheme.backgroundTintList = null
-        binding.btnCycleTheme.setTextColor(secondaryBtnText)
-
         styleRoundedCard(binding.cardRpm, fillColor = bgCard, strokeColor = strokeCard)
         styleRoundedCard(binding.cardSpeed, fillColor = bgCard, strokeColor = strokeCard)
-        styleRoundedCard(binding.cardCoolant, fillColor = bgCard, strokeColor = strokeCard)
         styleRoundedCard(binding.cardBoost, fillColor = bgCard, strokeColor = strokeCard)
         styleRoundedCard(binding.cardVoltage, fillColor = bgCard, strokeColor = strokeCard)
-        styleRoundedCard(binding.cardOilTemp, fillColor = bgCard, strokeColor = strokeCard)
-        if (::cardMainFuelTank.isInitialized) styleRoundedCard(cardMainFuelTank, fillColor = bgCard, strokeColor = strokeCard)
-        if (::cardMainIat.isInitialized) styleRoundedCard(cardMainIat, fillColor = bgCard, strokeColor = strokeCard)
-        if (::cardMainRail.isInitialized) styleRoundedCard(cardMainRail, fillColor = bgCard, strokeColor = strokeCard)
-        if (::cardMainEgr.isInitialized) styleRoundedCard(cardMainEgr, fillColor = bgCard, strokeColor = strokeCard)
-        if (::cardMainMaf.isInitialized) styleRoundedCard(cardMainMaf, fillColor = bgCard, strokeColor = strokeCard)
+        if (::cardMainFuelTank.isInitialized) {
+            styleRoundedCard(cardMainFuelTank, fillColor = bgCard, strokeColor = strokeCard)
+            tvMainFuelTankTitle.setTextColor(textSecondary)
+            tvMainFuelTankHint.setTextColor(textMuted)
+        }
+        if (::cardMainIat.isInitialized) {
+            styleRoundedCard(cardMainIat, fillColor = bgCard, strokeColor = strokeCard)
+            tvMainIatTitle.setTextColor(textSecondary)
+            tvMainIatHint.setTextColor(textMuted)
+        }
+        if (::cardMainRail.isInitialized) {
+            styleRoundedCard(cardMainRail, fillColor = bgCard, strokeColor = strokeCard)
+            tvMainRailTitle.setTextColor(textSecondary)
+            tvMainRailHint.setTextColor(textMuted)
+        }
+        if (::cardMainEgr.isInitialized) {
+            styleRoundedCard(cardMainEgr, fillColor = bgCard, strokeColor = strokeCard)
+            tvMainEgrTitle.setTextColor(textSecondary)
+            tvMainEgrHint.setTextColor(textMuted)
+        }
+        if (::cardMainMaf.isInitialized) {
+            styleRoundedCard(cardMainMaf, fillColor = bgCard, strokeColor = strokeCard)
+            tvMainMafTitle.setTextColor(textSecondary)
+            tvMainMafHint.setTextColor(textMuted)
+        }
+
+        if (::fuelTripGroupToggleBtn.isInitialized) {
+            val fuelFill = Color.parseColor(if (dark) "#2A160B" else "#FFF7ED")
+            val fuelStroke = Color.parseColor(if (dark) "#9A3412" else "#FDBA74")
+            styleRoundedCard(fuelTripGroupToggleBtn, fillColor = fuelFill, strokeColor = fuelStroke, radiusDp = 14f)
+            fuelTripGroupToggleBtn.backgroundTintList = null
+            fuelTripGroupToggleBtn.setTextColor(textPrimary)
+            fuelTripGroupToggleBtn.text = formatSectionHeaderText(SectionGroupId.FUEL_TRIP)
+        }
+
+        styleRoundedCard(binding.cardInstantFuel, fillColor = bgCard, strokeColor = strokeCard)
+        styleRoundedCard(binding.cardTripCurrent, fillColor = bgCard, strokeColor = strokeCard)
+        styleRoundedCard(binding.cardLastTrip, fillColor = bgCard, strokeColor = strokeCard)
+        styleRoundedCard(binding.cardTripHistory, fillColor = bgCard, strokeColor = strokeCard)
+
+        if (::oilGroupToggleBtn.isInitialized) {
+            val oilFill = Color.parseColor(if (dark) "#291D08" else "#FFFBEB")
+            val oilStroke = Color.parseColor(if (dark) "#92400E" else "#FCD34D")
+            styleRoundedCard(oilGroupToggleBtn, fillColor = oilFill, strokeColor = oilStroke, radiusDp = 14f)
+            oilGroupToggleBtn.backgroundTintList = null
+            oilGroupToggleBtn.setTextColor(textPrimary)
+            oilGroupToggleBtn.text = formatSectionHeaderText(SectionGroupId.OIL)
+            styleRoundedCard(oilGroupPanel, fillColor = bgCard, strokeColor = oilStroke, radiusDp = 14f)
+            styleRoundedCard(oilIntervalBox, fillColor = bgSubCard, strokeColor = strokeSubCard, radiusDp = 12f)
+            styleRoundedCard(oilTempBox, fillColor = bgSubCard, strokeColor = strokeSubCard, radiusDp = 12f)
+            tvOilMileageTitle.setTextColor(textSecondary)
+            tvOilMileageValue.setTextColor(textPrimary)
+            tvOilScaleMin.setTextColor(textMuted)
+            tvOilScaleMax.setTextColor(textMuted)
+            tvOilTempCardTitle.setTextColor(textSecondary)
+            tvOilTempCardHint.setTextColor(textMuted)
+        }
+
+        if (::dpfGroupToggleBtn.isInitialized) {
+            val dpfFill = Color.parseColor(if (dark) "#0B2436" else "#F0F9FF")
+            val dpfStroke = Color.parseColor(if (dark) "#0369A1" else "#7DD3FC")
+            styleRoundedCard(dpfGroupToggleBtn, fillColor = dpfFill, strokeColor = dpfStroke, radiusDp = 14f)
+            dpfGroupToggleBtn.backgroundTintList = null
+            dpfGroupToggleBtn.setTextColor(textPrimary)
+            dpfGroupToggleBtn.text = formatSectionHeaderText(SectionGroupId.DPF)
+            styleRoundedCard(dpfGroupContent, fillColor = bgSubCard, strokeColor = dpfStroke, radiusDp = 14f)
+        }
+
+        if (::diagGroupToggleBtn.isInitialized) {
+            val diagFill = Color.parseColor(if (dark) "#1E1633" else "#F5F3FF")
+            val diagStroke = Color.parseColor(if (dark) "#5B21B6" else "#C4B5FD")
+            styleRoundedCard(diagGroupToggleBtn, fillColor = diagFill, strokeColor = diagStroke, radiusDp = 14f)
+            diagGroupToggleBtn.backgroundTintList = null
+            diagGroupToggleBtn.setTextColor(textPrimary)
+            diagGroupToggleBtn.text = formatSectionHeaderText(SectionGroupId.DIAG)
+            styleRoundedCard(diagGroupPanel, fillColor = bgCard, strokeColor = diagStroke, radiusDp = 14f)
+            listOf(btnScanDtc, btnClearDtc).forEach { dBtn ->
+                dBtn.backgroundTintList = null
+                styleRoundedCard(dBtn, fillColor = btnDark, strokeColor = btnStroke, radiusDp = 11f)
+                dBtn.setTextColor(btnText)
+            }
+            updateDiagGroupUi()
+            rebuildModulesTilesGrid()
+            refreshDiagSubTabs()
+        }
+
+        updateLiveChartsUi(animated = false)
+        updateBottomLogUi(animated = false)
+
+        if (::tvFuelFactorLabel.isInitialized) {
+            tvFuelFactorLabel.setTextColor(textPrimary)
+            tvThresholdsSummary.setTextColor(textSecondary)
+            styleModernSeekBar(seekBarFuelFactor, accentColor = Color.parseColor("#2563EB"), dark = dark)
+            listOf(btnExportCsv, btnEditThresholds).forEach { sBtn ->
+                sBtn.backgroundTintList = null
+                styleRoundedCard(sBtn, fillColor = btnDark, strokeColor = btnStroke, radiusDp = 12f)
+                sBtn.setTextColor(btnText)
+            }
+        }
+        styleModernSeekBar(binding.seekBarSoundVolume, accentColor = Color.parseColor("#2563EB"), dark = dark)
+        updateInterfaceHealthUi()
+
+        bindViewByNames("cardDpfSoot")?.let { styleRoundedCard(it, fillColor = bgCard, strokeColor = strokeCard) }
+        bindViewByNames("cardDpfRegen")?.let { styleRoundedCard(it, fillColor = bgCard, strokeColor = strokeCard) }
+        styleRoundedCard(binding.cardDpfTemp, fillColor = bgCard, strokeColor = strokeCard)
+        styleRoundedCard(binding.cardDpfDiff, fillColor = bgCard, strokeColor = strokeCard)
+        bindViewByNames("cardDpfDistance")?.let { styleRoundedCard(it, fillColor = bgCard, strokeColor = strokeCard) }
+        styleRoundedCard(binding.tvLog, fillColor = bgLog, strokeColor = strokeCard)
 
         binding.tvRpmLabel.setTextColor(textSecondary)
         binding.tvRpmValue.setTextColor(textPrimary)
-        binding.tvRpmSub.setTextColor(textSecondary)
+        binding.tvRpmSub.setTextColor(textMuted)
 
         binding.tvSpeedLabel.setTextColor(textSecondary)
         binding.tvSpeedValue.setTextColor(textPrimary)
-        binding.tvSpeedUnit.setTextColor(textSecondary)
+        binding.tvSpeedUnit.setTextColor(textMuted)
 
         binding.tvCoolantTitle.setTextColor(textSecondary)
-        binding.tvCoolantValue.setTextColor(textPrimary)
-        binding.tvCoolantHint.setTextColor(textSecondary)
+        binding.tvCoolantHint.setTextColor(textMuted)
 
         binding.tvBoostTitle.setTextColor(textSecondary)
         binding.tvBoostValue.setTextColor(textPrimary)
@@ -6114,197 +6242,80 @@ class MainActivity : AppCompatActivity() {
 
         binding.tvVoltageTitle.setTextColor(textSecondary)
         binding.tvVoltageValue.setTextColor(textPrimary)
-        binding.tvVoltageHint.setTextColor(textSecondary)
+        binding.tvVoltageHint.setTextColor(textMuted)
 
         binding.tvOilTempTitle.setTextColor(textSecondary)
-        binding.tvOilTempValue.setTextColor(textPrimary)
-        binding.tvOilTempHint.setTextColor(textSecondary)
+        binding.tvOilTempHint.setTextColor(textMuted)
 
-        if (::tvMainFuelTankTitle.isInitialized) {
-            tvMainFuelTankTitle.setTextColor(textSecondary)
-            tvMainFuelTankValue.setTextColor(textPrimary)
-            tvMainFuelTankHint.setTextColor(textSecondary)
-        }
-        if (::tvMainIatTitle.isInitialized) {
-            tvMainIatTitle.setTextColor(textSecondary)
-            tvMainIatValue.setTextColor(textPrimary)
-            tvMainIatHint.setTextColor(textSecondary)
-        }
-        if (::tvMainRailTitle.isInitialized) {
-            tvMainRailTitle.setTextColor(textSecondary)
-            tvMainRailValue.setTextColor(textPrimary)
-            tvMainRailHint.setTextColor(textSecondary)
-        }
-        if (::tvMainEgrTitle.isInitialized) {
-            tvMainEgrTitle.setTextColor(textSecondary)
-            tvMainEgrValue.setTextColor(textPrimary)
-            tvMainEgrHint.setTextColor(textSecondary)
-        }
-        if (::tvMainMafTitle.isInitialized) {
-            tvMainMafTitle.setTextColor(textSecondary)
-            tvMainMafValue.setTextColor(textPrimary)
-            tvMainMafHint.setTextColor(textSecondary)
-        }
-
-        if (::fuelTripGroupToggleBtn.isInitialized) {
-            val fuelAccentFill = Color.parseColor(if (dark) "#2B180E" else "#FFF7ED")
-            val fuelAccentStroke = Color.parseColor(if (dark) "#9A3412" else "#FDBA74")
-            fuelTripGroupToggleBtn.text = formatSectionHeaderText(SectionGroupId.FUEL_TRIP)
-            styleRoundedCard(fuelTripGroupToggleBtn, fillColor = fuelAccentFill, strokeColor = fuelAccentStroke, radiusDp = 14f)
-            fuelTripGroupToggleBtn.backgroundTintList = null
-            fuelTripGroupToggleBtn.setTextColor(textPrimary)
-        }
-
-        styleRoundedCard(binding.cardInstantFuel, fillColor = bgCard, strokeColor = strokeCard)
         binding.tvInstantFuelTitle.setTextColor(textSecondary)
-        binding.tvInstantFuel100.setTextColor(textPrimary)
+        binding.tvInstantFuel100.setTextColor(Color.parseColor(if (dark) "#34D399" else "#059669"))
         binding.tvInstantFuelUnit.setTextColor(textSecondary)
         binding.tvFuelPerHour.setTextColor(textPrimary)
-        binding.tvMafInfo.setTextColor(textSecondary)
+        binding.tvMafInfo.setTextColor(textMuted)
 
-        styleRoundedCard(binding.cardTripCurrent, fillColor = bgCard, strokeColor = strokeCard)
         binding.tvTripCurrentTitle.setTextColor(textSecondary)
         binding.tvTripElapsedTime.setTextColor(textSecondary)
-        binding.tvTripAvgFuel.setTextColor(textPrimary)
+        binding.tvTripAvgFuel.setTextColor(Color.parseColor(if (dark) "#60A5FA" else "#2563EB"))
         binding.tvTripAvgUnit.setTextColor(textSecondary)
         binding.tvTripDistance.setTextColor(textPrimary)
         binding.tvTripFuelUsed.setTextColor(textPrimary)
 
-        styleRoundedCard(binding.btnSaveTrip, fillColor = secondaryBtnTint, strokeColor = strokeSubCard, radiusDp = 12f)
-        binding.btnSaveTrip.backgroundTintList = null
-        binding.btnSaveTrip.setTextColor(secondaryBtnText)
-
-        styleRoundedCard(binding.btnResetTrip, fillColor = secondaryBtnTint, strokeColor = strokeSubCard, radiusDp = 12f)
-        binding.btnResetTrip.backgroundTintList = null
-        binding.btnResetTrip.setTextColor(secondaryBtnText)
-
-        styleRoundedCard(binding.cardLastTrip, fillColor = bgCard, strokeColor = strokeCard)
         binding.tvLastTripTitle.setTextColor(textSecondary)
-        binding.tvLastTripMeta.setTextColor(textSecondary)
+        binding.tvLastTripMeta.setTextColor(textMuted)
         binding.tvLastTripDistance.setTextColor(textPrimary)
         binding.tvLastTripUnit.setTextColor(textSecondary)
         binding.tvLastTripAvg.setTextColor(textPrimary)
         binding.tvLastTripFuel.setTextColor(textPrimary)
-        binding.tvLastTripHint.setTextColor(textSecondary)
+        binding.tvLastTripHint.setTextColor(textMuted)
 
-        styleRoundedCard(binding.cardTripHistory, fillColor = bgCard, strokeColor = strokeCard)
         binding.tvTripHistoryTitle.setTextColor(textPrimary)
         binding.tvTripHistoryToggleLabel.setTextColor(textSecondary)
 
-        styleRoundedCard(binding.btnClearTripHistory, fillColor = disconnectBtnTint, strokeColor = disconnectBtnTint, radiusDp = 10f)
-        binding.btnClearTripHistory.backgroundTintList = null
-        binding.btnClearTripHistory.setTextColor(disconnectBtnText)
-
-        if (::oilGroupToggleBtn.isInitialized) {
-            val oilAccentFill = Color.parseColor(if (dark) "#2E1C0A" else "#FEF3C7")
-            val oilAccentStroke = Color.parseColor(if (dark) "#B45309" else "#FBBF24")
-            oilGroupToggleBtn.text = formatSectionHeaderText(SectionGroupId.OIL)
-            styleRoundedCard(oilGroupToggleBtn, fillColor = oilAccentFill, strokeColor = oilAccentStroke, radiusDp = 14f)
-            oilGroupToggleBtn.backgroundTintList = null
-            oilGroupToggleBtn.setTextColor(textPrimary)
-            styleRoundedCard(oilGroupPanel, fillColor = bgCard, strokeColor = oilAccentStroke, radiusDp = 14f)
-            styleRoundedCard(oilIntervalBox, fillColor = bgSubCard, strokeColor = strokeSubCard, radiusDp = 12f)
-            styleRoundedCard(oilTempBox, fillColor = bgSubCard, strokeColor = strokeSubCard, radiusDp = 12f)
-            tvOilMileageTitle.setTextColor(textSecondary)
-            tvOilMileageValue.setTextColor(textPrimary)
-            tvOilScaleMin.setTextColor(textSecondary)
-            tvOilScaleMax.setTextColor(textSecondary)
-            tvOilTempCardTitle.setTextColor(textSecondary)
-            tvOilTempCardHint.setTextColor(textSecondary)
-            oilProgressBar.setTheme(dark = dark, trackHex = trackHex, textHex = gaugeTextHex)
-        }
-
-        if (::dpfGroupToggleBtn.isInitialized) {
-            val dpfAccentFill = Color.parseColor(if (dark) "#0B2436" else "#E0F2FE")
-            val dpfAccentStroke = Color.parseColor(if (dark) "#0369A1" else "#7DD3FC")
-            dpfGroupToggleBtn.text = formatSectionHeaderText(SectionGroupId.DPF)
-            styleRoundedCard(dpfGroupToggleBtn, fillColor = dpfAccentFill, strokeColor = dpfAccentStroke, radiusDp = 14f)
-            dpfGroupToggleBtn.backgroundTintList = null
-            dpfGroupToggleBtn.setTextColor(textPrimary)
-            styleRoundedCard(dpfGroupContent, fillColor = bgCard, strokeColor = dpfAccentStroke, radiusDp = 14f)
-        }
-
-        binding.tvDpfSectionHeader.setTextColor(textPrimary)
-        styleRoundedCard(binding.cardDpfSoot, fillColor = bgCard, strokeColor = strokeCard)
-        styleRoundedCard(binding.cardDpfRegen, fillColor = bgCard, strokeColor = strokeCard)
-        styleRoundedCard(binding.cardDpfDistance, fillColor = bgCard, strokeColor = strokeCard)
-        styleRoundedCard(binding.cardDpfTemp, fillColor = bgCard, strokeColor = strokeCard)
-        styleRoundedCard(binding.cardDpfDiff, fillColor = bgCard, strokeColor = strokeCard)
-
-        binding.tvDpfSootTitle.setTextColor(textSecondary)
-        binding.tvDpfSootHint.setTextColor(textSecondary)
-        binding.tvRegenTitle.setTextColor(textSecondary)
-        binding.tvDpfDistTitle.setTextColor(textSecondary)
-        binding.tvDpfDistValue.setTextColor(textPrimary)
-        binding.tvDpfDistHint.setTextColor(textSecondary)
+        binding.tvDpfSectionHeader.setTextColor(textSecondary)
+        bindTextByNames("tvDpfSootTitle")?.setTextColor(textSecondary)
+        bindTextByNames("tvRegenTitle")?.setTextColor(textSecondary)
         binding.tvDpfTempTitle.setTextColor(textSecondary)
-        binding.tvDpfTempValue.setTextColor(textPrimary)
-        binding.tvDpfTempHint.setTextColor(textSecondary)
+        binding.tvDpfTempHint.setTextColor(textMuted)
         binding.tvDpfDiffTitle.setTextColor(textSecondary)
-        binding.tvDpfDiffValue.setTextColor(textPrimary)
-        binding.tvDpfDiffHint.setTextColor(textSecondary)
+        binding.tvDpfDiffHint.setTextColor(textMuted)
+        bindTextByNames("tvDpfDistTitle")?.setTextColor(textSecondary)
+        bindTextByNames("tvDpfDistHint")?.setTextColor(textMuted)
 
-        if (::diagGroupToggleBtn.isInitialized) {
-            val diagAccentFill = Color.parseColor(if (dark) "#231438" else "#F3E8FF")
-            val diagAccentStroke = Color.parseColor(if (dark) "#6D28D9" else "#C4B5FD")
-            diagGroupToggleBtn.text = formatSectionHeaderText(SectionGroupId.DIAG)
-            styleRoundedCard(diagGroupToggleBtn, fillColor = diagAccentFill, strokeColor = diagAccentStroke, radiusDp = 14f)
-            diagGroupToggleBtn.backgroundTintList = null
-            diagGroupToggleBtn.setTextColor(textPrimary)
-            styleRoundedCard(diagGroupPanel, fillColor = bgCard, strokeColor = diagAccentStroke, radiusDp = 14f)
-            styleRoundedCard(btnScanDtc, fillColor = secondaryBtnTint, strokeColor = strokeSubCard, radiusDp = 11f)
-            btnScanDtc.backgroundTintList = null
-            btnScanDtc.setTextColor(secondaryBtnText)
-            styleRoundedCard(btnClearDtc, fillColor = disconnectBtnTint, strokeColor = disconnectBtnTint, radiusDp = 11f)
-            btnClearDtc.backgroundTintList = null
-            btnClearDtc.setTextColor(disconnectBtnText)
-            refreshDiagSubTabs()
-            rebuildModulesTilesGrid()
-        }
-
-        styleRoundedCard(binding.tvLog, fillColor = bgLog, strokeColor = strokeLog, radiusDp = 12f)
         binding.tvLog.setTextColor(textLog)
 
         setGaugeThemeSafe(
             gauge = binding.gaugeRpm,
             dark = dark,
-            trackHex = trackHex,
-            activeHex = rpmActiveHex,
-            textHex = gaugeTextHex
+            trackHex = if (dark) "#263248" else "#E5E7EB",
+            activeHex = if (dark) "#F9FAFB" else "#111827",
+            textHex = if (dark) "#F9FAFB" else "#111827"
         )
         setGaugeThemeSafe(
             gauge = binding.gaugeSpeed,
             dark = dark,
-            trackHex = trackHex,
-            activeHex = speedActiveHex,
-            textHex = gaugeTextHex
+            trackHex = if (dark) "#263248" else "#E5E7EB",
+            activeHex = if (dark) "#60A5FA" else "#2563EB",
+            textHex = if (dark) "#F9FAFB" else "#111827"
         )
-        runCatching {
-            binding.javaClass.getField("dpfBarView").get(binding)?.let { barObj ->
-                if (barObj is DpfBarView) {
-                    barObj.setTheme(dark = dark, trackHex = trackHex, textHex = gaugeTextHex)
-                }
-            }
-        }
+        setDpfBarThemeSafe(
+            barView = bindViewByNames("dpfBarView"),
+            dark = dark,
+            trackHex = if (dark) "#263248" else "#E5E7EB",
+            textHex = if (dark) "#F9FAFB" else "#111827"
+        )
 
-        val activeModeTint = Color.parseColor(if (dark) "#2563EB" else "#1D4ED8")
-        val inactiveModeTint = Color.parseColor(if (dark) "#2E3D59" else "#F3F4F6")
-        val inactiveModeText = Color.parseColor(if (dark) "#D1D5DB" else "#374151")
+        val activeBg = Color.parseColor(if (dark) "#2563EB" else "#1D4ED8")
+        val inactiveBg = Color.parseColor(if (dark) "#2E3D59" else "#F3F4F6")
+        val inactiveFg = Color.parseColor(if (dark) "#D1D5DB" else "#374151")
 
-        for ((btn, mode) in listOf(
-                binding.btnThemeLight to ThemeMode.LIGHT,
-                binding.btnThemeDark to ThemeMode.DARK,
-                binding.btnThemeAuto to ThemeMode.AUTO
-            )) {
+        listOf(
+            ThemeMode.LIGHT to binding.btnThemeLight,
+            ThemeMode.DARK to binding.btnThemeDark,
+            ThemeMode.AUTO to binding.btnThemeAuto
+        ).forEach { (mode, btn) ->
             val selected = themeMode == mode
-            styleRoundedCard(
-                btn,
-                fillColor = if (selected) activeModeTint else inactiveModeTint,
-                strokeColor = if (selected) activeModeTint else strokeSubCard,
-                radiusDp = 10f
-            )
-            btn.backgroundTintList = null
-            btn.setTextColor(if (selected) Color.WHITE else inactiveModeText)
+            btn.backgroundTintList = ColorStateList.valueOf(if (selected) activeBg else inactiveBg)
+            btn.setTextColor(if (selected) Color.WHITE else inactiveFg)
         }
 
         val modeName = when (themeMode) {
@@ -6312,54 +6323,15 @@ class MainActivity : AppCompatActivity() {
             ThemeMode.LIGHT -> "Jasny"
             ThemeMode.DARK -> "Ciemny"
         }
-        binding.btnCycleTheme.text = "🎨 Motyw: $modeName"
+        binding.btnCycleTheme.text = "Motyw: $modeName"
         binding.tvThemeTabSummary.text = modeName
 
-        if (::tvFuelFactorLabel.isInitialized) {
-            tvFuelFactorLabel.setTextColor(textPrimary)
-            tvThresholdsSummary.setTextColor(textSecondary)
-            styleModernSeekBar(seekBarFuelFactor, accentColor = activeModeTint, dark = dark)
-            styleRoundedCard(btnExportCsv, fillColor = secondaryBtnTint, strokeColor = strokeSubCard, radiusDp = 11f)
-            btnExportCsv.backgroundTintList = null
-            btnExportCsv.setTextColor(secondaryBtnText)
-            styleRoundedCard(btnEditThresholds, fillColor = secondaryBtnTint, strokeColor = strokeSubCard, radiusDp = 11f)
-            btnEditThresholds.backgroundTintList = null
-            btnEditThresholds.setTextColor(secondaryBtnText)
-        }
-
-        updateSoundUi()
-        updateConnectionUi()
-        updateOilGroupUi(animated = false)
         refreshThermalIndicatorsUi()
+        updateSoundUi()
+        updateOilGroupUi(animated = false)
+        updateDpfStatsUi()
         updateMainExtraCardsUi()
-        updateDiagGroupUi()
-        updateLiveChartsUi(animated = false)
-        updateBottomLogUi(animated = false)
-        updateInterfaceHealthUi()
         renderTripHistory()
-        updateHomeWidgets()
-    }
-
-    private fun runSplashLoadingAnimation() {
-        val animatedCards = listOf<View>(
-            binding.cardRpm,
-            binding.cardSpeed,
-            binding.cardCoolant,
-            binding.cardBoost,
-            binding.cardVoltage,
-            binding.cardOilTemp
-        )
-        animatedCards.forEachIndexed { index, card ->
-            card.alpha = 0f
-            card.translationY = 18f
-            card.animate()
-                .alpha(1f)
-                .translationY(0f)
-                .setStartDelay(index * 45L)
-                .setDuration(260L)
-                .setInterpolator(DecelerateInterpolator())
-                .start()
-        }
     }
 
     private fun loadSavedDevice() {
@@ -6367,47 +6339,57 @@ class MainActivity : AppCompatActivity() {
         lastSavedDeviceName = prefs.getString("last_bt_name", null)
         if (!lastSavedDeviceAddress.isNullOrBlank()) {
             val label = lastSavedDeviceName ?: lastSavedDeviceAddress
-            binding.tvSelectedDevice.text = "Zapisany: $label (${lastSavedDeviceAddress})"
-            binding.tvBtTabSummary.text = label ?: "Zapisany"
-        } else {
-            binding.tvBtTabSummary.text = "Brak"
+            binding.tvSelectedDevice.text = "Ostatni: $label"
         }
     }
 
     private fun saveDevice(device: BluetoothDevice) {
-        val name = runCatching { device.name }.getOrNull()
+        val name = safeDeviceName(device)
+        val addr = device.address
+        lastSavedDeviceAddress = addr
+        lastSavedDeviceName = name
         prefs.edit()
-            .putString("last_bt_address", device.address)
+            .putString("last_bt_address", addr)
             .putString("last_bt_name", name)
             .apply()
-        lastSavedDeviceAddress = device.address
-        lastSavedDeviceName = name
-        binding.tvBtTabSummary.text = name ?: device.address
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun safeDeviceName(device: BluetoothDevice): String {
+        return try {
+            device.name ?: device.address
+        } catch (_: SecurityException) {
+            device.address
+        }
+    }
+
+    private fun hasBluetoothConnectPermission(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
+        return ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.BLUETOOTH_CONNECT
+        ) == PackageManager.PERMISSION_GRANTED
     }
 
     private fun ensurePermissionsAndPickDevice() {
-        val requiredPermissions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            arrayOf(
-                Manifest.permission.BLUETOOTH_CONNECT,
-                Manifest.permission.BLUETOOTH_SCAN
-            )
-        } else {
-            arrayOf(
-                Manifest.permission.BLUETOOTH,
-                Manifest.permission.BLUETOOTH_ADMIN,
-                Manifest.permission.ACCESS_FINE_LOCATION
-            )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val needed = mutableListOf<String>()
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT)
+                != PackageManager.PERMISSION_GRANTED
+            ) {
+                needed.add(Manifest.permission.BLUETOOTH_CONNECT)
+            }
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_SCAN)
+                != PackageManager.PERMISSION_GRANTED
+            ) {
+                needed.add(Manifest.permission.BLUETOOTH_SCAN)
+            }
+            if (needed.isNotEmpty()) {
+                bluetoothPermissionLauncher.launch(needed.toTypedArray())
+                return
+            }
         }
-
-        val missing = requiredPermissions.filter {
-            ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
-        }
-
-        if (missing.isEmpty()) {
-            showBluetoothDevicePicker()
-        } else {
-            bluetoothPermissionLauncher.launch(missing.toTypedArray())
-        }
+        showBluetoothDevicePicker()
     }
 
     @SuppressLint("MissingPermission")
@@ -6423,175 +6405,142 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        val bonded = adapter.bondedDevices?.toList().orEmpty()
-        if (bonded.isEmpty()) {
-            appendLog("Brak sparowanych urządzeń Bluetooth. Sparuj vLinker/ELM327 w ustawieniach Androida.")
+        val bondedDevices = try {
+            adapter.bondedDevices?.toList().orEmpty()
+        } catch (_: SecurityException) {
+            appendLog("Brak uprawnień do listy sparowanych urządzeń.")
             return
         }
 
-        val labels = bonded.map { dev ->
-            val devName = dev.name ?: "Nieznane urządzenie"
-            "$devName (${dev.address})"
+        if (bondedDevices.isEmpty()) {
+            appendLog("Brak sparowanych urządzeń. Najpierw sparuj ELM327 w ustawieniach Androida.")
+            return
+        }
+
+        val labels = bondedDevices.map { dev ->
+            val n = safeDeviceName(dev)
+            if (n == dev.address) n else "$n (${dev.address})"
         }.toTypedArray()
 
         AlertDialog.Builder(this)
-            .setTitle("Wybierz adapter OBD2 (ELM327 / vLinker)")
+            .setTitle("Wybierz adapter ELM327")
             .setItems(labels) { _, which ->
-                val chosen = bonded[which]
+                val chosen = bondedDevices[which]
                 selectedDevice = chosen
                 saveDevice(chosen)
-                binding.tvSelectedDevice.text = "Wybrano: ${chosen.name ?: chosen.address} (${chosen.address})"
                 connectToDevice(chosen)
             }
             .setNegativeButton("Anuluj", null)
             .show()
     }
 
-    @SuppressLint("MissingPermission")
     private fun connectToLastSavedDevice() {
-        val address = lastSavedDeviceAddress
-        if (address.isNullOrBlank()) {
-            appendLog("Brak zapisanego urządzenia. Wybierz adapter przez „Połącz BT”.")
+        val addr = lastSavedDeviceAddress
+        if (addr.isNullOrBlank()) {
+            appendLog("Brak zapisanego urządzenia. Wybierz adapter z listy.")
+            ensurePermissionsAndPickDevice()
             return
         }
-
-        val requiredPermissions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            arrayOf(Manifest.permission.BLUETOOTH_CONNECT)
-        } else {
-            arrayOf(Manifest.permission.BLUETOOTH)
-        }
-        val missing = requiredPermissions.filter {
-            ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
-        }
-        if (missing.isNotEmpty()) {
-            bluetoothPermissionLauncher.launch(missing.toTypedArray())
+        if (!hasBluetoothConnectPermission()) {
+            ensurePermissionsAndPickDevice()
             return
         }
-
         val bluetoothManager = getSystemService(BluetoothManager::class.java)
         val adapter = bluetoothManager?.adapter
         if (adapter == null || !adapter.isEnabled) {
-            appendLog("Bluetooth jest wyłączony.")
+            appendLog("Włącz Bluetooth w telefonie.")
             return
         }
-
-        val device = runCatching { adapter.getRemoteDevice(address) }.getOrNull()
+        val device = runCatching { adapter.getRemoteDevice(addr) }.getOrNull()
         if (device == null) {
-            appendLog("Nie udało się pobrać urządzenia $address.")
+            appendLog("Nie znaleziono urządzenia $addr.")
             return
         }
-
         selectedDevice = device
-        val label = lastSavedDeviceName ?: device.name ?: address
-        binding.tvSelectedDevice.text = "Wybrano: $label ($address)"
         connectToDevice(device)
     }
 
-    @SuppressLint("MissingPermission")
     private fun connectToDevice(device: BluetoothDevice) {
-        stopAutoRefresh()
+        val devLabel = safeDeviceName(device)
+        binding.tvSelectedDevice.text = "Urządzenie: $devLabel"
+        binding.tvConnectionStatus.text = "Status: łączenie z $devLabel..."
+        appendLog("Łączenie z $devLabel (${device.address})...")
+
         lifecycleScope.launch {
-            val label = device.name ?: device.address
-            appendLog("Łączenie z $label...")
-            val result = elmManager.connect(device)
-            result.onSuccess {
-                isConnectedNow = true
-                saveDevice(device)
-                appendLog("Połączono z $label. Inicjalizacja ELM327...")
-                val initRes = initializeElmSafe()
-                initRes.onSuccess {
-                    resetBroadcastHeadersSafe()
-                    appendLog("ELM327 gotowy. Uruchamiam odczyt na żywo...")
-                }.onFailure { err ->
-                    appendLog("Ostrzeżenie inicjalizacji ELM: ${err.message}")
-                }
-                updateConnectionUi()
-                updateLiveConnectionNotification()
-                updateHomeWidgets()
-                playSound(SoundEvent.BT_CONNECTED)
-                startAutoRefresh()
-            }.onFailure { err ->
+            val connectResult = elmManager.connect(device)
+            if (connectResult.isFailure) {
                 isConnectedNow = false
                 updateConnectionUi()
                 updateLiveConnectionNotification()
                 updateHomeWidgets()
-                appendLog("Błąd połączenia: ${err.message}")
+                appendLog("Błąd połączenia: ${connectResult.exceptionOrNull()?.message}")
+                return@launch
             }
-        }
-    }
 
-    private fun updateConnectionUi() {
-        val dark = resolveDarkTheme()
-        val connected = isConnectedNow || elmManager.isConnected()
+            appendLog("Połączono z SPP. Inicjalizacja ELM327...")
+            val initResult = initializeElmSafe()
+            if (initResult.isFailure) {
+                isConnectedNow = false
+                updateConnectionUi()
+                updateLiveConnectionNotification()
+                updateHomeWidgets()
+                appendLog("Błąd inicjalizacji ELM327: ${initResult.exceptionOrNull()?.message}")
+                return@launch
+            }
 
-        if (connected) {
-            binding.tvStatus.text = "Status: Połączono"
-            binding.tvStatus.setTextColor(Color.parseColor(if (dark) "#4ADE80" else "#15803D"))
-            styleRoundedCard(
-                binding.tvStatus,
-                fillColor = Color.parseColor(if (dark) "#062B19" else "#DCFCE7"),
-                strokeColor = Color.parseColor(if (dark) "#16A34A" else "#86EFAC"),
-                radiusDp = 12f
-            )
-            binding.btnConnect.text = "✓ Połączono"
-            styleRoundedCard(
-                binding.btnConnect,
-                fillColor = Color.parseColor(if (dark) "#15803D" else "#16A34A"),
-                strokeColor = Color.parseColor(if (dark) "#22C55E" else "#15803D"),
-                radiusDp = 12f
-            )
-            binding.btnConnect.backgroundTintList = null
-            binding.btnConnect.setTextColor(Color.WHITE)
-        } else {
-            binding.tvStatus.text = "Status: Rozłączono"
-            binding.tvStatus.setTextColor(Color.parseColor(if (dark) "#F87171" else "#B91C1C"))
-            styleRoundedCard(
-                binding.tvStatus,
-                fillColor = Color.parseColor(if (dark) "#3B1018" else "#FEE2E2"),
-                strokeColor = Color.parseColor(if (dark) "#DC2626" else "#FCA5A5"),
-                radiusDp = 12f
-            )
-            binding.btnConnect.text = "Połącz BT"
-            styleRoundedCard(
-                binding.btnConnect,
-                fillColor = Color.parseColor(if (dark) "#2563EB" else "#1D4ED8"),
-                strokeColor = Color.parseColor(if (dark) "#3B82F6" else "#1E40AF"),
-                radiusDp = 12f
-            )
-            binding.btnConnect.backgroundTintList = null
-            binding.btnConnect.setTextColor(Color.WHITE)
+            isConnectedNow = true
+            highThresholdAlerted = false
+            updateConnectionUi()
+            updateLiveConnectionNotification()
+            updateHomeWidgets()
+            playSound(SoundEvent.BT_CONNECTED)
+            appendLog("ELM327 gotowy! Uruchamiam automatyczny odczyt na żywo.")
+            startAutoRefresh()
         }
     }
 
     private fun startAutoRefresh() {
-        stopAutoRefresh()
+        autoRefreshJob?.cancel()
         autoRefreshJob = lifecycleScope.launch {
             var tick = 0
-            while (isActive && elmManager.isConnected()) {
-                if (!isDpfCheckRunning && !isModuleScanRunning) {
-                    fetchRpmInternal()
-                    fetchSpeedInternal()
-                    fetchVoltageInternal()
-                    fetchMafAndUpdateTripInternal()
-
-                    if (tick % 2 == 0) {
-                        fetchCoolantTempInternal()
-                        fetchBoostPressureInternal()
-                        fetchDiagSensorsInternal()
-                    }
-                    if (tick % 3 == 0) {
-                        fetchOilTempInternal()
-                        fetchFuelTankLevelInternal()
-                    }
-                    if (tick % 6 == 0) {
-                        fetchOilIntervalInternal()
-                        checkDpfInternal(logErrors = false)
-                    }
+            while (isActive) {
+                if (!elmManager.isConnected()) {
+                    isConnectedNow = false
+                    updateConnectionUi()
                     updateLiveConnectionNotification()
                     updateHomeWidgets()
+                    break
                 }
-                tick++
-                delay(1200L)
+
+                if (!isDpfCheckRunning) {
+                    val rpm = fetchRpmSuspend(logErrors = false)
+                    val speed = fetchSpeedSuspend(logErrors = false)
+                    updateTripWithSample(rpm = rpm, speedKmh = speed)
+
+                    if (tick % 2 == 0) {
+                        fetchCoolantTempSuspend(logErrors = false)
+                        fetchBoostAndBaroSuspend(logErrors = false)
+                        fetchVoltageSuspend(logErrors = false)
+                        fetchMafSuspend(logErrors = false)
+                    }
+
+                    if (tick % 3 == 0) {
+                        fetchOilTempSuspend(logErrors = false)
+                        fetchFuelTankLevelSuspend()
+                        fetchDiagSensorsSuspend()
+                    }
+
+                    if (tick % 4 == 0) {
+                        checkDpfSuspend(logErrors = false)
+                        fetchEcuOilLifeSuspend(logErrors = false)
+                    }
+
+                    updateLiveConnectionNotification()
+                    updateHomeWidgets()
+                    tick++
+                }
+
+                delay(1_200L)
             }
         }
     }
@@ -6605,15 +6554,27 @@ class MainActivity : AppCompatActivity() {
         val t0 = SystemClock.elapsedRealtime()
         val res = elmManager.sendCommand(cmd)
         val dt = (SystemClock.elapsedRealtime() - t0).coerceAtLeast(1L)
-        res.onSuccess {
-            lastRttMs = dt
-            obdOkCount++
-        }.onFailure {
-            lastRttMs = dt
+        if (res.isSuccess) {
+            val raw = res.getOrDefault("")
+            val cleaned = cleanLine(raw)
+            val isObdError = cleaned.contains("NO DATA", true) ||
+                cleaned.contains("ERROR", true) ||
+                cleaned.contains("UNABLE TO CONNECT", true) ||
+                cleaned.contains("BUS INIT", true) ||
+                cleaned.contains("?", true)
+            if (isObdError) {
+                obdErrCount++
+            } else {
+                lastRttMs = dt
+                obdOkCount++
+            }
+            recordInterfaceHealthSample()
+            updateDiagGroupUi()
+        } else {
             obdErrCount++
+            recordInterfaceHealthSample()
+            updateDiagGroupUi()
         }
-        recordInterfaceHealthSample()
-        updateDiagGroupUi()
         return res
     }
 
@@ -6622,42 +6583,36 @@ class MainActivity : AppCompatActivity() {
             appendLog("Najpierw połącz się z ELM327.")
             return
         }
-        lifecycleScope.launch { fetchRpmInternal() }
+        lifecycleScope.launch { fetchRpmSuspend(logErrors = true) }
     }
 
-    private suspend fun fetchRpmInternal() {
+    private suspend fun fetchRpmSuspend(logErrors: Boolean): Double? {
         val res = sendTimedObdCommand("010C")
-        res.onSuccess { raw ->
-            val rpm = parseRpm(raw)
-            if (rpm != null) {
-                lastRpm = rpm
-                val rpmThousands = rpm / 1000.0
-                binding.tvRpmValue.text = "%.0f".format(rpm)
-                binding.tvRpmSub.text = customMainTileHints[MainTileId.RPM]
-                    ?: "OBR./MIN ×1000: ${"%.1f".format(rpmThousands).replace('.', ',')}"
-                setGaugeValueIfSupported(binding.gaugeRpm, rpm.toFloat().coerceIn(0f, 5000f))
-
-                val nowRunning = rpm >= 400.0
-                val nowElapsed = SystemClock.elapsedRealtime()
-                if (nowRunning && !isEngineRunning) {
-                    isEngineRunning = true
-                    tripStartElapsedMs = nowElapsed
-                    lastSampleElapsedMs = nowElapsed
-                    tripDistanceKm = 0.0
-                    tripFuelLiters = 0.0
-                    tripElapsedSec = 0L
-                    updateTripUi()
-                    appendLog("Wykryto uruchomienie silnika — start nowej trasy.")
-                } else if (!nowRunning && isEngineRunning) {
-                    isEngineRunning = false
-                    finalizeCurrentTripIfNeeded("zgaszenie silnika")
+        return res.fold(
+            onSuccess = { raw ->
+                val rpm = parseRpm(raw)
+                if (rpm != null) {
+                    lastRpm = rpm
+                    updateEngineRunningState(rpm)
+                    val rpmInt = rpm.toInt()
+                    val kRpmText = "%.1f".format(rpm / 1000.0).replace('.', ',')
+                    binding.tvRpmValue.text = "$rpmInt"
+                    if (customMainTileHints[MainTileId.RPM] == null) {
+                        binding.tvRpmSub.text = "OBR./MIN ×1000: $kRpmText"
+                    }
+                    setGaugeValueIfSupported(binding.gaugeRpm, rpm.toFloat())
+                    pushChartSample(ChartMetric.SPEED, (lastSpeed ?: 0).toFloat())
+                    rpm
+                } else {
+                    if (logErrors) appendLog("RPM: brak danych ($raw)")
+                    null
                 }
-            } else {
-                appendLog("RPM: brak danych ($raw)")
+            },
+            onFailure = { err ->
+                if (logErrors) appendLog("Błąd RPM: ${err.message}")
+                null
             }
-        }.onFailure { err ->
-            appendLog("Błąd RPM: ${err.message}")
-        }
+        )
     }
 
     private fun fetchSpeedOnce() {
@@ -6665,38 +6620,189 @@ class MainActivity : AppCompatActivity() {
             appendLog("Najpierw połącz się z ELM327.")
             return
         }
-        lifecycleScope.launch { fetchSpeedInternal() }
+        lifecycleScope.launch { fetchSpeedSuspend(logErrors = true) }
     }
 
-    private suspend fun fetchSpeedInternal() {
+    private suspend fun fetchSpeedSuspend(logErrors: Boolean): Int? {
         val res = sendTimedObdCommand("010D")
-        res.onSuccess { raw ->
-            val speed = parseSpeedKmh(raw)
-            if (speed != null) {
-                val prevElapsed = lastSampleElapsedMs
-                val nowElapsed = SystemClock.elapsedRealtime()
-                lastSampleElapsedMs = nowElapsed
-
-                if (isEngineRunning && prevElapsed != null && nowElapsed > prevElapsed) {
-                    val dtHours = (nowElapsed - prevElapsed) / 3_600_000.0
-                    val dtSec = ((nowElapsed - prevElapsed) / 1000L).coerceAtLeast(0L)
-                    tripDistanceKm += speed * dtHours
-                    tripElapsedSec += dtSec
-                    updateTripUi()
+        return res.fold(
+            onSuccess = { raw ->
+                val kmh = parseSpeed(raw)
+                if (kmh != null) {
+                    lastSpeed = kmh
+                    binding.tvSpeedValue.text = "$kmh"
+                    setGaugeValueIfSupported(binding.gaugeSpeed, kmh.toFloat())
+                    pushChartSample(ChartMetric.SPEED, kmh.toFloat())
+                    kmh
+                } else {
+                    if (logErrors) appendLog("Prędkość: brak danych ($raw)")
+                    null
                 }
-
-                lastSpeed = speed
-                binding.tvSpeedValue.text = speed.toString()
-                setGaugeValueIfSupported(binding.gaugeSpeed, speed.toFloat().coerceIn(0f, 240f))
-                pushChartSample(ChartMetric.SPEED, speed.toFloat())
-                updateLiveConnectionNotification()
-                updateHomeWidgets()
-            } else {
-                appendLog("Prędkość: brak danych ($raw)")
+            },
+            onFailure = { err ->
+                if (logErrors) appendLog("Błąd prędkości: ${err.message}")
+                null
             }
-        }.onFailure { err ->
-            appendLog("Błąd prędkości: ${err.message}")
+        )
+    }
+
+    private fun fetchCoolantTempOnce() {
+        if (!elmManager.isConnected()) {
+            appendLog("Najpierw połącz się z ELM327.")
+            return
         }
+        lifecycleScope.launch { fetchCoolantTempSuspend(logErrors = true) }
+    }
+
+    private suspend fun fetchCoolantTempSuspend(logErrors: Boolean): Int? {
+        val res = sendTimedObdCommand("0105")
+        return res.fold(
+            onSuccess = { raw ->
+                val tempC = parseCoolantTempC(raw)
+                if (tempC != null) {
+                    lastCoolantC = tempC
+                    binding.tvCoolantValue.text = "$tempC °C"
+                    refreshThermalIndicatorsUi()
+                    evaluateHighThresholds(coolantC = tempC, oilC = lastOilTempC, egtC = null, sootPercent = lastSootPercent)
+                    tempC
+                } else {
+                    if (logErrors) appendLog("Płyn chłodniczy: brak danych ($raw)")
+                    null
+                }
+            },
+            onFailure = { err ->
+                if (logErrors) appendLog("Błąd płynu chłodniczego: ${err.message}")
+                null
+            }
+        )
+    }
+
+    private fun fetchBoostPressureOnce() {
+        if (!elmManager.isConnected()) {
+            appendLog("Najpierw połącz się z ELM327.")
+            return
+        }
+        lifecycleScope.launch { fetchBoostAndBaroSuspend(logErrors = true) }
+    }
+
+    private suspend fun fetchBoostAndBaroSuspend(logErrors: Boolean) {
+        val mapRes = sendTimedObdCommand("010B")
+        val mapKpa = mapRes.getOrNull()?.let { parseMapKpa(it) }
+
+        val baroRes = sendTimedObdCommand("0133")
+        val baroKpa = baroRes.getOrNull()?.let { parseMapKpa(it) } ?: lastBaroKpa
+
+        if (baroKpa != null) {
+            lastBaroKpa = baroKpa
+        }
+
+        if (mapKpa != null) {
+            val effectiveBaro = baroKpa ?: 101
+            val boostBar = ((mapKpa - effectiveBaro) / 100.0).coerceAtLeast(-0.95)
+            val boostText = "%+.2f bar".format(boostBar).replace('.', ',')
+            binding.tvBoostValue.text = boostText
+            if (customMainTileHints[MainTileId.BOOST] == null) {
+                binding.tvMapInfo.text = "MAP: $mapKpa kPa · baro: $effectiveBaro kPa"
+            }
+            pushChartSample(ChartMetric.BOOST, boostBar.toFloat())
+        } else if (logErrors) {
+            appendLog("Doładowanie: brak danych MAP")
+        }
+    }
+
+    private fun fetchVoltageOnce() {
+        if (!elmManager.isConnected()) {
+            appendLog("Najpierw połącz się z ELM327.")
+            return
+        }
+        lifecycleScope.launch { fetchVoltageSuspend(logErrors = true) }
+    }
+
+    private suspend fun fetchVoltageSuspend(logErrors: Boolean): Double? {
+        val res = sendTimedObdCommand("ATRV")
+        return res.fold(
+            onSuccess = { raw ->
+                val volts = parseVoltage(raw)
+                if (volts != null) {
+                    val vText = "%.1f V".format(volts).replace('.', ',')
+                    binding.tvVoltageValue.text = vText
+                    val rpmNow = lastRpm ?: 0.0
+                    if (rpmNow < 350.0) {
+                        val prevMin = minCrankVoltage
+                        if (prevMin == null || volts < prevMin) {
+                            minCrankVoltage = volts
+                            updateDiagGroupUi()
+                        }
+                    }
+                    pushChartSample(ChartMetric.VOLTAGE, volts.toFloat())
+                    volts
+                } else {
+                    if (logErrors) appendLog("Napięcie: brak danych ($raw)")
+                    null
+                }
+            },
+            onFailure = { err ->
+                if (logErrors) appendLog("Błąd napięcia: ${err.message}")
+                null
+            }
+        )
+    }
+
+    private suspend fun fetchFuelTankLevelNow() {
+        if (!elmManager.isConnected()) {
+            appendLog("Najpierw połącz się z ELM327.")
+            return
+        }
+        fetchFuelTankLevelSuspend()
+    }
+
+    private suspend fun fetchFuelTankLevelSuspend() {
+        val res = sendTimedObdCommand("012F")
+        res.onSuccess { raw ->
+            val pct = parsePercentagePid(raw)
+            if (pct != null) {
+                lastFuelLevelPercent = pct
+                updateMainExtraCardsUi()
+            }
+        }
+    }
+
+    private suspend fun fetchDiagSensorsNow() {
+        if (!elmManager.isConnected()) {
+            appendLog("Najpierw połącz się z ELM327.")
+            return
+        }
+        fetchDiagSensorsSuspend()
+    }
+
+    private suspend fun fetchDiagSensorsSuspend() {
+        val iatRes = sendTimedObdCommand("010F")
+        iatRes.onSuccess { raw ->
+            val iat = parseCoolantTempC(raw)
+            if (iat != null) {
+                lastIatTempC = iat
+            }
+        }
+
+        val railRes = sendTimedObdCommand("0123")
+        railRes.onSuccess { raw ->
+            val railBar = parseFuelRailBar(raw)
+            if (railBar != null) {
+                lastRailPressureBar = railBar
+                pushChartSample(ChartMetric.RAIL, railBar.toFloat())
+            }
+        }
+
+        val egrRes = sendTimedObdCommand("012C")
+        egrRes.onSuccess { raw ->
+            val egr = parsePercentagePid(raw)
+            if (egr != null) {
+                lastEgrPercent = egr
+            }
+        }
+
+        updateDiagGroupUi()
+        updateMainExtraCardsUi()
     }
 
     private suspend fun fetchMafAndUpdateTripNow() {
@@ -6704,76 +6810,435 @@ class MainActivity : AppCompatActivity() {
             appendLog("Najpierw połącz się z ELM327.")
             return
         }
-        fetchMafAndUpdateTripInternal()
+        fetchMafSuspend(logErrors = true)
     }
 
-    private suspend fun fetchMafAndUpdateTripInternal() {
+    private suspend fun fetchMafSuspend(logErrors: Boolean): Double? {
         val res = sendTimedObdCommand("0110")
-        res.onSuccess { raw ->
-            val maf = parseMafGramsPerSec(raw)
-            if (maf != null) {
-                lastMafGs = maf
-                pushChartSample(ChartMetric.MAF, maf.toFloat())
-                val rpm = lastRpm ?: 0.0
-                val speed = lastSpeed ?: 0
-
-                val fuelPerHour = if (rpm >= 400.0) {
-                    (((maf / 16.5) * 3600.0) / 835.0) * dieselMafFuelFactor
+        return res.fold(
+            onSuccess = { raw ->
+                val maf = parseMafGs(raw)
+                if (maf != null) {
+                    lastMafGs = maf
+                    pushChartSample(ChartMetric.MAF, maf.toFloat())
+                    updateFuelConsumptionUi(maf = maf, speedKmh = lastSpeed ?: 0, rpm = lastRpm ?: 0.0)
+                    maf
                 } else {
-                    0.0
+                    if (logErrors) appendLog("MAF: brak danych ($raw)")
+                    null
                 }
-
-                val nowElapsed = SystemClock.elapsedRealtime()
-                val prevElapsed = lastSampleElapsedMs
-                lastSampleElapsedMs = nowElapsed
-
-                if (isEngineRunning && prevElapsed != null && nowElapsed > prevElapsed) {
-                    val dtHours = (nowElapsed - prevElapsed) / 3_600_000.0
-                    val dtSec = ((nowElapsed - prevElapsed) / 1000L).coerceAtLeast(0L)
-                    tripFuelLiters += fuelPerHour * dtHours
-                    tripElapsedSec += dtSec
-                }
-
-                val fuelPer100 = if (speed >= 5 && fuelPerHour > 0.0) {
-                    (fuelPerHour * 100.0) / speed.toDouble()
-                } else {
-                    0.0
-                }
-
-                binding.tvInstantFuel100.text = "%.1f".format(fuelPer100).replace('.', ',')
-                binding.tvFuelPerHour.text = "Na postoju / godz.: ${"%.2f".format(fuelPerHour).replace('.', ',')} l/h"
-                binding.tvMafInfo.text = "MAF: ${"%.1f".format(maf).replace('.', ',')} g/s (korekta ${"%.2f".format(dieselMafFuelFactor).replace('.', ',')})"
-
-                if (fuelPer100 > 0.0) pushChartSample(ChartMetric.FUEL_100, fuelPer100.toFloat())
-                pushChartSample(ChartMetric.FUEL_H, fuelPerHour.toFloat())
-
-                updateTripUi()
-                updateMainExtraCardsUi()
-                updateHomeWidgets()
+            },
+            onFailure = { err ->
+                if (logErrors) appendLog("Błąd MAF: ${err.message}")
+                null
             }
-        }.onFailure { err ->
-            appendLog("Błąd MAF: ${err.message}")
+        )
+    }
+
+    private fun fetchOilTempOnce() {
+        if (!elmManager.isConnected()) {
+            appendLog("Najpierw połącz się z ELM327.")
+            return
+        }
+        lifecycleScope.launch { fetchOilTempSuspend(logErrors = true) }
+    }
+
+    private suspend fun fetchOilTempSuspend(logErrors: Boolean): Int? {
+        val obdRes = sendTimedObdCommand("015C")
+        val obdTemp = obdRes.getOrNull()?.let { parseCoolantTempC(it) }
+        if (obdTemp != null) {
+            lastOilTempC = obdTemp
+            lastOilSourceLabel = "PID 015C"
+            binding.tvOilTempValue.text = "$obdTemp °C"
+            refreshThermalIndicatorsUi()
+            evaluateHighThresholds(coolantC = lastCoolantC, oilC = obdTemp, egtC = null, sootPercent = lastSootPercent)
+            return obdTemp
+        }
+
+        val didRes = sendTimedObdCommand("22115C")
+        val didTemp = didRes.getOrNull()?.let { parseSingleTempByte(it) }
+        if (didTemp != null) {
+            lastOilTempC = didTemp
+            lastOilSourceLabel = "DID 22115C"
+            binding.tvOilTempValue.text = "$didTemp °C"
+            refreshThermalIndicatorsUi()
+            evaluateHighThresholds(coolantC = lastCoolantC, oilC = didTemp, egtC = null, sootPercent = lastSootPercent)
+            return didTemp
+        }
+
+        if (logErrors) {
+            appendLog("Temp. oleju: brak wsparcia PID 015C / DID 22115C")
+        }
+        return null
+    }
+
+    private suspend fun fetchEcuOilLifeSuspend(logErrors: Boolean) {
+        val candidates = listOf("221149", "22114A", "22114B", "22114C", "221310")
+        for (did in candidates) {
+            val res = sendTimedObdCommand(did)
+            val raw = res.getOrNull() ?: continue
+            val pct = parseOilLifePercentFromDid(raw, did)
+            if (pct != null) {
+                val stablePct = if (pendingOilRemainingSample == pct) {
+                    pct
+                } else {
+                    pendingOilRemainingSample = pct
+                    ecuOilRemainingPercent ?: pct
+                }
+                ecuOilRemainingPercent = stablePct
+                ecuOilUsedPercent = (100 - stablePct).coerceIn(0, 100)
+                ecuOilDidSource = did
+                updateOilGroupUi(animated = false)
+                return
+            }
+        }
+        if (logErrors) {
+            appendLog("Interwał oleju: brak odczytu z DID ECU.")
         }
     }
 
-    private fun updateTripUi() {
-        val elapsedSec = if (isEngineRunning && tripStartElapsedMs != null) {
-            val liveSec = ((SystemClock.elapsedRealtime() - tripStartElapsedMs!!) / 1000L).coerceAtLeast(0L)
-            maxOf(tripElapsedSec, liveSec)
+    private fun parseOilLifePercentFromDid(raw: String, did: String): Int? {
+        val upper = raw.uppercase()
+        if (upper.contains("NO DATA") || upper.contains("ERROR") || upper.contains("7F")) {
+            return null
+        }
+        val tokens = upper
+            .replace(Regex("[^0-9A-F\\s]"), " ")
+            .split(Regex("\\s+"))
+            .filter { it.length == 2 }
+            .mapNotNull { it.toIntOrNull(16) }
+
+        if (tokens.size < 3) return null
+
+        val idx = tokens.indexOfFirst { it == 0x62 }
+        val payload = if (idx >= 0 && idx + 3 < tokens.size) {
+            tokens.subList(idx + 3, tokens.size)
         } else {
-            tripElapsedSec
+            tokens
         }
 
-        val avgL100 = if (tripDistanceKm >= 0.1) {
-            (tripFuelLiters * 100.0) / tripDistanceKm
+        val candidateByte = payload.firstOrNull { it in 0..100 } ?: return null
+        return if (did == "22114A" || did == "22114C") {
+            (100 - candidateByte).coerceIn(0, 100)
+        } else {
+            candidateByte.coerceIn(0, 100)
+        }
+    }
+
+    private fun checkDpfOnce() {
+        if (!elmManager.isConnected()) {
+            appendLog("Najpierw połącz się z ELM327.")
+            return
+        }
+        if (isDpfCheckRunning) return
+        lifecycleScope.launch {
+            isDpfCheckRunning = true
+            try {
+                checkDpfSuspend(logErrors = true)
+            } finally {
+                isDpfCheckRunning = false
+            }
+        }
+    }
+
+    private suspend fun checkDpfSuspend(logErrors: Boolean) {
+        val sootRes = sendTimedObdCommand("221142")
+        val soot = sootRes.getOrNull()?.let { parseDpfSootPercent(it) }
+
+        val statusRes = sendTimedObdCommand("221143")
+        val statusByte = statusRes.getOrNull()?.let { parseDpfStatusByte(it) }
+
+        val distRes = sendTimedObdCommand("221145")
+        val regenDistKm = distRes.getOrNull()?.let { parseDpfDistanceKm(it) }
+
+        val egtRes = sendTimedObdCommand("221144")
+        val egtTempC = egtRes.getOrNull()?.let { parseDpfEgtTempC(it) }
+
+        val diffRes = sendTimedObdCommand("221146")
+        val diffKpa = diffRes.getOrNull()?.let { parseDpfDiffKpa(it) }
+
+        updateDpfUi(
+            sootPercent = soot,
+            statusByte = statusByte,
+            regenDistanceKm = regenDistKm,
+            egtTempC = egtTempC,
+            diffKpa = diffKpa
+        )
+
+        if (soot == null && statusByte == null && logErrors) {
+            appendLog("DPF: brak odpowiedzi na DID 221142/221143 (możliwy inny DID lub zapłon/silnik).")
+        }
+    }
+
+    private fun updateDpfUi(
+        sootPercent: Int?,
+        statusByte: Int?,
+        regenDistanceKm: Int?,
+        egtTempC: Int?,
+        diffKpa: Double? = null
+    ) {
+        val dark = resolveDarkTheme()
+        val nowMs = System.currentTimeMillis()
+        val regenActive = when {
+            statusByte != null -> (statusByte and 0x01) != 0 || statusByte == 0x01 || statusByte == 0x02
+            egtTempC != null && egtTempC >= 540 -> true
+            else -> false
+        }
+
+        if (regenActive) {
+            if (!wasRegenActive) {
+                regenStartSootPercent = sootPercent ?: lastSootPercent
+                regenStartTimeMs = nowMs
+                activeRegenStartTimestamp = SimpleDateFormat("dd.MM HH:mm", Locale.getDefault()).format(Date(nowMs))
+                activeRegenMaxEgtC = egtTempC
+                activeRegenDistanceKm = regenDistanceKm ?: lastRegenDistanceKm
+                lastNotifiedRegenProgress = -1
+                playSound(SoundEvent.DPF_REGEN_START)
+                appendLog("🔥 Rozpoczęto regenerację DPF!")
+            } else {
+                val curMax = activeRegenMaxEgtC
+                if (egtTempC != null && (curMax == null || egtTempC > curMax)) {
+                    activeRegenMaxEgtC = egtTempC
+                }
+                if (activeRegenDistanceKm == null && (regenDistanceKm ?: lastRegenDistanceKm) != null) {
+                    activeRegenDistanceKm = regenDistanceKm ?: lastRegenDistanceKm
+                }
+            }
+            wasRegenActive = true
+        } else {
+            if (wasRegenActive) {
+                recordCompletedDpfRegen(
+                    endSootPercent = sootPercent,
+                    egtTempC = egtTempC,
+                    nowMs = nowMs,
+                    statusNote = "Zakończono"
+                )
+                sendDpfRegenFinishedNotification(sootPercent)
+                appendLog("✅ Zakończono regenerację DPF.")
+            }
+            wasRegenActive = false
+            regenStartSootPercent = null
+            regenStartTimeMs = null
+            activeRegenStartTimestamp = null
+            activeRegenMaxEgtC = null
+            activeRegenDistanceKm = null
+            lastNotifiedRegenProgress = -1
+            lastRegenProgress = null
+            cancelDpfNotification()
+        }
+
+        if (sootPercent != null) {
+            lastSootPercent = sootPercent
+            pushChartSample(ChartMetric.DPF, sootPercent.toFloat())
+            val sootColor = when {
+                sootPercent >= alertSootThreshold -> Color.parseColor("#DC2626")
+                sootPercent >= (alertSootThreshold - 15).coerceAtLeast(40) -> Color.parseColor("#EA580C")
+                else -> Color.parseColor(if (dark) "#4ADE80" else "#16A34A")
+            }
+            setDpfSootPercentSafe("$sootPercent%", sootColor)
+            setDpfBarPercentSafe(sootPercent, threshold = alertSootThreshold)
+        } else {
+            val neutral = Color.parseColor(if (dark) "#9CA3AF" else "#6B7280")
+            setDpfSootPercentSafe("—%", neutral)
+            setDpfBarPercentSafe(0, threshold = alertSootThreshold)
+        }
+
+        if (regenActive) {
+            val startSoot = regenStartSootPercent ?: sootPercent ?: 80
+            val curSoot = sootPercent ?: startSoot
+            val progressPct = if (startSoot > 15) {
+                (((startSoot - curSoot).coerceAtLeast(0) * 100.0) / (startSoot - 15)).toInt().coerceIn(0, 100)
+            } else {
+                0
+            }
+            lastRegenProgress = progressPct
+            setRegenStatusSafe("WYPALANIE ($progressPct%)", Color.parseColor("#EA580C"))
+            if (progressPct != lastNotifiedRegenProgress) {
+                lastNotifiedRegenProgress = progressPct
+                updateDpfRegenNotification(
+                    sootPercent = sootPercent ?: lastSootPercent,
+                    regenProgressPercent = progressPct,
+                    egtTempC = egtTempC
+                )
+            }
+        } else {
+            setRegenStatusSafe("Nieaktywna", Color.parseColor(if (dark) "#9CA3AF" else "#4B5563"))
+        }
+
+        if (regenDistanceKm != null) {
+            lastRegenDistanceKm = regenDistanceKm
+            bindTextByNames("tvDpfDistValue")?.text = "$regenDistanceKm km"
+        } else {
+            bindTextByNames("tvDpfDistValue")?.text = "— km"
+        }
+
+        if (egtTempC != null) {
+            binding.tvDpfTempValue.text = "$egtTempC °C"
+            pushChartSample(ChartMetric.EGT, egtTempC.toFloat())
+            binding.tvDpfTempValue.setTextColor(
+                if (egtTempC >= alertEgtThreshold) Color.parseColor("#DC2626")
+                else if (egtTempC >= 520) Color.parseColor("#EA580C")
+                else Color.parseColor(if (dark) "#F9FAFB" else "#111827")
+            )
+        } else {
+            binding.tvDpfTempValue.text = "— °C"
+            binding.tvDpfTempValue.setTextColor(Color.parseColor(if (dark) "#F9FAFB" else "#111827"))
+        }
+
+        if (diffKpa != null) {
+            binding.tvDpfDiffValue.text = "%.1f kPa".format(diffKpa).replace('.', ',')
+        } else {
+            binding.tvDpfDiffValue.text = "— kPa"
+        }
+
+        evaluateHighThresholds(
+            coolantC = lastCoolantC,
+            oilC = lastOilTempC,
+            egtC = egtTempC,
+            sootPercent = sootPercent ?: lastSootPercent
+        )
+    }
+
+    private fun evaluateHighThresholds(
+        coolantC: Int?,
+        oilC: Int?,
+        egtC: Int?,
+        sootPercent: Int?
+    ) {
+        val exceeded = (coolantC != null && coolantC >= alertCoolantThreshold) ||
+            (oilC != null && oilC >= alertOilThreshold) ||
+            (egtC != null && egtC >= alertEgtThreshold) ||
+            (sootPercent != null && sootPercent >= alertSootThreshold)
+
+        if (exceeded && !highThresholdAlerted) {
+            highThresholdAlerted = true
+            playSound(SoundEvent.HIGH_THRESHOLD)
+            appendLog(
+                "⚠️ Przekroczono próg ostrzegawczy! (DPF ${sootPercent ?: "—"}%, Płyn ${coolantC ?: "—"}°C, Olej ${oilC ?: "—"}°C, EGT ${egtC ?: "—"}°C)"
+            )
+        } else if (!exceeded) {
+            highThresholdAlerted = false
+        }
+    }
+
+    private fun updateEngineRunningState(rpm: Double) {
+        val runningNow = rpm >= 400.0
+        val nowElapsed = SystemClock.elapsedRealtime()
+
+        if (runningNow && !isEngineRunning) {
+            isEngineRunning = true
+            if (tripStartElapsedMs == null) {
+                tripStartElapsedMs = nowElapsed
+            }
+            lastSampleElapsedMs = nowElapsed
+            appendLog("Silnik uruchomiony (%.0f obr./min) — naliczanie trasy aktywne.".format(rpm))
+        } else if (!runningNow && isEngineRunning) {
+            isEngineRunning = false
+            finalizeCurrentTripIfNeeded("zgaszenie silnika")
+        }
+
+        val badgeColor = Color.parseColor(if (runningNow) "#16A34A" else "#6B7280")
+        binding.tvEngineStateBadge.text = if (runningNow) "● Silnik pracuje" else "○ Silnik wyłączony"
+        binding.tvEngineStateBadge.setTextColor(badgeColor)
+    }
+
+    private fun updateTripWithSample(rpm: Double?, speedKmh: Int?) {
+        val nowElapsed = SystemClock.elapsedRealtime()
+        val prevElapsed = lastSampleElapsedMs
+        lastSampleElapsedMs = nowElapsed
+
+        if (!isEngineRunning || prevElapsed == null || nowElapsed <= prevElapsed) {
+            updateTripUi()
+            return
+        }
+
+        val dtSec = ((nowElapsed - prevElapsed) / 1000.0).coerceAtMost(10.0)
+        if (dtSec <= 0.0) return
+
+        val dtHours = dtSec / 3600.0
+        val spd = (speedKmh ?: 0).coerceAtLeast(0).toDouble()
+        val rpmVal = (rpm ?: 0.0).coerceAtLeast(0.0)
+
+        val dKm = spd * dtHours
+        tripDistanceKm += dKm
+        tripElapsedSec += dtSec.toLong().coerceAtLeast(1L)
+
+        val maf = lastMafGs
+        val fuelRateLh = if (maf != null && maf > 0.0 && rpmVal >= 400.0) {
+            (((maf / 16.5) * 3600.0) / 835.0) * dieselMafFuelFactor
+        } else if (rpmVal >= 400.0) {
+            if (spd < 3.0) 0.65 else (2.2 + (spd / 120.0) * 3.8)
         } else {
             0.0
         }
 
-        binding.tvTripElapsedTime.text = "Czas: ${formatTripDuration(elapsedSec)}"
-        binding.tvTripAvgFuel.text = "%.1f".format(avgL100).replace('.', ',')
-        binding.tvTripDistance.text = "Dystans: ${"%.1f".format(tripDistanceKm).replace('.', ',')} km"
-        binding.tvTripFuelUsed.text = "Paliwo: ${"%.2f".format(tripFuelLiters).replace('.', ',')} l"
+        tripFuelLiters += (fuelRateLh * dtHours).coerceAtLeast(0.0)
+        updateTripUi()
+    }
+
+    private fun updateFuelConsumptionUi(maf: Double, speedKmh: Int, rpm: Double) {
+        if (rpm < 400.0) {
+            binding.tvInstantFuel100.text = "0,0"
+            binding.tvFuelPerHour.text = "0,00 l/h"
+            if (customSectionTileHints[SectionTileId.FUEL_INSTANT] == null) {
+                binding.tvMafInfo.text = "MAF: %.1f g/s · Silnik wyłączony".format(maf).replace('.', ',')
+            }
+            pushChartSample(ChartMetric.FUEL_100, 0f)
+            pushChartSample(ChartMetric.FUEL_H, 0f)
+            return
+        }
+
+        val fuelLh = (((maf / 16.5) * 3600.0) / 835.0) * dieselMafFuelFactor
+        binding.tvFuelPerHour.text = "%.2f l/h".format(fuelLh).replace('.', ',')
+        pushChartSample(ChartMetric.FUEL_H, fuelLh.toFloat())
+
+        if (speedKmh >= 4) {
+            val l100 = ((fuelLh * 100.0) / speedKmh.toDouble()).coerceIn(0.0, 99.9)
+            binding.tvInstantFuel100.text = "%.1f".format(l100).replace('.', ',')
+            pushChartSample(ChartMetric.FUEL_100, l100.toFloat())
+        } else {
+            binding.tvInstantFuel100.text = "—"
+            pushChartSample(ChartMetric.FUEL_100, 0f)
+        }
+
+        if (customSectionTileHints[SectionTileId.FUEL_INSTANT] == null) {
+            binding.tvMafInfo.text =
+                "MAF: %.1f g/s · Korekta: %.2f".format(maf, dieselMafFuelFactor).replace('.', ',')
+        }
+    }
+
+    private fun saveCurrentTripManual() {
+        if (tripDistanceKm < 0.05 && tripFuelLiters < 0.01 && tripElapsedSec < 5L) {
+            appendLog("Zbyt mało danych trasy do zapisu.")
+            return
+        }
+        val stamp = SimpleDateFormat("dd.MM HH:mm", Locale.getDefault()).format(Date())
+        recordTripToHistory(
+            label = "$stamp (ręczny)",
+            distanceKm = tripDistanceKm,
+            fuelLiters = tripFuelLiters,
+            durationSec = tripElapsedSec.coerceAtLeast(1L),
+            showNotification = true
+        )
+        resetCurrentTrip()
+        playSound(SoundEvent.TRIP_SAVED)
+        appendLog("Zapisano trasę do historii.")
+    }
+
+    private fun finalizeCurrentTripIfNeeded(reason: String) {
+        if (tripDistanceKm >= 0.05 || tripFuelLiters >= 0.02 || tripElapsedSec >= 15L) {
+            val stamp = SimpleDateFormat("dd.MM HH:mm", Locale.getDefault()).format(Date())
+            recordTripToHistory(
+                label = "$stamp ($reason)",
+                distanceKm = tripDistanceKm,
+                fuelLiters = tripFuelLiters,
+                durationSec = tripElapsedSec.coerceAtLeast(1L),
+                showNotification = true
+            )
+            playSound(SoundEvent.TRIP_SAVED)
+            appendLog("Zapisano trasę ($reason).")
+        }
+        resetCurrentTrip()
     }
 
     private fun resetCurrentTrip() {
@@ -6783,80 +7248,59 @@ class MainActivity : AppCompatActivity() {
         tripFuelLiters = 0.0
         tripElapsedSec = 0L
         updateTripUi()
-        updateLiveConnectionNotification()
-        updateHomeWidgets()
     }
 
-    private fun saveCurrentTripManual() {
-        if (tripDistanceKm < 0.05 && tripFuelLiters < 0.01 && tripElapsedSec < 5L) {
-            appendLog("Brak danych trasy do zapisania.")
-            return
-        }
-        finalizeCurrentTripIfNeeded("zapis ręczny")
-        playSound(SoundEvent.TRIP_SAVED)
-    }
-
-    private fun finalizeCurrentTripIfNeeded(reason: String) {
-        val elapsedSec = if (tripStartElapsedMs != null) {
-            val liveSec = ((SystemClock.elapsedRealtime() - tripStartElapsedMs!!) / 1000L).coerceAtLeast(0L)
-            maxOf(tripElapsedSec, liveSec)
-        } else {
-            tripElapsedSec
-        }
-
-        if (tripDistanceKm < 0.05 && tripFuelLiters < 0.01 && elapsedSec < 5L) {
-            resetCurrentTrip()
-            return
-        }
-
-        val avgL100 = if (tripDistanceKm >= 0.1) {
-            (tripFuelLiters * 100.0) / tripDistanceKm
+    private fun recordTripToHistory(
+        label: String,
+        distanceKm: Double,
+        fuelLiters: Double,
+        durationSec: Long,
+        showNotification: Boolean = false
+    ) {
+        val avgL100 = if (distanceKm >= 0.1) {
+            ((fuelLiters * 100.0) / distanceKm).coerceIn(0.0, 99.9)
         } else {
             0.0
         }
-        val stamp = SimpleDateFormat("dd.MM HH:mm", Locale.getDefault()).format(Date())
-        val saved = SavedTrip(
-            timestamp = "$stamp · $reason",
-            distanceKm = tripDistanceKm,
-            fuelLiters = tripFuelLiters,
+        val item = SavedTrip(
+            timestamp = label,
+            distanceKm = distanceKm,
+            fuelLiters = fuelLiters,
             avgL100 = avgL100,
-            durationSec = elapsedSec
+            durationSec = durationSec
         )
-
-        tripHistory.add(0, saved)
-        while (tripHistory.size > 25) {
+        tripHistory.add(0, item)
+        while (tripHistory.size > 15) {
             tripHistory.removeAt(tripHistory.lastIndex)
         }
         persistTripHistory()
+        updateTripUi()
         renderTripHistory()
-        sendTripCompletedNotification(saved)
-        appendLog(
-            "Zapisano trasę ($reason): ${"%.1f".format(saved.distanceKm).replace('.', ',')} km, " +
-                "${"%.1f".format(saved.avgL100).replace('.', ',')} l/100, ${"%.2f".format(saved.fuelLiters).replace('.', ',')} l"
-        )
-        resetCurrentTrip()
+        if (showNotification) {
+            sendTripCompletedNotification(item)
+        }
     }
 
     private fun persistTripHistory() {
         val arr = JSONArray()
-        for (trip in tripHistory) {
+        for (t in tripHistory) {
             val obj = JSONObject().apply {
-                put("ts", trip.timestamp)
-                put("dist", trip.distanceKm)
-                put("fuel", trip.fuelLiters)
-                put("avg", trip.avgL100)
-                put("dur", trip.durationSec)
+                put("ts", t.timestamp)
+                put("dist", t.distanceKm)
+                put("fuel", t.fuelLiters)
+                put("avg", t.avgL100)
+                put("dur", t.durationSec)
             }
             arr.put(obj)
         }
-        prefs.edit().putString("trip_history_json", arr.toString()).apply()
+        prefs.edit().putString("trip_history_v1", arr.toString()).apply()
     }
 
     private fun loadTripHistory() {
         tripHistory.clear()
-        val rawJson = prefs.getString("trip_history_json", null) ?: return
+        val raw = prefs.getString("trip_history_v1", null) ?: return
         try {
-            val arr = JSONArray(rawJson)
+            val arr = JSONArray(raw)
             for (i in 0 until arr.length()) {
                 val obj = arr.getJSONObject(i)
                 tripHistory.add(
@@ -6883,7 +7327,8 @@ class MainActivity : AppCompatActivity() {
             .setMessage("Zostanie usuniętych ${tripHistory.size} zapisanych tras.")
             .setPositiveButton("Wyczyść") { _, _ ->
                 tripHistory.clear()
-                prefs.edit().remove("trip_history_json").apply()
+                persistTripHistory()
+                updateTripUi()
                 renderTripHistory()
                 appendLog("Wyczyszczono historię tras.")
             }
@@ -6891,28 +7336,48 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun renderTripHistory() {
-        val dark = resolveDarkTheme()
-        val density = resources.displayMetrics.density
-        val listContainer = resolveTripHistoryListContainer()
+    private fun updateTripUi() {
+        binding.tvTripElapsedTime.text = "Czas: ${formatTripDuration(tripElapsedSec)}"
+        binding.tvTripDistance.text = "Dystans: %.1f km".format(tripDistanceKm).replace('.', ',')
+        binding.tvTripFuelUsed.text = "Paliwo: %.2f l".format(tripFuelLiters).replace('.', ',')
+
+        if (tripDistanceKm >= 0.1) {
+            val avg = ((tripFuelLiters * 100.0) / tripDistanceKm).coerceIn(0.0, 99.9)
+            binding.tvTripAvgFuel.text = "%.1f".format(avg).replace('.', ',')
+        } else {
+            binding.tvTripAvgFuel.text = "—"
+        }
 
         val lastTrip = tripHistory.firstOrNull()
         if (lastTrip != null) {
             binding.tvLastTripMeta.text = lastTrip.timestamp
             binding.tvLastTripDistance.text = "%.1f".format(lastTrip.distanceKm).replace('.', ',')
-            binding.tvLastTripAvg.text = "Śr. spalanie: ${"%.1f".format(lastTrip.avgL100).replace('.', ',')} l/100"
-            binding.tvLastTripFuel.text = "Paliwo: ${"%.2f".format(lastTrip.fuelLiters).replace('.', ',')} l · ${formatTripDuration(lastTrip.durationSec)}"
+            binding.tvLastTripAvg.text = "Śr: %.1f l/100".format(lastTrip.avgL100).replace('.', ',')
+            binding.tvLastTripFuel.text =
+                "Paliwo: %.2f l · %s".format(lastTrip.fuelLiters, formatTripDuration(lastTrip.durationSec)).replace('.', ',')
+            if (customSectionTileHints[SectionTileId.FUEL_TRIP_LAST] == null) {
+                binding.tvLastTripHint.text = "Zapisano automatycznie lub ręcznie"
+            }
         } else {
-            binding.tvLastTripMeta.text = "Brak zapisanych tras"
-            binding.tvLastTripDistance.text = "0,0"
-            binding.tvLastTripAvg.text = "Śr. spalanie: — l/100"
+            binding.tvLastTripMeta.text = "—"
+            binding.tvLastTripDistance.text = "—"
+            binding.tvLastTripAvg.text = "Śr: — l/100"
             binding.tvLastTripFuel.text = "Paliwo: — l"
+            if (customSectionTileHints[SectionTileId.FUEL_TRIP_LAST] == null) {
+                binding.tvLastTripHint.text = "Brak zapisanych tras"
+            }
         }
+    }
 
+    private fun renderTripHistory() {
+        val listContainer = resolveTripHistoryListContainer()
         listContainer.removeAllViews()
+        val dark = resolveDarkTheme()
+        val density = resources.displayMetrics.density
+
         if (tripHistory.isEmpty()) {
             val emptyTv = TextView(this).apply {
-                text = "Brak tras w historii. Trasa zapisze się automatycznie po zgaszeniu silnika lub rozłączeniu BT."
+                text = "Brak zapisanych tras w historii."
                 textSize = 12.5f
                 setTextColor(Color.parseColor(if (dark) "#9CA3AF" else "#6B7280"))
             }
@@ -6920,14 +7385,13 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        val itemBg = Color.parseColor(if (dark) "#1A2336" else "#F9FAFB")
-        val itemStroke = Color.parseColor(if (dark) "#2E3D59" else "#E5E7EB")
-        val itemText = Color.parseColor(if (dark) "#E5E7EB" else "#1F2937")
-        val saveBtnBg = Color.parseColor(if (dark) "#1E3A8A" else "#DBEAFE")
-        val saveBtnText = Color.parseColor(if (dark) "#93C5FD" else "#1D4ED8")
+        val rowBg = Color.parseColor(if (dark) "#1A2336" else "#F9FAFB")
+        val rowStroke = Color.parseColor(if (dark) "#2E3D59" else "#E5E7EB")
+        val titleCol = Color.parseColor(if (dark) "#F9FAFB" else "#111827")
+        val subCol = Color.parseColor(if (dark) "#9CA3AF" else "#4B5563")
 
-        tripHistory.forEachIndexed { idx, trip ->
-            val rowCard = LinearLayout(this).apply {
+        tripHistory.forEachIndexed { idx, t ->
+            val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(
@@ -6943,16 +7407,10 @@ class MainActivity : AppCompatActivity() {
                     if (idx > 0) topMargin = (6 * density).toInt()
                 }
             }
-            styleRoundedCard(rowCard, fillColor = itemBg, strokeColor = itemStroke, radiusDp = 10f)
+            styleRoundedCard(row, fillColor = rowBg, strokeColor = rowStroke, radiusDp = 10f)
 
-            val tv = TextView(this).apply {
-                text = "#${idx + 1} · ${trip.timestamp}\n" +
-                    "${"%.1f".format(trip.distanceKm).replace('.', ',')} km · " +
-                    "${"%.1f".format(trip.avgL100).replace('.', ',')} l/100 · " +
-                    "${"%.2f".format(trip.fuelLiters).replace('.', ',')} l · " +
-                    formatTripDuration(trip.durationSec)
-                textSize = 12f
-                setTextColor(itemText)
+            val infoCol = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
                 layoutParams = LinearLayout.LayoutParams(
                     0,
                     ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -6960,11 +7418,34 @@ class MainActivity : AppCompatActivity() {
                 )
             }
 
-            val btnSaveFile = Button(this).apply {
+            val topLine = TextView(this).apply {
+                text = "#${idx + 1} · ${t.timestamp}"
+                textSize = 12.5f
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(titleCol)
+            }
+
+            val bottomLine = TextView(this).apply {
+                text = "%.1f km · %.1f l/100 · %.2f l · %s".format(
+                    t.distanceKm,
+                    t.avgL100,
+                    t.fuelLiters,
+                    formatTripDuration(t.durationSec)
+                ).replace('.', ',')
+                textSize = 12f
+                setTextColor(subCol)
+            }
+
+            infoCol.addView(topLine)
+            infoCol.addView(bottomLine)
+
+            val saveBtn = Button(this).apply {
                 text = "💾 Zapisz"
                 setAllCaps(false)
                 textSize = 11.5f
                 setTypeface(typeface, Typeface.BOLD)
+                backgroundTintList = ColorStateList.valueOf(Color.parseColor(if (dark) "#2563EB" else "#1D4ED8"))
+                setTextColor(Color.WHITE)
                 minHeight = 0
                 minimumHeight = 0
                 setPadding(
@@ -6973,727 +7454,186 @@ class MainActivity : AppCompatActivity() {
                     (10 * density).toInt(),
                     (6 * density).toInt()
                 )
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply {
-                    leftMargin = (8 * density).toInt()
-                }
-                setOnClickListener { saveTripToPhoneFile(idx, trip) }
-            }
-            styleRoundedCard(btnSaveFile, fillColor = saveBtnBg, strokeColor = saveBtnText, radiusDp = 8f)
-            btnSaveFile.backgroundTintList = null
-            btnSaveFile.setTextColor(saveBtnText)
-
-            rowCard.addView(tv)
-            rowCard.addView(btnSaveFile)
-            listContainer.addView(rowCard)
-        }
-    }
-
-    private fun fetchCoolantTempOnce() {
-        if (!elmManager.isConnected()) {
-            appendLog("Najpierw połącz się z ELM327.")
-            return
-        }
-        lifecycleScope.launch { fetchCoolantTempInternal() }
-    }
-
-    private suspend fun fetchCoolantTempInternal() {
-        val res = sendTimedObdCommand("0105")
-        res.onSuccess { raw ->
-            val tempC = parseCoolantTempC(raw)
-            if (tempC != null) {
-                lastCoolantC = tempC
-                binding.tvCoolantValue.text = "$tempC °C"
-                refreshThermalIndicatorsUi()
-                evaluateHighThresholdAlerts()
-                updateHomeWidgets()
-            } else {
-                appendLog("Płyn chłodniczy: brak danych ($raw)")
-            }
-        }.onFailure { err ->
-            appendLog("Błąd temp. płynu: ${err.message}")
-        }
-    }
-
-    private fun fetchBoostPressureOnce() {
-        if (!elmManager.isConnected()) {
-            appendLog("Najpierw połącz się z ELM327.")
-            return
-        }
-        lifecycleScope.launch { fetchBoostPressureInternal() }
-    }
-
-    private suspend fun fetchBoostPressureInternal() {
-        val baroRes = sendTimedObdCommand("0133")
-        baroRes.onSuccess { rawBaro ->
-            parseBaroPressureKpa(rawBaro)?.let { lastBaroKpa = it }
-        }
-
-        val mapRes = sendTimedObdCommand("010B")
-        mapRes.onSuccess { rawMap ->
-            val mapKpa = parseIntakeManifoldPressureKpa(rawMap)
-            if (mapKpa != null) {
-                val baro = lastBaroKpa ?: 101
-                val boostBar = (mapKpa - baro) / 100.0
-                binding.tvBoostValue.text = "${"%.2f".format(boostBar).replace('.', ',')} bar"
-                binding.tvMapInfo.text = customMainTileHints[MainTileId.BOOST]
-                    ?: "MAP: $mapKpa kPa · baro: $baro kPa"
-                pushChartSample(ChartMetric.BOOST, boostBar.toFloat())
-            } else {
-                appendLog("Doładowanie: brak danych ($rawMap)")
-            }
-        }.onFailure { err ->
-            appendLog("Błąd doładowania: ${err.message}")
-        }
-    }
-
-    private fun fetchVoltageOnce() {
-        if (!elmManager.isConnected()) {
-            appendLog("Najpierw połącz się z ELM327.")
-            return
-        }
-        lifecycleScope.launch { fetchVoltageInternal() }
-    }
-
-    private suspend fun fetchVoltageInternal() {
-        val res = sendTimedObdCommand("ATRV")
-        res.onSuccess { raw ->
-            val volts = parseVoltage(raw)
-            if (volts != null) {
-                binding.tvVoltageValue.text = "${"%.1f".format(volts).replace('.', ',')} V"
-                pushChartSample(ChartMetric.VOLTAGE, volts.toFloat())
-                val rpm = lastRpm ?: 0.0
-                if (rpm < 400.0 && volts in 8.0..13.5) {
-                    val prevMin = minCrankVoltage
-                    if (prevMin == null || volts < prevMin) {
-                        minCrankVoltage = volts
-                        updateDiagGroupUi()
-                    }
-                }
-            } else {
-                appendLog("Napięcie: brak danych ($raw)")
-            }
-        }.onFailure { err ->
-            appendLog("Błąd napięcia: ${err.message}")
-        }
-    }
-
-    private fun fetchOilTempOnce() {
-        if (!elmManager.isConnected()) {
-            appendLog("Najpierw połącz się z ELM327.")
-            return
-        }
-        lifecycleScope.launch { fetchOilTempInternal() }
-    }
-
-    private suspend fun fetchOilTempInternal() {
-        val res5c = sendTimedObdCommand("015C")
-        res5c.onSuccess { raw ->
-            val tempC = parseOilTempC(raw)
-            if (tempC != null) {
-                lastOilTempC = tempC
-                lastOilSourceLabel = "Czujnik PID 015C"
-                binding.tvOilTempValue.text = "$tempC °C"
-                refreshThermalIndicatorsUi()
-                evaluateHighThresholdAlerts()
-                updateHomeWidgets()
-                return
-            }
-        }
-
-        val resUdsOil = sendTimedObdCommand("22115C")
-        resUdsOil.onSuccess { rawUds ->
-            val tempC = parseUdsOilTempC(rawUds)
-            if (tempC != null) {
-                lastOilTempC = tempC
-                lastOilSourceLabel = "Sterownik UDS 22115C"
-                binding.tvOilTempValue.text = "$tempC °C"
-                refreshThermalIndicatorsUi()
-                evaluateHighThresholdAlerts()
-                updateHomeWidgets()
-                return
-            }
-        }
-
-        val coolant = lastCoolantC
-        if (coolant != null && coolant >= 65) {
-            val rpm = lastRpm ?: 800.0
-            val estimatedOil = (coolant + if (rpm > 2200.0) 6 else 2).coerceIn(55, 145)
-            lastOilTempC = estimatedOil
-            lastOilSourceLabel = "Szacowana z płynu (${coolant}°C)"
-            binding.tvOilTempValue.text = "~$estimatedOil °C"
-            refreshThermalIndicatorsUi()
-            evaluateHighThresholdAlerts()
-            updateHomeWidgets()
-        } else {
-            lastOilSourceLabel = "Brak czujnika temp. oleju"
-            refreshThermalIndicatorsUi()
-        }
-    }
-
-    private suspend fun fetchOilIntervalInternal() {
-        val candidates = listOf(
-            "221149" to "1149",
-            "221310" to "1310",
-            "221301" to "1301",
-            "22140C" to "140C",
-            "222014" to "2014"
-        )
-        for ((cmd, didLabel) in candidates) {
-            val res = sendTimedObdCommand(cmd)
-            res.onSuccess { raw ->
-                val parsedRem = parseOilRemainingPercent(raw)
-                if (parsedRem != null) {
-                    val prevSample = pendingOilRemainingSample
-                    pendingOilRemainingSample = parsedRem
-                    if (prevSample == parsedRem || ecuOilRemainingPercent != null) {
-                        ecuOilRemainingPercent = parsedRem
-                        ecuOilUsedPercent = (100 - parsedRem).coerceIn(0, 100)
-                        ecuOilDidSource = didLabel
-                        updateOilGroupUi(animated = false)
-                        return
-                    }
-                }
-            }
-        }
-    }
-
-    private suspend fun fetchFuelTankLevelInternal() {
-        val res = sendTimedObdCommand("012F")
-        res.onSuccess { raw ->
-            val pct = parseFuelLevelPercent(raw)
-            if (pct != null) {
-                lastFuelLevelPercent = pct
-                updateMainExtraCardsUi()
-            }
-        }
-    }
-
-    private suspend fun fetchFuelTankLevelNow() {
-        if (!elmManager.isConnected()) {
-            appendLog("Najpierw połącz się z ELM327.")
-            return
-        }
-        fetchFuelTankLevelInternal()
-    }
-
-    private suspend fun fetchDiagSensorsNow() {
-        if (!elmManager.isConnected()) {
-            appendLog("Najpierw połącz się z ELM327.")
-            return
-        }
-        fetchDiagSensorsInternal()
-    }
-
-    private suspend fun fetchDiagSensorsInternal() {
-        val railRes = sendTimedObdCommand("0123")
-        railRes.onSuccess { raw ->
-            parseFuelRailPressureBar(raw)?.let {
-                lastRailPressureBar = it
-                pushChartSample(ChartMetric.RAIL, it.toFloat())
-            }
-        }
-
-        val egrRes = sendTimedObdCommand("012C")
-        egrRes.onSuccess { raw ->
-            parseEgrPercent(raw)?.let {
-                lastEgrPercent = it
-            }
-        }
-
-        val iatRes = sendTimedObdCommand("010F")
-        iatRes.onSuccess { raw ->
-            parseIatTempC(raw)?.let {
-                lastIatTempC = it
-            }
-        }
-
-        updateDiagGroupUi()
-        updateMainExtraCardsUi()
-    }
-
-    private fun evaluateHighThresholdAlerts() {
-        val sootOver = (lastSootPercent ?: 0) >= alertSootThreshold
-        val coolantOver = (lastCoolantC ?: 0) >= alertCoolantThreshold
-        val oilOver = (lastOilTempC ?: 0) >= alertOilThreshold
-        val egtOver = (activeRegenMaxEgtC ?: 0) >= alertEgtThreshold
-
-        val anyOver = sootOver || coolantOver || oilOver || egtOver
-        if (anyOver && !highThresholdAlerted) {
-            highThresholdAlerted = true
-            playSound(SoundEvent.HIGH_THRESHOLD)
-            val reasons = buildList {
-                if (sootOver) add("DPF ${lastSootPercent}% >= ${alertSootThreshold}%")
-                if (coolantOver) add("Płyn ${lastCoolantC}°C >= ${alertCoolantThreshold}°C")
-                if (oilOver) add("Olej ${lastOilTempC}°C >= ${alertOilThreshold}°C")
-                if (egtOver) add("EGT ${activeRegenMaxEgtC}°C >= ${alertEgtThreshold}°C")
-            }
-            appendLog("ALARM PROGU: ${reasons.joinToString(" · ")}")
-        } else if (!anyOver) {
-            highThresholdAlerted = false
-        }
-    }
-
-    private fun checkDpfOnce() {
-        if (!elmManager.isConnected()) {
-            appendLog("Najpierw połącz się z ELM327.")
-            return
-        }
-        if (isDpfCheckRunning) return
-        lifecycleScope.launch {
-            checkDpfInternal(logErrors = true)
-        }
-    }
-
-    private suspend fun checkDpfInternal(logErrors: Boolean) {
-        if (isDpfCheckRunning) return
-        isDpfCheckRunning = true
-        try {
-            var soot: Int? = null
-            var regenStatusByte: Int? = null
-            var regenDistKm: Int? = null
-            var egtTempC: Int? = null
-            var diffPressKpa: Double? = null
-
-            val sootCmds = listOf("22114A", "22114B", "221302", "221402")
-            for (cmd in sootCmds) {
-                val r = sendTimedObdCommand(cmd)
-                r.onSuccess { raw ->
-                    parseDpfSootPercent(raw)?.let {
-                        if (soot == null) soot = it
-                    }
-                }
-                if (soot != null) break
+                setOnClickListener { saveTripToPhoneFile(idx, t) }
             }
 
-            val regenCmds = listOf("22114C", "221303", "221403")
-            for (cmd in regenCmds) {
-                val r = sendTimedObdCommand(cmd)
-                r.onSuccess { raw ->
-                    parseDpfRegenStatusByte(raw)?.let {
-                        if (regenStatusByte == null) regenStatusByte = it
-                    }
-                }
-                if (regenStatusByte != null) break
-            }
-
-            val distCmds = listOf("22114D", "221304", "221404")
-            for (cmd in distCmds) {
-                val r = sendTimedObdCommand(cmd)
-                r.onSuccess { raw ->
-                    parseDpfRegenDistanceKm(raw)?.let {
-                        if (regenDistKm == null) regenDistKm = it
-                    }
-                }
-                if (regenDistKm != null) break
-            }
-
-            val egtObd = sendTimedObdCommand("0178")
-            egtObd.onSuccess { raw ->
-                egtTempC = parseEgtTempC(raw)
-            }
-            if (egtTempC == null) {
-                for (cmd in listOf("22114E", "221305")) {
-                    val r = sendTimedObdCommand(cmd)
-                    r.onSuccess { raw ->
-                        parseUdsTempC(raw)?.let {
-                            if (egtTempC == null) egtTempC = it
-                        }
-                    }
-                    if (egtTempC != null) break
-                }
-            }
-
-            for (cmd in listOf("22114F", "221306")) {
-                val r = sendTimedObdCommand(cmd)
-                r.onSuccess { raw ->
-                    parseDiffPressureKpa(raw)?.let {
-                        if (diffPressKpa == null) diffPressKpa = it
-                    }
-                }
-                if (diffPressKpa != null) break
-            }
-
-            updateDpfUi(
-                sootPercent = soot,
-                statusByte = regenStatusByte,
-                regenDistanceKm = regenDistKm,
-                egtTempC = egtTempC,
-                diffPressKpa = diffPressKpa
-            )
-            evaluateHighThresholdAlerts()
-            updateHomeWidgets()
-
-            if (logErrors && soot == null && egtTempC == null && regenStatusByte == null) {
-                appendLog("DPF: brak odpowiedzi na komendy UDS/PID.")
-            }
-        } finally {
-            resetBroadcastHeadersSafe()
-            isDpfCheckRunning = false
+            row.addView(infoCol)
+            row.addView(saveBtn)
+            listContainer.addView(row)
         }
-    }
-
-    private fun updateDpfUi(
-        sootPercent: Int?,
-        statusByte: Int?,
-        regenDistanceKm: Int?,
-        egtTempC: Int?,
-        diffPressKpa: Double? = null
-    ) {
-        val dark = resolveDarkTheme()
-        val nowMs = System.currentTimeMillis()
-        val nowStamp = SimpleDateFormat("dd.MM HH:mm", Locale.getDefault()).format(Date(nowMs))
-
-        val effectiveSoot = sootPercent ?: lastSootPercent
-        if (sootPercent != null) {
-            lastSootPercent = sootPercent
-            pushChartSample(ChartMetric.DPF, sootPercent.toFloat())
-        }
-        if (regenDistanceKm != null) {
-            lastRegenDistanceKm = regenDistanceKm
-        }
-        if (egtTempC != null) {
-            pushChartSample(ChartMetric.EGT, egtTempC.toFloat())
-        }
-
-        val regenActive = when {
-            statusByte != null -> (statusByte and 0x01) != 0 || statusByte >= 1
-            egtTempC != null -> egtTempC >= 540
-            else -> false
-        }
-
-        if (regenActive) {
-            if (!wasRegenActive) {
-                wasRegenActive = true
-                regenStartSootPercent = effectiveSoot
-                regenStartTimeMs = nowMs
-                activeRegenStartTimestamp = nowStamp
-                activeRegenMaxEgtC = egtTempC
-                activeRegenDistanceKm = regenDistanceKm ?: lastRegenDistanceKm
-                lastNotifiedRegenProgress = -1
-                playSound(SoundEvent.DPF_REGEN_START)
-                appendLog("Rozpoczęto regenerację filtra DPF.")
-            } else if (egtTempC != null) {
-                val curMax = activeRegenMaxEgtC
-                if (curMax == null || egtTempC > curMax) {
-                    activeRegenMaxEgtC = egtTempC
-                }
-            }
-
-            val startSoot = (regenStartSootPercent ?: effectiveSoot ?: 80).coerceAtLeast(15)
-            val curSoot = (effectiveSoot ?: startSoot).coerceIn(0, startSoot)
-            val progress = (((startSoot - curSoot).toDouble() / startSoot.toDouble()) * 100.0)
-                .toInt()
-                .coerceIn(0, 100)
-            lastRegenProgress = progress
-
-            val regenColor = Color.parseColor(if (dark) "#FB923C" else "#EA580C")
-            setRegenStatusSafe("TRWA ($progress%)", regenColor)
-            binding.tvRegenValue.text = "TRWA ($progress%)"
-            binding.tvRegenValue.setTextColor(regenColor)
-            binding.tvRegenHint.text = "Wypalanie w toku: $progress% · Nie gaś silnika"
-            binding.tvRegenHint.setTextColor(regenColor)
-
-            val shouldNotify = progress == 100 ||
-                lastNotifiedRegenProgress < 0 ||
-                (progress - lastNotifiedRegenProgress) >= 10
-            if (shouldNotify) {
-                lastNotifiedRegenProgress = progress
-                updateDpfRegenNotification(
-                    sootPercent = effectiveSoot,
-                    regenProgressPercent = progress,
-                    egtTempC = egtTempC
-                )
-            }
-        } else {
-            if (wasRegenActive) {
-                wasRegenActive = false
-                recordCompletedDpfRegen(
-                    endSootPercent = effectiveSoot,
-                    egtTempC = egtTempC,
-                    nowMs = nowMs,
-                    statusNote = "Zakończono"
-                )
-                regenStartSootPercent = null
-                regenStartTimeMs = null
-                activeRegenStartTimestamp = null
-                activeRegenMaxEgtC = null
-                activeRegenDistanceKm = null
-                lastNotifiedRegenProgress = -1
-                lastRegenProgress = null
-                sendDpfRegenFinishedNotification(effectiveSoot)
-                playSound(SoundEvent.TRIP_SAVED)
-                appendLog("Zakończono regenerację filtra DPF.")
-            }
-            val offColor = Color.parseColor(if (dark) "#4ADE80" else "#15803D")
-            setRegenStatusSafe("NIEAKTYWNA", offColor)
-            binding.tvRegenValue.text = "NIEAKTYWNA"
-            binding.tvRegenValue.setTextColor(offColor)
-            binding.tvRegenHint.text = "Brak aktywnego wypalania · Norma: ~580–650 °C podczas regeneracji"
-            binding.tvRegenHint.setTextColor(Color.parseColor(if (dark) "#9CA3AF" else "#6B7280"))
-        }
-
-        if (effectiveSoot != null) {
-            val sootCol = when {
-                effectiveSoot >= alertSootThreshold -> Color.parseColor(if (dark) "#F87171" else "#DC2626")
-                effectiveSoot >= (alertSootThreshold - 15).coerceAtLeast(40) -> Color.parseColor(if (dark) "#FB923C" else "#EA580C")
-                else -> Color.parseColor(if (dark) "#4ADE80" else "#15803D")
-            }
-            setDpfSootPercentSafe("$effectiveSoot%", sootCol)
-            binding.tvDpfSootValue.text = "$effectiveSoot%"
-            binding.tvDpfSootValue.setTextColor(sootCol)
-            setDpfBarPercentSafe(effectiveSoot, alertSootThreshold)
-        } else {
-            val naCol = Color.parseColor(if (dark) "#9CA3AF" else "#6B7280")
-            setDpfSootPercentSafe("—%", naCol)
-            binding.tvDpfSootValue.text = "—%"
-            binding.tvDpfSootValue.setTextColor(naCol)
-            setDpfBarPercentSafe(0, alertSootThreshold)
-        }
-
-        binding.tvDpfDistValue.text = regenDistanceKm?.let { "$it km" } ?: lastRegenDistanceKm?.let { "$it km" } ?: "— km"
-        binding.tvDpfTempValue.text = egtTempC?.let { "$it °C" } ?: "— °C"
-        binding.tvDpfDiffValue.text = diffPressKpa?.let { "${"%.1f".format(it).replace('.', ',')} kPa" } ?: "— kPa"
-
-        updateDpfStatsUi()
-    }
-
-    private fun cleanLine(raw: String): String {
-        return raw.replace("\r", " ")
-            .replace("\n", " ")
-            .replace(">", " ")
-            .trim()
-    }
-
-    private fun extractHexTokens(raw: String): List<String> {
-        val cleaned = cleanLine(raw).uppercase()
-        if (cleaned.contains("NO DATA") || cleaned.contains("ERROR") || cleaned.contains("?")) {
-            return emptyList()
-        }
-        return cleaned.split(Regex("[^0-9A-F]+"))
-            .filter { it.length >= 2 && it.length % 2 == 0 }
-            .flatMap { token -> token.chunked(2) }
     }
 
     private fun parseRpm(raw: String): Double? {
-        val bytes = extractHexTokens(raw).mapNotNull { it.toIntOrNull(16) }
-        for (i in 0 until bytes.size - 3) {
-            if (bytes[i] == 0x41 && bytes[i + 1] == 0x0C) {
-                return ((bytes[i + 2] * 256) + bytes[i + 3]) / 4.0
-            }
-        }
-        return null
+        val bytes = extractHexBytesAfterHeader(raw, modeByte = 0x41, pidByte = 0x0C) ?: return null
+        if (bytes.size < 2) return null
+        return ((bytes[0] * 256) + bytes[1]) / 4.0
     }
 
-    private fun parseSpeedKmh(raw: String): Int? {
-        val bytes = extractHexTokens(raw).mapNotNull { it.toIntOrNull(16) }
-        for (i in 0 until bytes.size - 2) {
-            if (bytes[i] == 0x41 && bytes[i + 1] == 0x0D) {
-                return bytes[i + 2]
-            }
-        }
-        return null
+    private fun parseSpeed(raw: String): Int? {
+        val bytes = extractHexBytesAfterHeader(raw, modeByte = 0x41, pidByte = 0x0D) ?: return null
+        if (bytes.isEmpty()) return null
+        return bytes[0]
     }
 
     private fun parseCoolantTempC(raw: String): Int? {
-        val bytes = extractHexTokens(raw).mapNotNull { it.toIntOrNull(16) }
-        for (i in 0 until bytes.size - 2) {
-            if (bytes[i] == 0x41 && bytes[i + 1] == 0x05) {
-                return bytes[i + 2] - 40
-            }
+        val bytes = extractHexBytesAfterHeader(raw, modeByte = 0x41, pidByte = 0x05)
+            ?: extractHexBytesAfterHeader(raw, modeByte = 0x41, pidByte = 0x5C)
+            ?: extractHexBytesAfterHeader(raw, modeByte = 0x41, pidByte = 0x0F)
+            ?: return null
+        if (bytes.isEmpty()) return null
+        return bytes[0] - 40
+    }
+
+    private fun parseSingleTempByte(raw: String): Int? {
+        val tokens = raw.uppercase()
+            .replace(Regex("[^0-9A-F\\s]"), " ")
+            .split(Regex("\\s+"))
+            .filter { it.length == 2 }
+            .mapNotNull { it.toIntOrNull(16) }
+
+        val idx62 = tokens.indexOfFirst { it == 0x62 }
+        if (idx62 >= 0 && idx62 + 3 < tokens.size) {
+            val t = tokens[idx62 + 3] - 40
+            if (t in -40..210) return t
         }
         return null
     }
 
-    private fun parseIntakeManifoldPressureKpa(raw: String): Int? {
-        val bytes = extractHexTokens(raw).mapNotNull { it.toIntOrNull(16) }
-        for (i in 0 until bytes.size - 2) {
-            if (bytes[i] == 0x41 && bytes[i + 1] == 0x0B) {
-                return bytes[i + 2]
-            }
-        }
-        return null
+    private fun parseMapKpa(raw: String): Int? {
+        val bytes = extractHexBytesAfterHeader(raw, modeByte = 0x41, pidByte = 0x0B)
+            ?: extractHexBytesAfterHeader(raw, modeByte = 0x41, pidByte = 0x33)
+            ?: return null
+        if (bytes.isEmpty()) return null
+        return bytes[0]
     }
 
-    private fun parseBaroPressureKpa(raw: String): Int? {
-        val bytes = extractHexTokens(raw).mapNotNull { it.toIntOrNull(16) }
-        for (i in 0 until bytes.size - 2) {
-            if (bytes[i] == 0x41 && bytes[i + 1] == 0x33) {
-                return bytes[i + 2]
-            }
-        }
-        return null
+    private fun parseMafGs(raw: String): Double? {
+        val bytes = extractHexBytesAfterHeader(raw, modeByte = 0x41, pidByte = 0x10) ?: return null
+        if (bytes.size < 2) return null
+        return ((bytes[0] * 256) + bytes[1]) / 100.0
     }
 
-    private fun parseMafGramsPerSec(raw: String): Double? {
-        val bytes = extractHexTokens(raw).mapNotNull { it.toIntOrNull(16) }
-        for (i in 0 until bytes.size - 3) {
-            if (bytes[i] == 0x41 && bytes[i + 1] == 0x10) {
-                return ((bytes[i + 2] * 256) + bytes[i + 3]) / 100.0
-            }
-        }
-        return null
+    private fun parsePercentagePid(raw: String): Int? {
+        val bytes = extractHexBytesAfterHeader(raw, modeByte = 0x41, pidByte = 0x2F)
+            ?: extractHexBytesAfterHeader(raw, modeByte = 0x41, pidByte = 0x2C)
+            ?: return null
+        if (bytes.isEmpty()) return null
+        return ((bytes[0] * 100.0) / 255.0).toInt().coerceIn(0, 100)
     }
 
-    private fun parseFuelLevelPercent(raw: String): Int? {
-        val bytes = extractHexTokens(raw).mapNotNull { it.toIntOrNull(16) }
-        for (i in 0 until bytes.size - 2) {
-            if (bytes[i] == 0x41 && bytes[i + 1] == 0x2F) {
-                return ((bytes[i + 2] * 100.0) / 255.0).toInt().coerceIn(0, 100)
-            }
-        }
-        return null
-    }
-
-    private fun parseOilTempC(raw: String): Int? {
-        val bytes = extractHexTokens(raw).mapNotNull { it.toIntOrNull(16) }
-        for (i in 0 until bytes.size - 2) {
-            if (bytes[i] == 0x41 && bytes[i + 1] == 0x5C) {
-                val t = bytes[i + 2] - 40
-                if (t in -40..210) return t
-            }
-        }
-        return null
-    }
-
-    private fun parseUdsOilTempC(raw: String): Int? {
-        val bytes = extractHexTokens(raw).mapNotNull { it.toIntOrNull(16) }
-        for (i in 0 until bytes.size - 3) {
-            if (bytes[i] == 0x62 && bytes[i + 1] == 0x11 && bytes[i + 2] == 0x5C) {
-                val t = bytes[i + 3] - 40
-                if (t in -40..210) return t
-            }
-        }
-        return null
-    }
-
-    private fun parseOilRemainingPercent(raw: String): Int? {
-        val bytes = extractHexTokens(raw).mapNotNull { it.toIntOrNull(16) }
-        for (i in 0 until bytes.size - 3) {
-            if (bytes[i] == 0x62) {
-                val pctByte = bytes[i + 3]
-                val pct = ((pctByte * 100.0) / 255.0).toInt()
-                if (pct in 0..100) return pct
-            }
-        }
-        return null
-    }
-
-    private fun parseEgtTempC(raw: String): Int? {
-        val bytes = extractHexTokens(raw).mapNotNull { it.toIntOrNull(16) }
-        for (i in 0 until bytes.size - 3) {
-            if (bytes[i] == 0x41 && bytes[i + 1] == 0x78) {
-                val c = (((bytes[i + 2] * 256) + bytes[i + 3]) / 10.0) - 40.0
-                if (c in -40.0..1200.0) return c.toInt()
-            }
-        }
-        return null
-    }
-
-    private fun parseUdsTempC(raw: String): Int? {
-        val bytes = extractHexTokens(raw).mapNotNull { it.toIntOrNull(16) }
-        for (i in 0 until bytes.size - 3) {
-            if (bytes[i] == 0x62) {
-                val c = bytes[i + 3] - 40
-                if (c in -20..950) return c
-            }
-        }
-        return null
-    }
-
-    private fun parseDiffPressureKpa(raw: String): Double? {
-        val bytes = extractHexTokens(raw).mapNotNull { it.toIntOrNull(16) }
-        for (i in 0 until bytes.size - 4) {
-            if (bytes[i] == 0x62) {
-                val rawVal = (bytes[i + 3] * 256) + bytes[i + 4]
-                val kpa = rawVal / 10.0
-                if (kpa in 0.0..250.0) return kpa
-            }
-        }
-        return null
-    }
-
-    private fun parseDpfSootPercent(raw: String): Int? {
-        val bytes = extractHexTokens(raw).mapNotNull { it.toIntOrNull(16) }
-        for (i in 0 until bytes.size - 3) {
-            if (bytes[i] == 0x62) {
-                val pct = bytes[i + 3]
-                if (pct in 0..100) return pct
-            }
-        }
-        return null
-    }
-
-    private fun parseDpfRegenStatusByte(raw: String): Int? {
-        val bytes = extractHexTokens(raw).mapNotNull { it.toIntOrNull(16) }
-        for (i in 0 until bytes.size - 3) {
-            if (bytes[i] == 0x62) {
-                return bytes[i + 3]
-            }
-        }
-        return null
-    }
-
-    private fun parseDpfRegenDistanceKm(raw: String): Int? {
-        val bytes = extractHexTokens(raw).mapNotNull { it.toIntOrNull(16) }
-        for (i in 0 until bytes.size - 4) {
-            if (bytes[i] == 0x62) {
-                val km = (bytes[i + 3] * 256) + bytes[i + 4]
-                if (km in 0..5000) return km
-            }
-        }
-        return null
-    }
-
-    private fun parseFuelRailPressureBar(raw: String): Int? {
-        val bytes = extractHexTokens(raw).mapNotNull { it.toIntOrNull(16) }
-        for (i in 0 until bytes.size - 3) {
-            if (bytes[i] == 0x41 && bytes[i + 1] == 0x23) {
-                val kpa = ((bytes[i + 2] * 256) + bytes[i + 3]) * 10
-                return (kpa / 100.0).toInt().coerceIn(0, 2500)
-            }
-        }
-        return null
-    }
-
-    private fun parseEgrPercent(raw: String): Int? {
-        val bytes = extractHexTokens(raw).mapNotNull { it.toIntOrNull(16) }
-        for (i in 0 until bytes.size - 2) {
-            if (bytes[i] == 0x41 && bytes[i + 1] == 0x2C) {
-                return ((bytes[i + 2] * 100.0) / 255.0).toInt().coerceIn(0, 100)
-            }
-        }
-        return null
-    }
-
-    private fun parseIatTempC(raw: String): Int? {
-        val bytes = extractHexTokens(raw).mapNotNull { it.toIntOrNull(16) }
-        for (i in 0 until bytes.size - 2) {
-            if (bytes[i] == 0x41 && bytes[i + 1] == 0x0F) {
-                return (bytes[i + 2] - 40).coerceIn(-40, 150)
-            }
-        }
-        return null
+    private fun parseFuelRailBar(raw: String): Int? {
+        val bytes = extractHexBytesAfterHeader(raw, modeByte = 0x41, pidByte = 0x23) ?: return null
+        if (bytes.size < 2) return null
+        val kpa = ((bytes[0] * 256) + bytes[1]) * 10
+        return (kpa / 100).coerceAtLeast(0)
     }
 
     private fun parseVoltage(raw: String): Double? {
-        val match = Regex("(\\d+(?:[.,]\\d+)?)\\s*V?").find(cleanLine(raw)) ?: return null
-        val normalized = match.groupValues[1].replace(',', '.')
-        val v = normalized.toDoubleOrNull() ?: return null
-        return if (v in 4.0..20.0) v else null
+        val match = Regex("(\\d{1,2}(?:\\.\\d{1,2})?)\\s*V?").find(raw.uppercase()) ?: return null
+        val v = match.groupValues[1].toDoubleOrNull() ?: return null
+        if (v < 4.0 || v > 20.0) return null
+        return v
     }
 
-    private fun appendLog(line: String) {
-        val current = binding.tvLog.text.toString()
-        val updated = if (current == "Logi OBD:" || current.isBlank()) {
-            "Logi OBD:\n• $line"
+    private fun parseDpfSootPercent(raw: String): Int? {
+        val bytes = extractUdsPayload(raw, didHi = 0x11, didLo = 0x42) ?: return null
+        if (bytes.isEmpty()) return null
+        return if (bytes.size >= 2) {
+            val raw16 = (bytes[0] * 256) + bytes[1]
+            if (raw16 <= 1000) (raw16 / 10).coerceIn(0, 100) else bytes[0].coerceIn(0, 100)
         } else {
-            "$current\n• $line"
+            bytes[0].coerceIn(0, 100)
         }
-        val lines = updated.lines()
-        binding.tvLog.text = if (lines.size > 40) lines.takeLast(40).joinToString("\n") else updated
+    }
+
+    private fun parseDpfStatusByte(raw: String): Int? {
+        val bytes = extractUdsPayload(raw, didHi = 0x11, didLo = 0x43) ?: return null
+        return bytes.firstOrNull()
+    }
+
+    private fun parseDpfEgtTempC(raw: String): Int? {
+        val bytes = extractUdsPayload(raw, didHi = 0x11, didLo = 0x44) ?: return null
+        if (bytes.size >= 2) {
+            val temp = (((bytes[0] * 256) + bytes[1]) / 10.0) - 40.0
+            if (temp in -40.0..1100.0) return temp.toInt()
+        }
+        return bytes.firstOrNull()?.let { it * 4 }
+    }
+
+    private fun parseDpfDistanceKm(raw: String): Int? {
+        val bytes = extractUdsPayload(raw, didHi = 0x11, didLo = 0x45) ?: return null
+        if (bytes.size >= 2) {
+            return ((bytes[0] * 256) + bytes[1]).coerceAtLeast(0)
+        }
+        return bytes.firstOrNull()?.coerceAtLeast(0)
+    }
+
+    private fun parseDpfDiffKpa(raw: String): Double? {
+        val bytes = extractUdsPayload(raw, didHi = 0x11, didLo = 0x46) ?: return null
+        if (bytes.size >= 2) {
+            return (((bytes[0] * 256) + bytes[1]) / 10.0).coerceAtLeast(0.0)
+        }
+        return bytes.firstOrNull()?.toDouble()?.coerceAtLeast(0.0)
+    }
+
+    private fun extractHexBytesAfterHeader(raw: String, modeByte: Int, pidByte: Int): List<Int>? {
+        val tokens = raw.uppercase()
+            .replace(Regex("[^0-9A-F\\s]"), " ")
+            .split(Regex("\\s+"))
+            .filter { it.length == 2 }
+            .mapNotNull { it.toIntOrNull(16) }
+
+        for (i in 0 until tokens.size - 1) {
+            if (tokens[i] == modeByte && tokens[i + 1] == pidByte) {
+                return tokens.subList(i + 2, tokens.size)
+            }
+        }
+        return null
+    }
+
+    private fun extractUdsPayload(raw: String, didHi: Int, didLo: Int): List<Int>? {
+        val tokens = raw.uppercase()
+            .replace(Regex("[^0-9A-F\\s]"), " ")
+            .split(Regex("\\s+"))
+            .filter { it.length == 2 }
+            .mapNotNull { it.toIntOrNull(16) }
+
+        for (i in 0 until tokens.size - 2) {
+            if (tokens[i] == 0x62 && tokens[i + 1] == didHi && tokens[i + 2] == didLo) {
+                return tokens.subList(i + 3, tokens.size)
+            }
+        }
+        return null
+    }
+
+    private fun updateConnectionUi() {
+        val connected = isConnectedNow || elmManager.isConnected()
+        val devName = selectedDevice?.name ?: selectedDevice?.address ?: lastSavedDeviceName
+        if (connected) {
+            binding.tvConnectionStatus.text = "Status: ● Połączono${devName?.let { " ($it)" } ?: ""}"
+            binding.tvConnectionStatus.setTextColor(Color.parseColor("#16A34A"))
+            binding.tvBtTabSummary.text = devName?.let { "Połączono · $it" } ?: "Połączono"
+        } else {
+            binding.tvConnectionStatus.text = "Status: ○ Rozłączono"
+            binding.tvConnectionStatus.setTextColor(Color.parseColor("#DC2626"))
+            binding.tvBtTabSummary.text = devName?.let { "Rozłączono · $it" } ?: "Rozłączono"
+        }
+    }
+
+    private fun appendLog(message: String) {
+        val stamp = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+        val line = "[$stamp] $message"
+        val current = binding.tvLog.text?.toString().orEmpty()
+        val lines = if (current.isBlank()) mutableListOf() else current.lines().toMutableList()
+        lines.add(line)
+        while (lines.size > 80) {
+            lines.removeAt(0)
+        }
+        binding.tvLog.text = lines.joinToString("\n")
+    }
+
+    private fun cleanLine(raw: String): String {
+        return raw.replace(">", "").replace("\r", " ").replace("\n", " ").trim()
     }
 
     override fun onDestroy() {
@@ -7705,237 +7645,186 @@ class MainActivity : AppCompatActivity() {
             runCatching { toneGenerator?.release() }
             toneGenerator = null
         }
-        runCatching { elmManager.disconnect() }
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch(NonCancellable) {
+            runCatching { elmManager.disconnect() }
+        }
         super.onDestroy()
     }
-}
 
-class TelemetryBackdropView @JvmOverloads constructor(
-    context: Context,
-    attrs: AttributeSet? = null,
-    defStyleAttr: Int = 0
-) : View(context, attrs, defStyleAttr) {
+    private class TelemetryBackdropView @JvmOverloads constructor(
+        context: Context,
+        attrs: AttributeSet? = null
+    ) : View(context, attrs) {
 
-    private var darkTheme: Boolean = false
-    private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 1.5f
-    }
-    private val accentWavePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 3f
-    }
-    private val wavePath = Path()
-
-    fun setDarkTheme(dark: Boolean) {
-        if (darkTheme == dark) return
-        darkTheme = dark
-        invalidate()
-    }
-
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
-        val w = width.toFloat()
-        val h = height.toFloat()
-        if (w <= 0f || h <= 0f) return
-
-        val topColor = Color.parseColor(if (darkTheme) "#090D16" else "#EEF3FA")
-        val bottomColor = Color.parseColor(if (darkTheme) "#101829" else "#F8FAFC")
-        bgPaint.shader = LinearGradient(0f, 0f, 0f, h, topColor, bottomColor, Shader.TileMode.CLAMP)
-        canvas.drawRect(0f, 0f, w, h, bgPaint)
-
-        val step = 48f * resources.displayMetrics.density
-        gridPaint.color = Color.argb(
-            if (darkTheme) 18 else 22,
-            if (darkTheme) 148 else 37,
-            if (darkTheme) 163 else 99,
-            if (darkTheme) 184 else 235
-        )
-        var x = 0f
-        while (x <= w) {
-            canvas.drawLine(x, 0f, x, h, gridPaint)
-            x += step
+        private var darkTheme = false
+        private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 1.2f
         }
-        var y = 0f
-        while (y <= h) {
-            canvas.drawLine(0f, y, w, y, gridPaint)
-            y += step
+        private val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 2.2f
+        }
+        private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
         }
 
-        accentWavePaint.color = Color.argb(
-            if (darkTheme) 26 else 22,
-            56,
-            189,
-            248
-        )
-        wavePath.reset()
-        val baseY = h * 0.22f
-        wavePath.moveTo(0f, baseY)
-        val segments = 24
-        for (i in 1..segments) {
-            val px = (w * i) / segments
-            val py = baseY + (kotlin.math.sin(i * 0.55) * 18f * resources.displayMetrics.density).toFloat()
-            wavePath.lineTo(px, py)
-        }
-        canvas.drawPath(wavePath, accentWavePaint)
-    }
-}
-
-class TelemetryChartView @JvmOverloads constructor(
-    context: Context,
-    attrs: AttributeSet? = null,
-    defStyleAttr: Int = 0
-) : View(context, attrs, defStyleAttr) {
-
-    private var points: List<Float> = emptyList()
-    private var unit: String = ""
-    private var lineColor: Int = Color.parseColor("#2563EB")
-    private var darkTheme: Boolean = false
-
-    private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-    }
-    private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 2f
-    }
-    private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 1.2f
-    }
-    private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 4.2f
-        strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
-    }
-    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-    }
-    private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-    }
-    private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = 26f
-        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-    }
-
-    private val linePath = Path()
-    private val areaPath = Path()
-
-    fun setSeries(points: List<Float>, unit: String, lineColor: Int, darkTheme: Boolean) {
-        this.points = points
-        this.unit = unit
-        this.lineColor = lineColor
-        this.darkTheme = darkTheme
-        invalidate()
-    }
-
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
-        val w = width.toFloat()
-        val h = height.toFloat()
-        if (w <= 10f || h <= 10f) return
-
-        val density = resources.displayMetrics.density
-        val radius = 12f * density
-        bgPaint.color = Color.parseColor(if (darkTheme) "#0B1220" else "#F8FAFC")
-        canvas.drawRoundRect(0f, 0f, w, h, radius, radius, bgPaint)
-
-        borderPaint.color = Color.parseColor(if (darkTheme) "#25334D" else "#CBD5E1")
-        canvas.drawRoundRect(1f, 1f, w - 1f, h - 1f, radius, radius, borderPaint)
-
-        val padLeft = 14f * density
-        val padRight = 14f * density
-        val padTop = 22f * density
-        val padBottom = 18f * density
-        val chartW = (w - padLeft - padRight).coerceAtLeast(10f)
-        val chartH = (h - padTop - padBottom).coerceAtLeast(10f)
-
-        gridPaint.color = Color.argb(
-            if (darkTheme) 55 else 75,
-            if (darkTheme) 148 else 100,
-            if (darkTheme) 163 else 116,
-            if (darkTheme) 184 else 139
-        )
-        labelPaint.textSize = 10.5f * density
-        labelPaint.color = Color.parseColor(if (darkTheme) "#94A3B8" else "#64748B")
-
-        for (row in 0..2) {
-            val gy = padTop + (chartH * row / 2f)
-            canvas.drawLine(padLeft, gy, padLeft + chartW, gy, gridPaint)
+        fun setTheme(dark: Boolean) {
+            darkTheme = dark
+            invalidate()
         }
 
-        if (points.size < 2) {
-            labelPaint.textSize = 12f * density
-            canvas.drawText(
-                if (points.isEmpty()) "Brak danych do wykresu" else "Zbieranie próbek (${points.size}/2)...",
-                padLeft + 4f * density,
-                h * 0.54f,
-                labelPaint
-            )
-            return
-        }
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 0f || h <= 0f) return
 
-        val minRaw = points.minOrNull() ?: 0f
-        val maxRaw = points.maxOrNull() ?: 1f
-        val span = (maxRaw - minRaw).takeIf { it > 0.0001f } ?: 1f
-        val minVal = minRaw - span * 0.08f
-        val maxVal = maxRaw + span * 0.08f
-        val range = (maxVal - minVal).coerceAtLeast(0.001f)
+            val step = (44f * resources.displayMetrics.density).coerceAtLeast(80f)
+            gridPaint.color = Color.argb(if (darkTheme) 22 else 18, 148, 163, 184)
+            accentPaint.color = Color.argb(if (darkTheme) 34 else 26, 59, 130, 246)
 
-        linePath.reset()
-        areaPath.reset()
-
-        var lastX = padLeft
-        var lastY = padTop + chartH
-
-        points.forEachIndexed { idx, v ->
-            val ratioX = idx.toFloat() / (points.size - 1).coerceAtLeast(1)
-            val normY = ((v - minVal) / range).coerceIn(0f, 1f)
-            val px = padLeft + ratioX * chartW
-            val py = padTop + chartH * (1f - normY)
-
-            if (idx == 0) {
-                linePath.moveTo(px, py)
-                areaPath.moveTo(px, padTop + chartH)
-                areaPath.lineTo(px, py)
-            } else {
-                linePath.lineTo(px, py)
-                areaPath.lineTo(px, py)
+            var x = 0f
+            while (x <= w) {
+                canvas.drawLine(x, 0f, x, h, gridPaint)
+                x += step
             }
-            lastX = px
-            lastY = py
+            var y = 0f
+            while (y <= h) {
+                canvas.drawLine(0f, y, w, y, gridPaint)
+                y += step
+            }
+
+            glowPaint.shader = LinearGradient(
+                0f,
+                0f,
+                w * 0.7f,
+                h * 0.45f,
+                Color.argb(if (darkTheme) 36 else 26, 37, 99, 235),
+                Color.TRANSPARENT,
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawRect(0f, 0f, w * 0.75f, h * 0.5f, glowPaint)
+
+            canvas.drawLine(0f, h * 0.25f, w * 0.45f, h * 0.25f, accentPaint)
+            canvas.drawLine(w * 0.55f, h * 0.72f, w, h * 0.72f, accentPaint)
+        }
+    }
+
+    private class TelemetryChartView @JvmOverloads constructor(
+        context: Context,
+        attrs: AttributeSet? = null
+    ) : View(context, attrs) {
+
+        private var points: List<Float> = emptyList()
+        private var unit: String = ""
+        private var lineColor: Int = Color.parseColor("#2563EB")
+        private var darkTheme: Boolean = false
+
+        private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 1.2f
+        }
+        private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 3.2f
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+        }
+        private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = 26f
         }
 
-        areaPath.lineTo(lastX, padTop + chartH)
-        areaPath.close()
-
-        fillPaint.shader = LinearGradient(
-            0f,
-            padTop,
-            0f,
-            padTop + chartH,
-            Color.argb(if (darkTheme) 85 else 65, Color.red(lineColor), Color.green(lineColor), Color.blue(lineColor)),
-            Color.argb(6, Color.red(lineColor), Color.green(lineColor), Color.blue(lineColor)),
-            Shader.TileMode.CLAMP
-        )
-        canvas.drawPath(areaPath, fillPaint)
-
-        linePaint.color = lineColor
-        linePaint.strokeWidth = 3.2f * density
-        canvas.drawPath(linePath, linePaint)
-
-        dotPaint.color = lineColor
-        canvas.drawCircle(lastX, lastY, 4.5f * density, dotPaint)
-
-        fun fmtBound(v: Float): String = when (unit) {
-            "bar", "V", "l/100", "l/h", "g/s" -> String.format(Locale.getDefault(), "%.1f %s", v, unit).replace('.', ',')
-            else -> String.format(Locale.getDefault(), "%d %s", v.toInt(), unit)
+        fun setSeries(points: List<Float>, unit: String, lineColor: Int, darkTheme: Boolean) {
+            this.points = points
+            this.unit = unit
+            this.lineColor = lineColor
+            this.darkTheme = darkTheme
+            invalidate()
         }
 
-        canvas.drawText("Max: ${fmtBound(maxRaw)}", padLeft + 2f * density, padTop - 6f * density, labelPaint)
-        canvas.drawText("Min: ${fmtBound(minRaw)}", padLeft + 2f * density, padTop + chartH + 13f * density, labelPaint)
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 0f || h <= 0f) return
+
+            val padLeft = 14f
+            val padRight = 14f
+            val padTop = 24f
+            val padBottom = 22f
+            val chartW = (w - padLeft - padRight).coerceAtLeast(10f)
+            val chartH = (h - padTop - padBottom).coerceAtLeast(10f)
+
+            gridPaint.color = Color.argb(if (darkTheme) 45 else 35, 148, 163, 184)
+            textPaint.color = Color.argb(if (darkTheme) 190 else 170, 148, 163, 184)
+
+            for (i in 0..3) {
+                val y = padTop + (chartH * i / 3f)
+                canvas.drawLine(padLeft, y, w - padRight, y, gridPaint)
+            }
+
+            if (points.size < 2) {
+                canvas.drawText("Zbieranie danych na żywo...", padLeft + 8f, h / 2f, textPaint)
+                return
+            }
+
+            val rawMin = points.minOrNull() ?: 0f
+            val rawMax = points.maxOrNull() ?: 1f
+            val minV = if (rawMin == rawMax) rawMin - 1f else rawMin
+            val maxV = if (rawMin == rawMax) rawMax + 1f else rawMax
+            val span = (maxV - minV).coerceAtLeast(0.001f)
+
+            val strokePath = Path()
+            val fillPath = Path()
+
+            points.forEachIndexed { idx, v ->
+                val x = padLeft + (idx.toFloat() / (points.size - 1).toFloat()) * chartW
+                val norm = ((v - minV) / span).coerceIn(0f, 1f)
+                val y = padTop + (1f - norm) * chartH
+                if (idx == 0) {
+                    strokePath.moveTo(x, y)
+                    fillPath.moveTo(x, padTop + chartH)
+                    fillPath.lineTo(x, y)
+                } else {
+                    strokePath.lineTo(x, y)
+                    fillPath.lineTo(x, y)
+                }
+            }
+
+            val lastX = padLeft + chartW
+            fillPath.lineTo(lastX, padTop + chartH)
+            fillPath.close()
+
+            fillPaint.shader = LinearGradient(
+                0f,
+                padTop,
+                0f,
+                padTop + chartH,
+                Color.argb(95, Color.red(lineColor), Color.green(lineColor), Color.blue(lineColor)),
+                Color.TRANSPARENT,
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawPath(fillPath, fillPaint)
+
+            linePaint.color = lineColor
+            canvas.drawPath(strokePath, linePaint)
+
+            val maxLabel = "max: ${formatCompact(rawMax)} $unit"
+            val minLabel = "min: ${formatCompact(rawMin)} $unit"
+            canvas.drawText(maxLabel, padLeft + 4f, padTop - 6f, textPaint)
+            canvas.drawText(minLabel, padLeft + 4f, h - 5f, textPaint)
+        }
+
+        private fun formatCompact(v: Float): String {
+            return if (unit == "bar" || unit == "V" || unit == "l/100" || unit == "l/h" || unit == "g/s") {
+                String.format(Locale.getDefault(), "%.1f", v).replace('.', ',')
+            } else {
+                v.toInt().toString()
+            }
+        }
     }
 }
