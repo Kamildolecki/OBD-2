@@ -294,10 +294,7 @@ class MainActivity : AppCompatActivity() {
         )
         notifierAndExport.createNotificationChannels()
 
-        sessionSummaryHelper = DiagSessionSummaryHelper(
-            context = this,
-            notifierAndExport = notifierAndExport
-        )
+        sessionSummaryHelper = DiagSessionSummaryHelper(context = this)
 
         soundController = DiagSoundController(
             context = this,
