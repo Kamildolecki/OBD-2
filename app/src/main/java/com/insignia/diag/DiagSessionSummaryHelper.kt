@@ -1,15 +1,17 @@
 package com.insignia.diag
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 class DiagSessionSummaryHelper(
-    private val context: Context,
-    private val notifierAndExport: DiagNotificationsAndExport
+    private val context: Context
 ) {
 
     data class SessionSnapshot(
@@ -75,10 +77,8 @@ class DiagSessionSummaryHelper(
             .setPositiveButton("Udostępnij") { _, _ ->
                 shareText(text)
             }
-            .setNeutralButton("Eksportuj") { _, _ ->
-                runCatching {
-                    notifierAndExport.exportDiagnosticsReport(text)
-                }
+            .setNeutralButton("Kopiuj") { _, _ ->
+                copyToClipboard(text)
             }
             .setNegativeButton("Zamknij", null)
             .show()
@@ -93,5 +93,11 @@ class DiagSessionSummaryHelper(
         runCatching {
             context.startActivity(Intent.createChooser(intent, "Udostępnij podsumowanie OBD-2"))
         }
+    }
+
+    fun copyToClipboard(text: String) {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        clipboard?.setPrimaryClip(ClipData.newPlainText("Podsumowanie OBD-2", text))
+        Toast.makeText(context, "Skopiowano podsumowanie do schowka", Toast.LENGTH_SHORT).show()
     }
 }
