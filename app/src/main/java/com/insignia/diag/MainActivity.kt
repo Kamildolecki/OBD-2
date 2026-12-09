@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
@@ -124,7 +125,6 @@ class MainActivity : AppCompatActivity() {
     private var chartStyleMode: Int = 0
     private var soundVolumePct: Int = 100
 
-    // Stany rozwijanych sekcji i wsuwanych podgrup ustawień
     private var isSettingsExpanded = false
     private var isThemeGroupExpanded = false
     private var isSoundGroupExpanded = false
@@ -732,6 +732,18 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun styleBrightGreenSeekBar(seekBar: SeekBar?, dark: Boolean) {
+        if (seekBar == null) return
+        val brightGreen = ColorStateList.valueOf(Color.parseColor(if (dark) "#4ADE80" else "#22C55E"))
+        val trackBg = ColorStateList.valueOf(Color.parseColor(if (dark) "#334155" else "#94A3B8"))
+        seekBar.progressTintList = brightGreen
+        seekBar.thumbTintList = brightGreen
+        seekBar.progressBackgroundTintList = trackBg
+        DiagUiHelpers.styleModernSeekBar(seekBar, Color.parseColor(if (dark) "#4ADE80" else "#22C55E"), dark)
+        seekBar.progressTintList = brightGreen
+        seekBar.thumbTintList = brightGreen
+    }
+
     private fun updateSoundControlsUi() {
         val dark = isDarkThemeActive()
         val enabled = soundController.soundsEnabled
@@ -978,16 +990,16 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // Szary panel główny ustawień
+        // Wyraźniejszy, ciemniejszy szary dla panelu ustawień
         applyTintedRoundedSurface(
             target = v<View>("layoutSettingsPanel"),
-            fillHex = if (dark) "#1E293B" else "#E5E7EB",
-            strokeHex = if (dark) "#334155" else "#CBD5E1",
+            fillHex = if (dark) "#1E293B" else "#CBD5E1",
+            strokeHex = if (dark) "#475569" else "#94A3B8",
             radiusDp = 16f,
             strokeWidthDp = 1.5f
         )
 
-        // Wyraźny, zaokrąglony przycisk Ustawienia w nagłówku (jak podgrupy)
+        // Wyraźny, zaokrąglony przycisk Ustawienia w nagłówku
         applyTintedRoundedSurface(
             target = v<View>("btnToggleSettings"),
             fillHex = if (dark) "#1E3A8A" else "#DBEAFE",
@@ -1001,7 +1013,7 @@ class MainActivity : AppCompatActivity() {
         applyTintedRoundedSurface(
             target = v<View>("tvSelectedBtDevice"),
             fillHex = if (dark) "#0F172A" else "#F8FAFC",
-            strokeHex = if (dark) "#334155" else "#CBD5E1",
+            strokeHex = if (dark) "#334155" else "#94A3B8",
             radiusDp = 10f,
             strokeWidthDp = 1f
         )
@@ -1017,7 +1029,7 @@ class MainActivity : AppCompatActivity() {
         applyTintedRoundedSurface(
             target = v<View>("btnDisconnectBtQuick"),
             fillHex = if (dark) "#334155" else "#F8FAFC",
-            strokeHex = if (dark) "#475569" else "#CBD5E1",
+            strokeHex = if (dark) "#475569" else "#94A3B8",
             radiusDp = 10f,
             strokeWidthDp = 1.5f
         )
@@ -1026,7 +1038,7 @@ class MainActivity : AppCompatActivity() {
         applyTintedRoundedSurface(
             target = v<View>("tvDayNightBadge"),
             fillHex = if (dark) "#0F172A" else "#F8FAFC",
-            strokeHex = if (dark) "#334155" else "#CBD5E1",
+            strokeHex = if (dark) "#334155" else "#94A3B8",
             radiusDp = 10f,
             strokeWidthDp = 1f
         )
@@ -1068,7 +1080,7 @@ class MainActivity : AppCompatActivity() {
             applyTintedRoundedSurface(
                 target = v<View>(id),
                 fillHex = if (dark) "#0F172A" else "#F8FAFC",
-                strokeHex = if (dark) "#334155" else "#CBD5E1",
+                strokeHex = if (dark) "#475569" else "#94A3B8",
                 radiusDp = 10f,
                 strokeWidthDp = 1.2f
             )
@@ -1091,7 +1103,7 @@ class MainActivity : AppCompatActivity() {
 
         v<SeekBar>("seekPollInterval")?.let { DiagUiHelpers.styleModernSeekBar(it, accent, dark) }
         v<SeekBar>("seekMafFactor")?.let { DiagUiHelpers.styleModernSeekBar(it, accent, dark) }
-        v<SeekBar>("seekSoundVolume")?.let { DiagUiHelpers.styleModernSeekBar(it, Color.parseColor("#0D9488"), dark) }
+        styleBrightGreenSeekBar(v<SeekBar>("seekSoundVolume"), dark)
 
         v<TextView>("tvAlertCoolantValue")?.text = "$alertCoolantC °C"
         v<TextView>("tvAlertOilValue")?.text = "$alertOilC °C"
