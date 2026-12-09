@@ -174,6 +174,8 @@ class MainActivity : AppCompatActivity() {
     private var lastEgrPct: Double? = null
     private var lastIntakeTempC: Int? = null
 
+    private val lastActiveDidRaw = mutableMapOf<String, String>()
+
     private var lastElmRttMs: Long? = null
     private var lastElmUpdateMs: Long? = null
     private var elmOkCount: Int = 0
@@ -415,15 +417,21 @@ class MainActivity : AppCompatActivity() {
                     DiagObdQueue.ObdTask("intake", "010F", 260L, DiagObdQueue.Priority.MEDIUM, 3),
                     DiagObdQueue.ObdTask("rail", "0123", 260L, DiagObdQueue.Priority.MEDIUM, 3),
                     DiagObdQueue.ObdTask("egr", "012C", 260L, DiagObdQueue.Priority.MEDIUM, 3),
-                    DiagObdQueue.ObdTask("egt", "221182", 280L, DiagObdQueue.Priority.MEDIUM, 2),
-                    DiagObdQueue.ObdTask("soot", "22114F", 280L, DiagObdQueue.Priority.MEDIUM, 2),
-                    DiagObdQueue.ObdTask("diff", "22114E", 280L, DiagObdQueue.Priority.MEDIUM, 3),
+
+                    DiagObdQueue.ObdTask("did_1154", "221154", 260L, DiagObdQueue.Priority.MEDIUM, 2),
+                    DiagObdQueue.ObdTask("did_1155", "221155", 260L, DiagObdQueue.Priority.MEDIUM, 2),
+                    DiagObdQueue.ObdTask("did_1130", "221130", 260L, DiagObdQueue.Priority.MEDIUM, 3),
 
                     DiagObdQueue.ObdTask("fuel", "012F", 260L, DiagObdQueue.Priority.LOW, 10),
                     DiagObdQueue.ObdTask("baro", "0133", 260L, DiagObdQueue.Priority.LOW, 10),
                     DiagObdQueue.ObdTask("voltage", "AT RV", 220L, DiagObdQueue.Priority.LOW, 6),
                     DiagObdQueue.ObdTask("oil", "015C", 260L, DiagObdQueue.Priority.LOW, 6),
-                    DiagObdQueue.ObdTask("dist", "221150", 280L, DiagObdQueue.Priority.LOW, 10)
+                    DiagObdQueue.ObdTask("did_1152", "221152", 260L, DiagObdQueue.Priority.LOW, 8),
+                    DiagObdQueue.ObdTask("did_1121", "221121", 260L, DiagObdQueue.Priority.LOW, 8),
+                    DiagObdQueue.ObdTask("did_3201", "223201", 260L, DiagObdQueue.Priority.LOW, 10),
+                    DiagObdQueue.ObdTask("did_3202", "223202", 260L, DiagObdQueue.Priority.LOW, 10),
+                    DiagObdQueue.ObdTask("did_3210", "223210", 260L, DiagObdQueue.Priority.LOW, 10),
+                    DiagObdQueue.ObdTask("did_3220", "223220", 260L, DiagObdQueue.Priority.LOW, 10)
                 )
             )
         }
@@ -964,12 +972,14 @@ class MainActivity : AppCompatActivity() {
         uiScope.launch(Dispatchers.IO) {
             ensureEngineHeaderActive()
             val candidateDids = listOf(
-                "22114E", "22114F", "221150", "221151", "221152", "221153", "221154", "221155",
+                "221152", "221154", "221155", "223201", "223202", "223210", "223220",
+                "221121", "221130",
+                "22114E", "22114F", "221150", "221151", "221153",
                 "221180", "221181", "221182", "221183", "221184", "221185",
                 "221200", "221201", "221210", "221220", "221230", "221240", "221250",
                 "221801", "221802", "221803", "221804", "221805",
-                "223201", "223202", "223203", "223204", "223205", "223210", "223220",
-                "221110", "221111", "221112", "221113", "221120", "221121", "221130",
+                "223203", "223204", "223205",
+                "221110", "221111", "221112", "221113", "221120",
                 "221301", "221302", "221303", "221401", "221402"
             )
 
@@ -991,6 +1001,33 @@ class MainActivity : AppCompatActivity() {
                     appendLog("Skan Mode 22 — aktywne DID-y (${hits.size}):")
                     hits.forEach { appendLog("  $it") }
                 }
+            }
+        }
+    }
+
+    private fun parseMode22FirstByte(raw: String, didHex: String): Int? {
+        val cleanHex = raw.uppercase(Locale.US).replace(Regex("[^0-9A-F]"), "")
+        val needle = ("62" + didHex).uppercase(Locale.US)
+        val idx = cleanHex.indexOf(needle)
+        if (idx < 0) return null
+        val start = idx + needle.length
+        if (start + 2 > cleanHex.length) return null
+        return cleanHex.substring(start, start + 2).toIntOrNull(16)
+    }
+
+    private fun logDidChanges(pairs: List<Pair<String, String>>) {
+        for ((did, raw) in pairs) {
+            val compact = raw.replace("\n", " ").trim()
+            if (compact.isBlank() || compact == "NO DATA" || compact == "NO_CONN" || compact.startsWith("7F")) {
+                continue
+            }
+            val prev = lastActiveDidRaw[did]
+            if (prev != compact) {
+                lastActiveDidRaw[did] = compact
+                val didCode = did.removePrefix("22")
+                val b0 = parseMode22FirstByte(compact, didCode)
+                val b0Info = b0?.let { " (B0=0x${String.format(Locale.US, "%02X", it)} / $it)" } ?: ""
+                appendLog("DID $did -> $compact$b0Info")
             }
         }
     }
@@ -1918,7 +1955,9 @@ class MainActivity : AppCompatActivity() {
             "AT CRA 7E8" to 350L,
             "0100" to 550L,
             "010C" to 450L,
-            "22114F" to 450L
+            "221154" to 450L,
+            "221155" to 450L,
+            "221130" to 450L
         )
 
         var protocolOk = false
@@ -1981,12 +2020,21 @@ class MainActivity : AppCompatActivity() {
         val voltage = parseVoltageResponse(obdQueue.responseFor("voltage")) ?: lastVoltageV
         val oilTemp = parsePid0105Temp(obdQueue.responseFor("oil")) ?: lastOilTempC
 
-        val sootPct = ObdParsers.parseSootFromResponse("22114F", obdQueue.responseFor("soot")) ?: lastSootPercent
-        val egtC = ObdParsers.parseEgtFromResponse("221182", obdQueue.responseFor("egt")) ?: lastEgtC
-        val diffKpa = ObdParsers.parseDiffPressureFromResponse("22114E", obdQueue.responseFor("diff"))
-        if (diffKpa != null) lastDpfDiffKpa = diffKpa
-        val distKm = ObdParsers.parseRegenDistanceFromResponse("221150", obdQueue.responseFor("dist"))
-        if (distKm != null) lastDpfDistanceKm = distKm
+        val didPairs = listOf(
+            "221154" to obdQueue.responseFor("did_1154"),
+            "221155" to obdQueue.responseFor("did_1155"),
+            "221130" to obdQueue.responseFor("did_1130"),
+            "221152" to obdQueue.responseFor("did_1152"),
+            "221121" to obdQueue.responseFor("did_1121"),
+            "223201" to obdQueue.responseFor("did_3201"),
+            "223202" to obdQueue.responseFor("did_3202"),
+            "223210" to obdQueue.responseFor("did_3210"),
+            "223220" to obdQueue.responseFor("did_3220")
+        )
+
+        val sootPct = lastSootPercent
+        val egtC = lastEgtC
+        val diffKpa = lastDpfDiffKpa
 
         if (voltage != null && voltage > 7.0) {
             minCrankVoltageV = minOf(minCrankVoltageV ?: voltage, voltage)
@@ -2010,6 +2058,7 @@ class MainActivity : AppCompatActivity() {
         processDpfRegenState(sootPct = sootPct, egtC = egtC, nowMs = nowMs)
 
         uiScope.launch(Dispatchers.Main) {
+            logDidChanges(didPairs)
             applyTelemetryToUi(
                 rpm = rpm,
                 speedKmh = speed,
