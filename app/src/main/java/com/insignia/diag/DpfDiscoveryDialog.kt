@@ -5,10 +5,12 @@ import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -191,6 +193,16 @@ object DpfDiscoveryDialog {
         }
     }
 
+    private fun tintDialogContainerDark(group: ViewGroup, bgColor: Int) {
+        group.setBackgroundColor(bgColor)
+        for (i in 0 until group.childCount) {
+            val child = group.getChildAt(i)
+            if (child is ViewGroup) {
+                tintDialogContainerDark(child, bgColor)
+            }
+        }
+    }
+
     private fun csvEscape(value: String): String {
         val sanitized = value.replace("\r", " ").replace("\n", " ")
         val escaped = sanitized.replace("\"", "\"\"")
@@ -243,9 +255,18 @@ object DpfDiscoveryDialog {
 
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor(bgHex))
-            setPadding(pad, pad, pad, pad)
+            setPadding(pad, pad, pad, (6f * density).toInt())
+            styleBox(this, bgHex, strokeHex, density, 16f)
         }
+
+        val tvDialogTitle = TextView(context).apply {
+            text = "Skaner DID — DPF / EGT / Silnik A20DTH"
+            setTextColor(textColor)
+            setTypeface(typeface, Typeface.BOLD)
+            textSize = 15.5f
+            setPadding(0, 0, 0, (10f * density).toInt())
+        }
+        root.addView(tvDialogTitle)
 
         // Wybór profilu skanowania (Wszystko / DPF+EGT / Silnik)
         val profileRow = LinearLayout(context).apply {
@@ -301,7 +322,7 @@ object DpfDiscoveryDialog {
         headerBox.addView(progressBar)
         root.addView(headerBox)
 
-        // Pierwszy rząd akcji: Start skan | Zapisz TXT | Eksport CSV
+        // Pierwszy rząd akcji: Start skan | TXT | CSV
         val btnRowTop = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             weightSum = 3f
@@ -338,7 +359,7 @@ object DpfDiscoveryDialog {
         )
         root.addView(btnRowTop)
 
-        // Drugi rząd akcji: Udostępnij ostatni plik (TXT lub CSV)
+        // Drugi rząd akcji: Udostępnij ostatni raport
         val btnRowBottom = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, 0, 0, (10f * density).toInt())
@@ -602,7 +623,6 @@ object DpfDiscoveryDialog {
         syncHeaderPreview()
 
         val dialog = AlertDialog.Builder(context)
-            .setTitle("Skaner DID — DPF / EGT / Silnik A20DTH")
             .setView(root)
             .setNegativeButton("Zamknij") { _, _ ->
                 scanJob?.cancel()
@@ -610,8 +630,20 @@ object DpfDiscoveryDialog {
             .create()
 
         dialog.setOnShowListener {
+            val bgParsed = Color.parseColor(bgHex)
+            dialog.window?.let { win ->
+                win.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+                win.decorView.setBackgroundColor(Color.TRANSPARENT)
+                (win.decorView.findViewById<View>(android.R.id.content) as? ViewGroup)?.let { contentGroup ->
+                    tintDialogContainerDark(contentGroup, Color.TRANSPARENT)
+                }
+            }
+            (root.parent as? ViewGroup)?.let { parentGroup ->
+                parentGroup.setBackgroundColor(Color.TRANSPARENT)
+            }
             dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.let { negBtn ->
                 stylePillButton(negBtn, secondaryFillHex, secondaryStrokeHex, textColor, density)
+                (negBtn.parent as? ViewGroup)?.setBackgroundColor(bgParsed)
             }
         }
 
