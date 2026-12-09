@@ -101,6 +101,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var sessionSummaryHelper: DiagSessionSummaryHelper
     private lateinit var dpfSummaryHelper: DiagDpfSummaryHelper
     private lateinit var modulesSummaryHelper: DiagModulesSummaryHelper
+    private lateinit var engineHealthHelper: DiagEngineHealthHelper
 
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val clockHandler = Handler(Looper.getMainLooper())
@@ -161,6 +162,8 @@ class MainActivity : AppCompatActivity() {
     private var lastRpm: Double = 0.0
     private var lastSpeedKmh: Int = 0
     private var lastMafGs: Double? = null
+    private var lastMapKpa: Int? = null
+    private var lastBaroKpa: Int? = null
     private var lastSootPercent: Int? = null
     private var lastDpfDistanceKm: Int? = null
     private var lastDpfDiffKpa: Int? = null
@@ -306,6 +309,10 @@ class MainActivity : AppCompatActivity() {
             isDarkTheme = { isDarkThemeActive() }
         )
         modulesSummaryHelper = DiagModulesSummaryHelper(
+            context = this,
+            isDarkTheme = { isDarkThemeActive() }
+        )
+        engineHealthHelper = DiagEngineHealthHelper(
             context = this,
             isDarkTheme = { isDarkThemeActive() }
         )
@@ -575,6 +582,18 @@ class MainActivity : AppCompatActivity() {
 
         v<Button>("btnDisconnectBtQuick")?.setOnClickListener {
             disconnectBluetoothManual()
+        }
+
+        v<View>("cardTurbo")?.setOnClickListener {
+            engineHealthHelper.showHealthDialog(buildEngineHealthSnapshot())
+        }
+
+        v<View>("tvRailPressure")?.setOnClickListener {
+            engineHealthHelper.showHealthDialog(buildEngineHealthSnapshot())
+        }
+
+        v<View>("tvEgrAndIat")?.setOnClickListener {
+            engineHealthHelper.showHealthDialog(buildEngineHealthSnapshot())
         }
 
         v<View>("btnToggleTripSection")?.setOnClickListener {
@@ -876,6 +895,30 @@ class MainActivity : AppCompatActivity() {
             savePreferences()
             applyThemeNow()
         }
+    }
+
+    private fun buildEngineHealthSnapshot(): DiagEngineHealthHelper.EngineHealthSnapshot {
+        val boost = when {
+            lastMapKpa != null && lastBaroKpa != null -> (lastMapKpa!! - lastBaroKpa!!) / 100.0
+            lastMapKpa != null -> (lastMapKpa!! - 101) / 100.0
+            else -> null
+        }
+        return DiagEngineHealthHelper.EngineHealthSnapshot(
+            connected = isConnected,
+            rpm = lastRpm,
+            speedKmh = lastSpeedKmh,
+            boostBar = boost,
+            mapKpa = lastMapKpa,
+            baroKpa = lastBaroKpa,
+            mafGs = lastMafGs,
+            intakeTempC = lastIntakeTempC,
+            railBar = lastRailBar,
+            egrPct = lastEgrPct,
+            coolantC = lastCoolantC,
+            oilTempC = lastOilTempC,
+            voltageV = lastVoltageV,
+            minCrankVoltageV = minCrankVoltageV
+        )
     }
 
     private fun buildModulesSnapshot(): DiagModulesSummaryHelper.ModulesSnapshot {
@@ -1784,8 +1827,8 @@ class MainActivity : AppCompatActivity() {
         val rpm = parsePid010CRpm(obdQueue.responseFor("rpm")) ?: lastRpm
         val speed = parsePid010DSpeed(obdQueue.responseFor("speed")) ?: lastSpeedKmh
         val coolant = parsePid0105Temp(obdQueue.responseFor("coolant")) ?: lastCoolantC
-        val mapKpa = parsePid010BKpa(obdQueue.responseFor("map"))
-        val baroKpa = parsePid0133Kpa(obdQueue.responseFor("baro"))
+        val mapKpa = parsePid010BKpa(obdQueue.responseFor("map")) ?: lastMapKpa
+        val baroKpa = parsePid0133Kpa(obdQueue.responseFor("baro")) ?: lastBaroKpa
         val mafGs = parsePid0110Maf(obdQueue.responseFor("maf")) ?: lastMafGs
         val intakeC = parsePid010FTemp(obdQueue.responseFor("intake")) ?: lastIntakeTempC
         val fuelPct = parsePid012FFuelPct(obdQueue.responseFor("fuel"))
@@ -1808,6 +1851,8 @@ class MainActivity : AppCompatActivity() {
         lastRpm = rpm
         lastSpeedKmh = speed
         lastCoolantC = coolant
+        lastMapKpa = mapKpa
+        lastBaroKpa = baroKpa
         lastMafGs = mafGs
         lastIntakeTempC = intakeC
         lastRailBar = railBar
