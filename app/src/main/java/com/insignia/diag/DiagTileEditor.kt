@@ -25,13 +25,14 @@ class DiagTileEditor(
 ) {
 
     companion object {
-        private const val PREF_TILES_JSON = "custom_main_tiles_v1"
+        private const val PREF_TILES_JSON = "custom_main_tiles_v2"
     }
 
     data class TileConfig(
         val id: String,
         val defaultTitle: String,
         val defaultSubtitle: String,
+        val isExtraLiveTile: Boolean = false,
         var customTitle: String? = null,
         var customSubtitle: String? = null,
         var visible: Boolean = true
@@ -45,18 +46,27 @@ class DiagTileEditor(
 
     private val defaultTiles: List<TileConfig>
         get() = listOf(
-            TileConfig("cardRpm", "⚙️ Obroty silnika", "OBR./MIN ×1000: 0,0"),
-            TileConfig("cardSpeed", "🏁 Prędkość", "KM/H"),
-            TileConfig("cardCoolant", "🌡️ PŁYN CHŁODNICZY", "Norma pracy: 85–95 °C"),
-            TileConfig("cardTurbo", "💨 DOŁADOWANIE TURBO", "MAP: — kPa · baro: — kPa"),
-            TileConfig("cardVoltage", "🔋 NAPIĘCIE / ALTERNATOR", "Akumulator / ładowanie"),
-            TileConfig("cardOilTemp", "🛢️ TEMP. OLEJU", "Optymalna: 90–108 °C"),
-            TileConfig("cardFuelTank", "⛽ PALIWO W BAKU", "Pozostało w baku (70 l)"),
-            TileConfig("cardIntakeTemp", "❄️ TEMP. W DOLOCIE", "Powietrze za intercoolerem")
+            TileConfig("cardRpm", "⚙️ Obroty silnika", "OBR./MIN ×1000: 0,0", isExtraLiveTile = false, visible = true),
+            TileConfig("cardSpeed", "🏁 Prędkość", "KM/H", isExtraLiveTile = false, visible = true),
+            TileConfig("cardCoolant", "🌡️ PŁYN CHŁODNICZY", "Norma pracy: 85–95 °C", isExtraLiveTile = false, visible = true),
+            TileConfig("cardTurbo", "💨 DOŁADOWANIE TURBO", "MAP: — kPa · baro: — kPa", isExtraLiveTile = false, visible = true),
+            TileConfig("cardVoltage", "🔋 NAPIĘCIE / ALTERNATOR", "Akumulator / ładowanie", isExtraLiveTile = false, visible = true),
+            TileConfig("cardOilTemp", "🛢️ TEMP. OLEJU", "Optymalna: 90–108 °C", isExtraLiveTile = false, visible = true),
+            TileConfig("cardFuelTank", "⛽ PALIWO W BAKU", "Pozostało w baku (70 l)", isExtraLiveTile = false, visible = true),
+            TileConfig("cardIntakeTemp", "❄️ TEMP. W DOLOCIE", "Powietrze za intercoolerem", isExtraLiveTile = false, visible = true),
+            TileConfig("extra_egt", "🔥 TEMP. SPALIN EGT", "Czujnik spalin DPF", isExtraLiveTile = true, visible = false),
+            TileConfig("extra_dpf", "🛡️ ZAPEŁNIENIE DPF", "Poziom sadzy w filtrze", isExtraLiveTile = true, visible = false),
+            TileConfig("extra_rail", "⛽ CIŚNIENIE RAIL", "Szyna Common Rail", isExtraLiveTile = true, visible = false),
+            TileConfig("extra_fuel_inst", "📉 SPALANIE CHWILOWE", "Chwilowe zużycie paliwa", isExtraLiveTile = true, visible = false),
+            TileConfig("extra_egr", "♻️ ZAWÓR EGR", "Wysterowanie recyrkulacji", isExtraLiveTile = true, visible = false),
+            TileConfig("extra_maf", "🌬️ PRZEPŁYW MAF", "Masa powietrza dolotowego", isExtraLiveTile = true, visible = false)
         )
 
     private val tiles = mutableListOf<TileConfig>()
     private val detachedTileViews = mutableMapOf<String, View>()
+    private val extraValueViews = mutableMapOf<String, TextView>()
+    private var lastLiveValues: Map<String, String> = emptyMap()
+
     private val gridContainer = LinearLayout(context).apply {
         id = View.generateViewId()
         layoutParams = LinearLayout.LayoutParams(
@@ -75,8 +85,15 @@ class DiagTileEditor(
         rebuildGrid()
     }
 
+    fun updateExtraLiveValues(valuesById: Map<String, String>) {
+        lastLiveValues = valuesById
+        for ((tileId, tv) in extraValueViews) {
+            tv.text = valuesById[tileId] ?: "—"
+        }
+    }
+
     private fun detachOriginalTileViews() {
-        val ids = defaultTiles.map { it.id }
+        val ids = defaultTiles.filter { !it.isExtraLiveTile }.map { it.id }
         for (tileId in ids) {
             val resId = context.resources.getIdentifier(tileId, "id", context.packageName)
             if (resId == 0) continue
@@ -86,7 +103,6 @@ class DiagTileEditor(
             detachedTileViews[tileId] = view
         }
 
-        // Usuń puste wiersze (LinearLayout) po wyjętych kafelkach, jeśli zostały w mainContainer
         val toRemove = mutableListOf<View>()
         for (i in 0 until mainContainer.childCount) {
             val child = mainContainer.getChildAt(i)
@@ -107,13 +123,71 @@ class DiagTileEditor(
         }
     }
 
+    private fun getOrBuildTileView(cfg: TileConfig): View {
+        if (!cfg.isExtraLiveTile) {
+            val existing = detachedTileViews[cfg.id]
+            if (existing != null) {
+                (existing.parent as? ViewGroup)?.removeView(existing)
+                applyTileCustomLabels(cfg, existing)
+                return existing
+            }
+        }
+
+        val dark = isDarkTheme()
+        val cardBg = Color.parseColor(if (dark) "#131A2A" else "#FFFFFF")
+        val stroke = Color.parseColor(if (dark) "#475569" else "#94A3B8")
+        val titleColor = Color.parseColor(if (dark) "#CBD5E1" else "#6B7280")
+        val valueColor = Color.parseColor(if (dark) "#F8FAFC" else "#111827")
+        val subColor = Color.parseColor(if (dark) "#94A3B8" else "#6B7280")
+
+        val card = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(16).toFloat()
+                setColor(cardBg)
+                setStroke(dp(1), stroke)
+            }
+        }
+
+        val tvTitle = TextView(context).apply {
+            text = cfg.displayTitle
+            setTextColor(titleColor)
+            textSize = 12f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        }
+
+        val tvVal = TextView(context).apply {
+            text = lastLiveValues[cfg.id] ?: "—"
+            setTextColor(valueColor)
+            textSize = 24f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(0, dp(6), 0, 0)
+        }
+        extraValueViews[cfg.id] = tvVal
+
+        val tvSub = TextView(context).apply {
+            text = cfg.displaySubtitle
+            setTextColor(subColor)
+            textSize = 12f
+            setPadding(0, dp(8), 0, 0)
+        }
+
+        card.addView(tvTitle)
+        card.addView(tvVal)
+        card.addView(tvSub)
+        return card
+    }
+
     fun rebuildGrid() {
         gridContainer.removeAllViews()
-        val visibleTiles = tiles.filter { it.visible }
-        if (visibleTiles.isEmpty()) {
+        extraValueViews.clear()
+
+        val activeList = tiles.filter { it.visible }.ifEmpty {
             tiles.firstOrNull()?.visible = true
+            tiles.filter { it.visible }
         }
-        val activeList = tiles.filter { it.visible }
 
         var i = 0
         while (i < activeList.size) {
@@ -128,42 +202,40 @@ class DiagTileEditor(
             }
 
             val leftCfg = activeList[i]
-            val leftView = detachedTileViews[leftCfg.id]
-            if (leftView != null) {
-                (leftView.parent as? ViewGroup)?.removeView(leftView)
-                applyTileCustomLabels(leftCfg, leftView)
-                bindLongPress(leftCfg, leftView)
-                val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+            val leftView = getOrBuildTileView(leftCfg)
+            bindLongPress(leftCfg, leftView)
+            row.addView(
+                leftView,
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                     marginEnd = dp(5)
                 }
-                row.addView(leftView, lp)
-            }
+            )
 
             if (i + 1 < activeList.size) {
                 val rightCfg = activeList[i + 1]
-                val rightView = detachedTileViews[rightCfg.id]
-                if (rightView != null) {
-                    (rightView.parent as? ViewGroup)?.removeView(rightView)
-                    applyTileCustomLabels(rightCfg, rightView)
-                    bindLongPress(rightCfg, rightView)
-                    val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                val rightView = getOrBuildTileView(rightCfg)
+                bindLongPress(rightCfg, rightView)
+                row.addView(
+                    rightView,
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                         marginStart = dp(5)
                     }
-                    row.addView(rightView, lp)
-                }
+                )
             } else {
-                val spacer = View(context).apply {
-                    layoutParams = LinearLayout.LayoutParams(0, 1, 1f).apply {
-                        marginStart = dp(5)
+                row.addView(
+                    View(context).apply {
+                        layoutParams = LinearLayout.LayoutParams(0, 1, 1f).apply {
+                            marginStart = dp(5)
+                        }
                     }
-                }
-                row.addView(spacer)
+                )
             }
 
             gridContainer.addView(row)
             i += 2
         }
 
+        updateExtraLiveValues(lastLiveValues)
         onLayoutChanged()
     }
 
@@ -202,7 +274,7 @@ class DiagTileEditor(
         val visibleList = tiles.filter { it.visible }
         val pos = (visibleList.indexOfFirst { it.id == cfg.id } + 1).coerceAtLeast(1)
         val total = visibleList.size.coerceAtLeast(1)
-        val hiddenCount = tiles.count { !it.visible }
+        val availableCount = tiles.count { !it.visible }
         val dark = isDarkTheme()
 
         val dialogBg = Color.parseColor(if (dark) "#111827" else "#FFFFFF")
@@ -281,7 +353,7 @@ class DiagTileEditor(
         )
         container.addView(
             makeActionButton(
-                "+  Dodaj kafelek ($hiddenCount dostępnych)",
+                "+  Dodaj kafelek ($availableCount dostępnych)",
                 itemBg,
                 itemStroke,
                 primaryText
@@ -403,8 +475,7 @@ class DiagTileEditor(
     }
 
     private fun hideTile(cfg: TileConfig) {
-        val visibleCount = tiles.count { it.visible }
-        if (visibleCount <= 1) {
+        if (tiles.count { it.visible } <= 1) {
             onLog("Na ekranie głównym musi pozostać co najmniej jeden kafelek.")
             return
         }
@@ -442,7 +513,7 @@ class DiagTileEditor(
                 val base = byId.remove(id) ?: continue
                 base.customTitle = obj.optString("customTitle", "").takeIf { it.isNotEmpty() }
                 base.customSubtitle = obj.optString("customSubtitle", "").takeIf { it.isNotEmpty() }
-                base.visible = obj.optBoolean("visible", true)
+                base.visible = obj.optBoolean("visible", base.visible)
                 ordered.add(base)
             }
         }
