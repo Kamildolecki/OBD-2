@@ -100,6 +100,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var logHelper: DiagObdLogHelper
     private lateinit var sessionSummaryHelper: DiagSessionSummaryHelper
     private lateinit var dpfSummaryHelper: DiagDpfSummaryHelper
+    private lateinit var modulesSummaryHelper: DiagModulesSummaryHelper
 
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val clockHandler = Handler(Looper.getMainLooper())
@@ -298,6 +299,10 @@ class MainActivity : AppCompatActivity() {
 
         sessionSummaryHelper = DiagSessionSummaryHelper(context = this)
         dpfSummaryHelper = DiagDpfSummaryHelper(
+            context = this,
+            isDarkTheme = { isDarkThemeActive() }
+        )
+        modulesSummaryHelper = DiagModulesSummaryHelper(
             context = this,
             isDarkTheme = { isDarkThemeActive() }
         )
@@ -708,6 +713,10 @@ class MainActivity : AppCompatActivity() {
             showDtcDetailsDialog()
         }
 
+        v<View>("tvModulesSummary")?.setOnClickListener {
+            modulesSummaryHelper.showSummaryDialog(buildModulesSnapshot())
+        }
+
         v<View>("tvElmPerfStats")?.setOnClickListener {
             sessionSummaryHelper.showSummaryDialog(buildSessionSnapshot())
         }
@@ -864,6 +873,39 @@ class MainActivity : AppCompatActivity() {
             savePreferences()
             applyThemeNow()
         }
+    }
+
+    private fun buildModulesSnapshot(): DiagModulesSummaryHelper.ModulesSnapshot {
+        val modLines = if (::modulesScanner.isInitialized) {
+            val rawItems: Any? = runCatching {
+                val field = modulesScanner.javaClass.declaredFields.firstOrNull { f ->
+                    List::class.java.isAssignableFrom(f.type)
+                }
+                if (field != null) {
+                    field.isAccessible = true
+                    field.get(modulesScanner)
+                } else {
+                    val getter = modulesScanner.javaClass.methods.firstOrNull { m ->
+                        m.parameterCount == 0 && List::class.java.isAssignableFrom(m.returnType)
+                    }
+                    getter?.invoke(modulesScanner)
+                }
+            }.getOrNull()
+
+            (rawItems as? List<*>)?.mapNotNull { item ->
+                item?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+            }.orEmpty()
+        } else {
+            emptyList()
+        }
+
+        return DiagModulesSummaryHelper.ModulesSnapshot(
+            connected = isConnected,
+            deviceLabel = selectedDeviceName ?: selectedDeviceAddress ?: "ELM327",
+            dtcCodes = detectedDtcCodes,
+            summaryTextUi = v<TextView>("tvModulesSummary")?.text?.toString()?.trim(),
+            moduleLines = modLines
+        )
     }
 
     private fun buildDpfSnapshot(): DiagDpfSummaryHelper.DpfSnapshot {
