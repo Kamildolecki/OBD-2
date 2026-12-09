@@ -7,6 +7,9 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
@@ -37,7 +40,8 @@ class DiagEngineHealthHelper(
         val coolantC: Int?,
         val oilTempC: Int?,
         val voltageV: Double?,
-        val minCrankVoltageV: Double?
+        val minCrankVoltageV: Double?,
+        val lastElmUpdateMs: Long? = null
     )
 
     fun evaluateAssessment(s: EngineHealthSnapshot): Pair<String, Boolean> {
@@ -67,6 +71,22 @@ class DiagEngineHealthHelper(
         }
     }
 
+    fun formatLastElmRefresh(lastElmUpdateMs: Long?): String {
+        if (lastElmUpdateMs == null || lastElmUpdateMs <= 0L) {
+            return "brak odczytu z ELM327"
+        }
+        val elapsedSec = ((SystemClock.elapsedRealtime() - lastElmUpdateMs) / 1000L)
+            .coerceAtLeast(0L)
+        val approxTime = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
+            .format(Date(System.currentTimeMillis() - elapsedSec * 1000L))
+        val ageLabel = when {
+            elapsedSec < 2L -> "przed chwilą"
+            elapsedSec < 60L -> "${elapsedSec} s temu"
+            else -> "${elapsedSec / 60L} min temu"
+        }
+        return "$approxTime ($ageLabel)"
+    }
+
     fun buildReportText(s: EngineHealthSnapshot): String {
         val ts = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date())
         val (verdict, _) = evaluateAssessment(s)
@@ -82,6 +102,7 @@ class DiagEngineHealthHelper(
         return buildString {
             appendLine("=== KONDYCJA SILNIKA A20DTH ($ts) ===")
             appendLine("Ocena: $verdict")
+            appendLine("Ostatni odczyt ELM327: ${formatLastElmRefresh(s.lastElmUpdateMs)}")
             appendLine("Obroty: ${s.rpm.toInt()} obr./min | Prędkość: ${s.speedKmh} km/h")
             appendLine("Doładowanie: $boostStr | MAP / Baro: $mapBaroStr")
             appendLine("MAF: $mafStr | EGR: $egrStr | IAT: $iatStr")
@@ -90,7 +111,10 @@ class DiagEngineHealthHelper(
         }.trim()
     }
 
-    fun showHealthDialog(snapshot: EngineHealthSnapshot) {
+    fun showHealthDialog(
+        snapshot: EngineHealthSnapshot,
+        snapshotProvider: (() -> EngineHealthSnapshot)? = null
+    ) {
         val dark = isDarkTheme()
         val density = context.resources.displayMetrics.density
         fun dp(value: Float): Int = (value * density).toInt().coerceAtLeast(1)
@@ -104,9 +128,12 @@ class DiagEngineHealthHelper(
         val okGreen = Color.parseColor(if (dark) "#4ADE80" else "#16A34A")
         val warnOrange = Color.parseColor("#EA580C")
 
-        val (verdictText, isWarning) = evaluateAssessment(snapshot)
-        val reportText = buildReportText(snapshot)
-        val ts = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date())
+        val headerStrokeDrawable = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(14f).toFloat()
+            setColor(cardBg)
+            setStroke(dp(1.5f), cardStroke)
+        }
 
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -117,12 +144,7 @@ class DiagEngineHealthHelper(
         val headerCard = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(14f).toFloat()
-                setColor(cardBg)
-                setStroke(dp(1.5f), if (isWarning) warnOrange else cardStroke)
-            }
+            background = headerStrokeDrawable
         }
         headerCard.addView(TextView(context).apply {
             text = "⚙️ Kondycja silnika A20DTH"
@@ -130,13 +152,18 @@ class DiagEngineHealthHelper(
             textSize = 18f
             setTypeface(typeface, Typeface.BOLD)
         })
-        headerCard.addView(TextView(context).apply {
-            text = "$verdictText · $ts"
-            setTextColor(if (isWarning) warnOrange else okGreen)
+        val tvStatusLine = TextView(context).apply {
             textSize = 12f
             setTypeface(typeface, Typeface.BOLD)
             setPadding(0, dp(3f), 0, 0)
-        })
+        }
+        val tvLastRefreshLine = TextView(context).apply {
+            setTextColor(textSecondary)
+            textSize = 12f
+            setPadding(0, dp(2f), 0, 0)
+        }
+        headerCard.addView(tvStatusLine)
+        headerCard.addView(tvLastRefreshLine)
         root.addView(headerCard)
 
         val scroll = ScrollView(context).apply {
@@ -171,7 +198,7 @@ class DiagEngineHealthHelper(
             }
         }
 
-        fun addRow(parent: LinearLayout, label: String, value: String, color: Int = textPrimary) {
+        fun addValueRow(parent: LinearLayout, label: String, color: Int = textPrimary): TextView {
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -183,13 +210,15 @@ class DiagEngineHealthHelper(
                 textSize = 14f
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             })
-            row.addView(TextView(context).apply {
-                text = value
+            val valueTv = TextView(context).apply {
+                text = "—"
                 setTextColor(color)
                 textSize = 14f
                 setTypeface(typeface, Typeface.BOLD)
-            })
+            }
+            row.addView(valueTv)
             parent.addView(row)
+            return valueTv
         }
 
         val boostCard = makeCard(topMarginDp = 0f)
@@ -199,27 +228,10 @@ class DiagEngineHealthHelper(
             textSize = 11f
             setTypeface(typeface, Typeface.BOLD)
         })
-        addRow(
-            boostCard,
-            "Ciśnienie doładowania",
-            snapshot.boostBar?.let { "%.2f bar".format(it).replace('.', ',') } ?: "—",
-            accentBlue
-        )
-        addRow(
-            boostCard,
-            "MAP / Ciśn. barometryczne",
-            "${snapshot.mapKpa?.let { "$it kPa" } ?: "—"} / ${snapshot.baroKpa?.let { "$it kPa" } ?: "—"}"
-        )
-        addRow(
-            boostCard,
-            "Przepływ powietrza (MAF)",
-            snapshot.mafGs?.let { "%.1f g/s".format(it).replace('.', ',') } ?: "—"
-        )
-        addRow(
-            boostCard,
-            "Zawór EGR / Temp. dolotu",
-            "${snapshot.egrPct?.let { "${it.toInt()}%" } ?: "—"} · ${snapshot.intakeTempC?.let { "$it °C" } ?: "—"}"
-        )
+        val tvBoostVal = addValueRow(boostCard, "Ciśnienie doładowania", accentBlue)
+        val tvMapBaroVal = addValueRow(boostCard, "MAP / Ciśn. barometryczne")
+        val tvMafVal = addValueRow(boostCard, "Przepływ powietrza (MAF)")
+        val tvEgrIatVal = addValueRow(boostCard, "Zawór EGR / Temp. dolotu")
         contentCol.addView(boostCard)
 
         val fuelPowerCard = makeCard()
@@ -229,22 +241,38 @@ class DiagEngineHealthHelper(
             textSize = 11f
             setTypeface(typeface, Typeface.BOLD)
         })
-        addRow(fuelPowerCard, "Ciśnienie Rail", snapshot.railBar?.let { "${it.toInt()} bar" } ?: "—")
-        addRow(
-            fuelPowerCard,
-            "Płyn / Olej",
-            "${snapshot.coolantC?.let { "$it °C" } ?: "—"} / ${snapshot.oilTempC?.let { "$it °C" } ?: "—"}"
-        )
-        addRow(
-            fuelPowerCard,
-            "Napięcie / Min. rozruch",
-            "${snapshot.voltageV?.let { "%.1f V".format(it).replace('.', ',') } ?: "—"} / " +
-                "${snapshot.minCrankVoltageV?.let { "%.1f V".format(it).replace('.', ',') } ?: "—"}"
-        )
+        val tvRailVal = addValueRow(fuelPowerCard, "Ciśnienie Rail")
+        val tvCoolantOilVal = addValueRow(fuelPowerCard, "Płyn / Olej")
+        val tvVoltCrankVal = addValueRow(fuelPowerCard, "Napięcie / Min. rozruch")
         contentCol.addView(fuelPowerCard)
 
         scroll.addView(contentCol)
         root.addView(scroll)
+
+        var currentReportText = buildReportText(snapshot)
+
+        fun renderSnapshot(s: EngineHealthSnapshot) {
+            val (verdictText, isWarning) = evaluateAssessment(s)
+            val ts = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date())
+            headerStrokeDrawable.setStroke(dp(1.5f), if (isWarning) warnOrange else cardStroke)
+            tvStatusLine.text = "$verdictText · $ts"
+            tvStatusLine.setTextColor(if (isWarning) warnOrange else okGreen)
+            tvLastRefreshLine.text = "Ostatni odczyt ELM327: ${formatLastElmRefresh(s.lastElmUpdateMs)}"
+
+            tvBoostVal.text = s.boostBar?.let { "%.2f bar".format(it).replace('.', ',') } ?: "—"
+            tvMapBaroVal.text = "${s.mapKpa?.let { "$it kPa" } ?: "—"} / ${s.baroKpa?.let { "$it kPa" } ?: "—"}"
+            tvMafVal.text = s.mafGs?.let { "%.1f g/s".format(it).replace('.', ',') } ?: "—"
+            tvEgrIatVal.text = "${s.egrPct?.let { "${it.toInt()}%" } ?: "—"} · ${s.intakeTempC?.let { "$it °C" } ?: "—"}"
+
+            tvRailVal.text = s.railBar?.let { "${it.toInt()} bar" } ?: "—"
+            tvCoolantOilVal.text = "${s.coolantC?.let { "$it °C" } ?: "—"} / ${s.oilTempC?.let { "$it °C" } ?: "—"}"
+            tvVoltCrankVal.text = "${s.voltageV?.let { "%.1f V".format(it).replace('.', ',') } ?: "—"} / " +
+                "${s.minCrankVoltageV?.let { "%.1f V".format(it).replace('.', ',') } ?: "—"}"
+
+            currentReportText = buildReportText(s)
+        }
+
+        renderSnapshot(snapshot)
 
         val actionsRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -277,13 +305,33 @@ class DiagEngineHealthHelper(
             .setView(root)
             .create()
 
+        val refreshHandler = Handler(Looper.getMainLooper())
+        val refreshRunnable = object : Runnable {
+            override fun run() {
+                if (!dialog.isShowing) return
+                val nextSnapshot = snapshotProvider?.invoke() ?: snapshot
+                renderSnapshot(nextSnapshot)
+                refreshHandler.postDelayed(this, 1000L)
+            }
+        }
+
+        dialog.setOnShowListener {
+            refreshHandler.removeCallbacks(refreshRunnable)
+            if (snapshotProvider != null) {
+                refreshHandler.postDelayed(refreshRunnable, 1000L)
+            }
+        }
+        dialog.setOnDismissListener {
+            refreshHandler.removeCallbacks(refreshRunnable)
+        }
+
         val copyBtn = makeActionButton(
             label = "Kopiuj",
             fillHex = if (dark) "#1E293B" else "#E2E8F0",
             strokeHex = if (dark) "#475569" else "#94A3B8",
             textHex = if (dark) "#F8FAFC" else "#0F172A"
         ) {
-            copyToClipboard(reportText)
+            copyToClipboard(currentReportText)
         }.apply {
             layoutParams = LinearLayout.LayoutParams(0, dp(44f), 1f).apply { marginEnd = dp(6f) }
         }
@@ -294,7 +342,7 @@ class DiagEngineHealthHelper(
             strokeHex = if (dark) "#60A5FA" else "#1D4ED8",
             textHex = "#FFFFFF"
         ) {
-            shareText(reportText)
+            shareText(currentReportText)
         }.apply {
             layoutParams = LinearLayout.LayoutParams(0, dp(44f), 1f).apply {
                 marginStart = dp(3f)
