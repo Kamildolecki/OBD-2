@@ -76,6 +76,20 @@ class MainActivity : AppCompatActivity() {
         private const val PREF_MAIN_TILES_HIDDEN = "main_tiles_hidden_v1"
 
         private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
+
+        private val EXTENDED_A20DTH_DIDS = listOf(
+            "221121", "221130", "221152", "221154", "221155",
+            "223201", "223202", "223203", "223204", "223205", "223210", "223220",
+            "221110", "221111", "221112", "221113", "221114", "221115", "221120",
+            "221140", "221141", "221142", "221143", "221144", "221145", "221146", "221147",
+            "221148", "221149", "22114A", "22114B", "22114C", "22114D", "22114E", "22114F",
+            "221150", "221151", "221153", "221156", "221157", "221158", "221159", "22115A",
+            "221160", "221161", "221162", "221163", "221164", "221165", "221170", "221171",
+            "221180", "221181", "221182", "221183", "221184", "221185", "221190", "221191",
+            "221200", "221201", "221202", "221203", "221210", "221220", "221230", "221240", "221250",
+            "221801", "221802", "221803", "221804", "221805", "221806", "221807", "221808",
+            "221301", "221302", "221303", "221401", "221402"
+        )
     }
 
     private enum class ChartMetric(val label: String, val unit: String, val decimals: Int) {
@@ -120,6 +134,9 @@ class MainActivity : AppCompatActivity() {
 
     @Volatile
     private var manualDisconnect = false
+
+    @Volatile
+    private var isFullDidTestLoggingEnabled = true
 
     private var pollJob: Job? = null
     private var reconnectJob: Job? = null
@@ -175,6 +192,14 @@ class MainActivity : AppCompatActivity() {
     private var lastIntakeTempC: Int? = null
 
     private val lastActiveDidRaw = mutableMapOf<String, String>()
+    private val extraPolledDidKeys = listOf(
+        "did_1110", "did_1111", "did_1112", "did_1113", "did_1120",
+        "did_114E", "did_114F", "did_1150", "did_1151", "did_1153",
+        "did_1180", "did_1181", "did_1182", "did_1183", "did_1184", "did_1185",
+        "did_1200", "did_1201", "did_1210", "did_1220", "did_1230",
+        "did_1801", "did_1802", "did_1803", "did_1804", "did_1805",
+        "did_3203", "did_3204", "did_3205"
+    )
 
     private var lastElmRttMs: Long? = null
     private var lastElmUpdateMs: Long? = null
@@ -405,35 +430,41 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
-        obdQueue = DiagObdQueue { cmd, wait -> sendCommandAndRead(cmd, wait) }.apply {
-            registerTasks(
-                listOf(
-                    DiagObdQueue.ObdTask("rpm", "010C", 240L, DiagObdQueue.Priority.HIGH, 1),
-                    DiagObdQueue.ObdTask("speed", "010D", 240L, DiagObdQueue.Priority.HIGH, 1),
-                    DiagObdQueue.ObdTask("map", "010B", 240L, DiagObdQueue.Priority.HIGH, 1),
-                    DiagObdQueue.ObdTask("maf", "0110", 240L, DiagObdQueue.Priority.HIGH, 1),
+        val queueTasks = mutableListOf(
+            DiagObdQueue.ObdTask("rpm", "010C", 240L, DiagObdQueue.Priority.HIGH, 1),
+            DiagObdQueue.ObdTask("speed", "010D", 240L, DiagObdQueue.Priority.HIGH, 1),
+            DiagObdQueue.ObdTask("map", "010B", 240L, DiagObdQueue.Priority.HIGH, 1),
+            DiagObdQueue.ObdTask("maf", "0110", 240L, DiagObdQueue.Priority.HIGH, 1),
 
-                    DiagObdQueue.ObdTask("coolant", "0105", 260L, DiagObdQueue.Priority.MEDIUM, 3),
-                    DiagObdQueue.ObdTask("intake", "010F", 260L, DiagObdQueue.Priority.MEDIUM, 3),
-                    DiagObdQueue.ObdTask("rail", "0123", 260L, DiagObdQueue.Priority.MEDIUM, 3),
-                    DiagObdQueue.ObdTask("egr", "012C", 260L, DiagObdQueue.Priority.MEDIUM, 3),
+            DiagObdQueue.ObdTask("coolant", "0105", 260L, DiagObdQueue.Priority.MEDIUM, 3),
+            DiagObdQueue.ObdTask("intake", "010F", 260L, DiagObdQueue.Priority.MEDIUM, 3),
+            DiagObdQueue.ObdTask("rail", "0123", 260L, DiagObdQueue.Priority.MEDIUM, 3),
+            DiagObdQueue.ObdTask("egr", "012C", 260L, DiagObdQueue.Priority.MEDIUM, 3),
 
-                    DiagObdQueue.ObdTask("did_1154", "221154", 260L, DiagObdQueue.Priority.MEDIUM, 2),
-                    DiagObdQueue.ObdTask("did_1155", "221155", 260L, DiagObdQueue.Priority.MEDIUM, 2),
-                    DiagObdQueue.ObdTask("did_1130", "221130", 260L, DiagObdQueue.Priority.MEDIUM, 3),
+            DiagObdQueue.ObdTask("did_1154", "221154", 260L, DiagObdQueue.Priority.MEDIUM, 2),
+            DiagObdQueue.ObdTask("did_1155", "221155", 260L, DiagObdQueue.Priority.MEDIUM, 2),
+            DiagObdQueue.ObdTask("did_1130", "221130", 260L, DiagObdQueue.Priority.MEDIUM, 3),
 
-                    DiagObdQueue.ObdTask("fuel", "012F", 260L, DiagObdQueue.Priority.LOW, 10),
-                    DiagObdQueue.ObdTask("baro", "0133", 260L, DiagObdQueue.Priority.LOW, 10),
-                    DiagObdQueue.ObdTask("voltage", "AT RV", 220L, DiagObdQueue.Priority.LOW, 6),
-                    DiagObdQueue.ObdTask("oil", "015C", 260L, DiagObdQueue.Priority.LOW, 6),
-                    DiagObdQueue.ObdTask("did_1152", "221152", 260L, DiagObdQueue.Priority.LOW, 8),
-                    DiagObdQueue.ObdTask("did_1121", "221121", 260L, DiagObdQueue.Priority.LOW, 8),
-                    DiagObdQueue.ObdTask("did_3201", "223201", 260L, DiagObdQueue.Priority.LOW, 10),
-                    DiagObdQueue.ObdTask("did_3202", "223202", 260L, DiagObdQueue.Priority.LOW, 10),
-                    DiagObdQueue.ObdTask("did_3210", "223210", 260L, DiagObdQueue.Priority.LOW, 10),
-                    DiagObdQueue.ObdTask("did_3220", "223220", 260L, DiagObdQueue.Priority.LOW, 10)
-                )
+            DiagObdQueue.ObdTask("fuel", "012F", 260L, DiagObdQueue.Priority.LOW, 10),
+            DiagObdQueue.ObdTask("baro", "0133", 260L, DiagObdQueue.Priority.LOW, 10),
+            DiagObdQueue.ObdTask("voltage", "AT RV", 220L, DiagObdQueue.Priority.LOW, 6),
+            DiagObdQueue.ObdTask("oil", "015C", 260L, DiagObdQueue.Priority.LOW, 6),
+            DiagObdQueue.ObdTask("did_1152", "221152", 260L, DiagObdQueue.Priority.LOW, 6),
+            DiagObdQueue.ObdTask("did_1121", "221121", 260L, DiagObdQueue.Priority.LOW, 6),
+            DiagObdQueue.ObdTask("did_3201", "223201", 260L, DiagObdQueue.Priority.LOW, 8),
+            DiagObdQueue.ObdTask("did_3202", "223202", 260L, DiagObdQueue.Priority.LOW, 8),
+            DiagObdQueue.ObdTask("did_3210", "223210", 260L, DiagObdQueue.Priority.LOW, 8),
+            DiagObdQueue.ObdTask("did_3220", "223220", 260L, DiagObdQueue.Priority.LOW, 8)
+        )
+        extraPolledDidKeys.forEach { key ->
+            val cmd = "22" + key.removePrefix("did_")
+            queueTasks.add(
+                DiagObdQueue.ObdTask(key, cmd, 240L, DiagObdQueue.Priority.LOW, 7)
             )
+        }
+
+        obdQueue = DiagObdQueue { cmd, wait -> sendCommandAndRead(cmd, wait) }.apply {
+            registerTasks(queueTasks)
         }
 
         val btManager = getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
@@ -823,8 +854,14 @@ class MainActivity : AppCompatActivity() {
         }
 
         v<TextView>("tvRawLog")?.setOnClickListener {
-            val mode = logHelper.cycleFilter()
-            appendLog("Zmieniono filtr logów na: ${mode.label}")
+            isFullDidTestLoggingEnabled = !isFullDidTestLoggingEnabled
+            lastActiveDidRaw.clear()
+            val stateLabel = if (isFullDidTestLoggingEnabled) {
+                "WŁĄCZONY (loguje pełne ramki DID co cykl)"
+            } else {
+                "TYLKO ZMIANY (loguje tylko zmianę ramki DID)"
+            }
+            appendLog("Tryb logowania DID: $stateLabel")
         }
         v<TextView>("tvRawLog")?.setOnLongClickListener {
             logHelper.clear()
@@ -971,34 +1008,28 @@ class MainActivity : AppCompatActivity() {
         }
         uiScope.launch(Dispatchers.IO) {
             ensureEngineHeaderActive()
-            val candidateDids = listOf(
-                "221152", "221154", "221155", "223201", "223202", "223210", "223220",
-                "221121", "221130",
-                "22114E", "22114F", "221150", "221151", "221153",
-                "221180", "221181", "221182", "221183", "221184", "221185",
-                "221200", "221201", "221210", "221220", "221230", "221240", "221250",
-                "221801", "221802", "221803", "221804", "221805",
-                "223203", "223204", "223205",
-                "221110", "221111", "221112", "221113", "221120",
-                "221301", "221302", "221303", "221401", "221402"
-            )
-
             val hits = mutableListOf<String>()
-            for (did in candidateDids) {
+            for (did in EXTENDED_A20DTH_DIDS) {
                 val resp = sendCommandAndRead(did, 260L)
                 val clean = resp.uppercase(Locale.US).replace(Regex("[^0-9A-F]"), "")
                 if (clean.contains("62") && !clean.startsWith("7F")) {
-                    hits.add("$did -> ${formatFullRawBytes(resp)}")
+                    val didCode = did.removePrefix("22")
+                    val payload = parseMode22PayloadBytes(resp, didCode)
+                    val pHex = payload.joinToString(" ") { String.format(Locale.US, "%02X", it) }
+                    val pDec = payload.joinToString(",") { it.toString() }
+                    val u16 = if (payload.size >= 2) (payload[0] * 256) + payload[1] else null
+                    val u16Part = u16?.let { " u16=$it" } ?: ""
+                    hits.add("$did -> ${formatFullRawBytes(resp)} | DATA=[$pHex] (dec=[$pDec]$u16Part)")
                 }
-                Thread.sleep(45L)
+                Thread.sleep(40L)
             }
             ensureEngineHeaderActive()
 
             withContext(Dispatchers.Main) {
                 if (hits.isEmpty()) {
-                    appendLog("Skan Mode 22: brak odpowiedzi 62xx na liście kandydatów.")
+                    appendLog("Skan Mode 22: brak odpowiedzi 62xx na liście kandydatów (${EXTENDED_A20DTH_DIDS.size} DID).")
                 } else {
-                    appendLog("Skan Mode 22 — aktywne DID-y (${hits.size}):")
+                    appendLog("Skan Mode 22 — aktywne DID-y (${hits.size}/${EXTENDED_A20DTH_DIDS.size}):")
                     hits.forEach { appendLog("  $it") }
                 }
             }
@@ -1039,10 +1070,6 @@ class MainActivity : AppCompatActivity() {
         return out
     }
 
-    private fun parseMode22FirstByte(raw: String, didHex: String): Int? {
-        return parseMode22PayloadBytes(raw, didHex).firstOrNull()
-    }
-
     private fun logDidChanges(pairs: List<Pair<String, String>>) {
         for ((did, raw) in pairs) {
             val compact = raw.replace("\n", " ").replace("\r", " ").trim()
@@ -1050,7 +1077,7 @@ class MainActivity : AppCompatActivity() {
                 continue
             }
             val prev = lastActiveDidRaw[did]
-            if (prev != compact) {
+            if (isFullDidTestLoggingEnabled || prev != compact) {
                 lastActiveDidRaw[did] = compact
                 val didCode = did.removePrefix("22")
                 val payload = parseMode22PayloadBytes(compact, didCode)
@@ -1058,8 +1085,17 @@ class MainActivity : AppCompatActivity() {
                     val pHex = payload.joinToString(" ") { String.format(Locale.US, "%02X", it) }
                     val pDec = payload.joinToString(",") { it.toString() }
                     val u16 = if (payload.size >= 2) (payload[0] * 256) + payload[1] else null
+                    val u32 = if (payload.size >= 4) {
+                        ((payload[0].toLong() and 0xFFL) shl 24) or
+                            ((payload[1].toLong() and 0xFFL) shl 16) or
+                            ((payload[2].toLong() and 0xFFL) shl 8) or
+                            (payload[3].toLong() and 0xFFL)
+                    } else {
+                        null
+                    }
                     val u16Part = u16?.let { " u16=$it" } ?: ""
-                    " | DATA=[$pHex] (dec=[$pDec]$u16Part)"
+                    val u32Part = u32?.let { " u32=$it" } ?: ""
+                    " | DATA=[$pHex] (dec=[$pDec]$u16Part$u32Part)"
                 } else {
                     ""
                 }
@@ -2056,27 +2092,21 @@ class MainActivity : AppCompatActivity() {
         val voltage = parseVoltageResponse(obdQueue.responseFor("voltage")) ?: lastVoltageV
         val oilTemp = parsePid0105Temp(obdQueue.responseFor("oil")) ?: lastOilTempC
 
-        val raw1154 = obdQueue.responseFor("did_1154")
-        val raw1155 = obdQueue.responseFor("did_1155")
-        val raw1130 = obdQueue.responseFor("did_1130")
-        val raw1152 = obdQueue.responseFor("did_1152")
-        val raw1121 = obdQueue.responseFor("did_1121")
-        val raw3201 = obdQueue.responseFor("did_3201")
-        val raw3202 = obdQueue.responseFor("did_3202")
-        val raw3210 = obdQueue.responseFor("did_3210")
-        val raw3220 = obdQueue.responseFor("did_3220")
-
-        val didPairs = listOf(
-            "221154" to raw1154,
-            "221155" to raw1155,
-            "221130" to raw1130,
-            "221152" to raw1152,
-            "221121" to raw1121,
-            "223201" to raw3201,
-            "223202" to raw3202,
-            "223210" to raw3210,
-            "223220" to raw3220
+        val didPairs = mutableListOf(
+            "221154" to obdQueue.responseFor("did_1154"),
+            "221155" to obdQueue.responseFor("did_1155"),
+            "221130" to obdQueue.responseFor("did_1130"),
+            "221152" to obdQueue.responseFor("did_1152"),
+            "221121" to obdQueue.responseFor("did_1121"),
+            "223201" to obdQueue.responseFor("did_3201"),
+            "223202" to obdQueue.responseFor("did_3202"),
+            "223210" to obdQueue.responseFor("did_3210"),
+            "223220" to obdQueue.responseFor("did_3220")
         )
+        extraPolledDidKeys.forEach { key ->
+            val didHex = "22" + key.removePrefix("did_")
+            didPairs.add(didHex to obdQueue.responseFor(key))
+        }
 
         // Nie podstawiamy surowego bajtu z 221155 jako % DPF dopóki nie potwierdzimy wzoru z logiem/CSV
         val sootPct: Int? = lastSootPercent
