@@ -29,6 +29,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import com.insignia.diag.databinding.ActivityMainBinding
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -65,6 +66,7 @@ class MainActivity : AppCompatActivity() {
         private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
     }
 
+    private lateinit var binding: ActivityMainBinding
     private lateinit var prefs: SharedPreferences
     private lateinit var notifierAndExport: DiagNotificationsAndExport
     private lateinit var soundController: DiagSoundController
@@ -182,8 +184,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val layoutId = resources.getIdentifier("activity_main", "layout", packageName)
-        if (layoutId != 0) setContentView(layoutId)
+        binding = ActivityMainBinding.inflate(layoutInflater)
+        setContentView(binding.root)
 
         prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         loadPreferences()
@@ -206,6 +208,7 @@ class MainActivity : AppCompatActivity() {
         tripController = DiagTripController(
             context = this,
             prefs = prefs,
+            binding = binding,
             notifierAndExport = notifierAndExport,
             onSoundEvent = { soundController.play(it) },
             onFuel100Sample = { sample -> invokeChartMethod(v<View>("chartFuel100"), "addSample", sample) },
