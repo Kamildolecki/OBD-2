@@ -254,6 +254,34 @@ class MainActivity : AppCompatActivity() {
 
         clockHandler.post(clockRunnable)
         ensureBluetoothPermissionsIfNeeded(autoConnectAfterGrant = false)
+        runSplashLoadingAndShowMain()
+    }
+
+    private fun runSplashLoadingAndShowMain() {
+        val splashOverlay = v<View>("layoutSplashOverlay") ?: return
+        val splashStatus = v<TextView>("tvSplashStatus")
+        val splashPercent = v<TextView>("tvSplashPercent")
+        val splashBar = v<View>("splashGreenBar")
+
+        splashOverlay.visibility = View.VISIBLE
+
+        uiScope.launch {
+            val steps = listOf(
+                25 to "Ładowanie konfiguracji...",
+                55 to "Inicjalizacja DPF i podróży...",
+                85 to "Ładowanie modułów...",
+                100 to "Gotowe"
+            )
+            for ((pct, label) in steps) {
+                splashStatus?.text = label
+                splashPercent?.text = "$pct%"
+                invokeChartMethod(splashBar, "setProgress", pct.toFloat())
+                invokeChartMethod(splashBar, "setPercent", pct)
+                delay(140L)
+            }
+            delay(120L)
+            splashOverlay.visibility = View.GONE
+        }
     }
 
     override fun onDestroy() {
