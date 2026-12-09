@@ -9,6 +9,7 @@ import android.bluetooth.BluetoothSocket
 import android.content.Context
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Build
@@ -17,7 +18,6 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.text.InputType
-import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -29,7 +29,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
-import com.insignia.diag.databinding.ActivityMainBinding
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -61,17 +60,12 @@ class MainActivity : AppCompatActivity() {
         private const val PREF_ALERT_OIL = "alert_oil_c"
         private const val PREF_ALERT_EGT = "alert_egt_c"
         private const val PREF_ALERT_VOLTAGE = "alert_voltage_v"
-        private const val PREF_SOUND_ALERTS = "sound_alerts_enabled"
         private const val PREF_CHART_STYLE = "chart_style_mode"
 
         private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
     }
 
-    private enum class ThemeMode { AUTO, LIGHT, DARK }
-
-    private lateinit var binding: ActivityMainBinding
     private lateinit var prefs: SharedPreferences
-
     private lateinit var notifierAndExport: DiagNotificationsAndExport
     private lateinit var soundController: DiagSoundController
     private lateinit var tripController: DiagTripController
@@ -106,7 +100,6 @@ class MainActivity : AppCompatActivity() {
     private var alertOilC: Int = 128
     private var alertEgtC: Int = 680
     private var alertVoltageMin: Double = 13.5
-    private var soundAlertsEnabled: Boolean = true
     private var chartStyleMode: Int = 0
 
     private var isSettingsExpanded = false
@@ -162,7 +155,7 @@ class MainActivity : AppCompatActivity() {
     private val clockRunnable = object : Runnable {
         override fun run() {
             val nowText = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
-            binding.tvHeaderClock.text = nowText
+            findViewById<TextView>(R.id.tvHeaderClock)?.text = nowText
             if (isDpfRegenActive && dpfRegenStartMs != null) {
                 val elapsedSec = ((SystemClock.elapsedRealtime() - dpfRegenStartMs!!) / 1000L).coerceAtLeast(0L)
                 tvDpfRegenTimer.text = "Czas wypalania: ${notifierAndExport.formatTripDuration(elapsedSec)}"
@@ -173,8 +166,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        binding = ActivityMainBinding.inflate(layoutInflater)
-        setContentView(binding.root)
+        setContentView(R.layout.activity_main)
 
         prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         loadPreferences()
@@ -187,17 +179,21 @@ class MainActivity : AppCompatActivity() {
 
         soundController = DiagSoundController(
             context = this,
-            isSoundEnabled = { soundAlertsEnabled }
-        )
+            prefs = prefs,
+            scope = uiScope
+        ).apply {
+            loadSettings()
+            rebuildToneGenerator()
+        }
 
         tripController = DiagTripController(
             context = this,
             prefs = prefs,
-            binding = binding,
+            binding = createTripBindingAdapter(),
             notifierAndExport = notifierAndExport,
-            onSoundEvent = { soundController.playEvent(it) },
-            onFuel100Sample = { binding.chartFuel100.addSample(it) },
-            onFuelHourSample = { binding.chartFuelHour.addSample(it) },
+            onSoundEvent = { mapSoundEvent(it) },
+            onFuel100Sample = { findViewById<TelemetryChartView>(R.id.chartFuel100)?.addSample(it) },
+            onFuelHourSample = { findViewById<TelemetryChartView>(R.id.chartFuelHour)?.addSample(it) },
             isDarkTheme = { isDarkThemeActive() },
             onLog = { appendLog(it) }
         ).apply {
@@ -218,8 +214,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         modulesScanner = DiagModulesScanner(
-            context = this,
-            binding = binding,
+            activity = this,
             isConnected = { isConnected },
             sendRawCommand = { cmd, wait -> sendCommandAndRead(cmd, wait) },
             isDarkTheme = { isDarkThemeActive() },
@@ -253,6 +248,21 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
+    private fun mapSoundEvent(event: SoundEvent) {
+        when (event) {
+            SoundEvent.BT_CONNECTED -> soundController.play(SoundEvent.BT_CONNECTED)
+            SoundEvent.BT_DISCONNECTED -> soundController.play(SoundEvent.BT_DISCONNECTED)
+            SoundEvent.DPF_REGEN_START -> soundController.play(SoundEvent.DPF_REGEN_START)
+            SoundEvent.HIGH_THRESHOLD -> soundController.play(SoundEvent.HIGH_THRESHOLD)
+            SoundEvent.TRIP_SAVED -> soundController.play(SoundEvent.TRIP_SAVED)
+        }
+    }
+
+    private fun createTripBindingAdapter(): com.insignia.diag.databinding.ActivityMainBinding {
+        val inflater = layoutInflater
+        return com.insignia.diag.databinding.ActivityMainBinding.inflate(inflater)
+    }
+
     private fun loadPreferences() {
         selectedDeviceAddress = prefs.getString(PREF_DEVICE_ADDR, null)
         pollIntervalMs = prefs.getLong(PREF_POLL_MS, 350L).coerceIn(150L, 2000L)
@@ -265,7 +275,6 @@ class MainActivity : AppCompatActivity() {
         alertOilC = prefs.getInt(PREF_ALERT_OIL, 128).coerceIn(105, 150)
         alertEgtC = prefs.getInt(PREF_ALERT_EGT, 680).coerceIn(500, 900)
         alertVoltageMin = prefs.getFloat(PREF_ALERT_VOLTAGE, 13.5f).toDouble().coerceIn(11.5, 14.5)
-        soundAlertsEnabled = prefs.getBoolean(PREF_SOUND_ALERTS, true)
         chartStyleMode = prefs.getInt(PREF_CHART_STYLE, 0).coerceIn(0, 1)
     }
 
@@ -281,7 +290,6 @@ class MainActivity : AppCompatActivity() {
             .putInt(PREF_ALERT_OIL, alertOilC)
             .putInt(PREF_ALERT_EGT, alertEgtC)
             .putFloat(PREF_ALERT_VOLTAGE, alertVoltageMin.toFloat())
-            .putBoolean(PREF_SOUND_ALERTS, soundAlertsEnabled)
             .putInt(PREF_CHART_STYLE, chartStyleMode)
             .apply()
     }
@@ -291,22 +299,25 @@ class MainActivity : AppCompatActivity() {
             ThemeMode.DARK -> true
             ThemeMode.LIGHT -> false
             ThemeMode.AUTO -> {
-                val nightMask = resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK
-                nightMask == android.content.res.Configuration.UI_MODE_NIGHT_YES
+                val nightMask = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+                nightMask == Configuration.UI_MODE_NIGHT_YES
             }
         }
     }
 
     private fun setupUiInteractions() {
-        binding.btnToggleSettings.setOnClickListener {
+        findViewById<View>(R.id.btnToggleSettings)?.setOnClickListener {
             isSettingsExpanded = !isSettingsExpanded
-            binding.tvSettingsToggleLabel.text = if (isSettingsExpanded) "Ustawienia ▲" else "Ustawienia ▼"
-            DiagUiHelpers.setPanelVisibilityAnimated(binding.layoutSettingsPanel, isSettingsExpanded)
+            findViewById<TextView>(R.id.tvSettingsToggleLabel)?.text =
+                if (isSettingsExpanded) "Ustawienia ▲" else "Ustawienia ▼"
+            findViewById<View>(R.id.layoutSettingsPanel)?.let {
+                DiagUiHelpers.setPanelVisibilityAnimated(it, isSettingsExpanded)
+            }
         }
 
-        binding.btnSelectBtDevice.setOnClickListener { showBluetoothDevicePicker() }
+        findViewById<View>(R.id.btnSelectBtDevice)?.setOnClickListener { showBluetoothDevicePicker() }
 
-        binding.btnConnectBt.setOnClickListener {
+        findViewById<Button>(R.id.btnConnectBt)?.setOnClickListener {
             if (isConnected) {
                 manualDisconnect = true
                 reconnectJob?.cancel()
@@ -314,36 +325,38 @@ class MainActivity : AppCompatActivity() {
                 tripController.finalizeCurrentTripIfNeeded("rozłączenie ręczne")
                 closeSocketQuietly()
                 updateConnectionUi(connected = false, statusLabel = "Rozłączono")
+                soundController.play(SoundEvent.BT_DISCONNECTED)
                 appendLog("Rozłączono z ELM327.")
             } else {
                 ensureBluetoothPermissionsIfNeeded(autoConnectAfterGrant = true)
             }
         }
 
-        binding.btnToggleTripSection.setOnClickListener {
+        findViewById<View>(R.id.btnToggleTripSection)?.setOnClickListener {
             isTripSectionExpanded = !isTripSectionExpanded
-            binding.tvTripToggleArrow.text = if (isTripSectionExpanded) "▲" else "▼"
-            DiagUiHelpers.setPanelVisibilityAnimated(binding.layoutTripSectionContent, isTripSectionExpanded)
+            findViewById<TextView>(R.id.tvTripToggleArrow)?.text = if (isTripSectionExpanded) "▲" else "▼"
+            findViewById<View>(R.id.layoutTripSectionContent)?.let {
+                DiagUiHelpers.setPanelVisibilityAnimated(it, isTripSectionExpanded)
+            }
         }
 
-        binding.btnToggleTripHistory.setOnClickListener {
+        findViewById<View>(R.id.btnToggleTripHistory)?.setOnClickListener {
             tripController.isTripHistoryExpanded = !tripController.isTripHistoryExpanded
-            DiagUiHelpers.setPanelVisibilityAnimated(
-                binding.layoutTripHistoryContainer,
-                tripController.isTripHistoryExpanded
-            )
+            findViewById<View>(R.id.layoutTripHistoryContainer)?.let {
+                DiagUiHelpers.setPanelVisibilityAnimated(it, tripController.isTripHistoryExpanded)
+            }
             tripController.updateTripUi()
             if (tripController.isTripHistoryExpanded) {
                 tripController.renderTripHistory()
             }
         }
 
-        binding.btnSaveTripManual.setOnClickListener { tripController.saveCurrentTripManual() }
-        binding.btnResetTripManual.setOnClickListener {
+        findViewById<View>(R.id.btnSaveTripManual)?.setOnClickListener { tripController.saveCurrentTripManual() }
+        findViewById<View>(R.id.btnResetTripManual)?.setOnClickListener {
             tripController.resetCurrentTrip()
             appendLog("Zresetowano bieżącą trasę.")
         }
-        binding.btnClearTripHistory.setOnClickListener {
+        findViewById<View>(R.id.btnClearTripHistory)?.setOnClickListener {
             AlertDialog.Builder(this)
                 .setTitle("Wyczyścić historię tras?")
                 .setMessage("Usunie to wszystkie zapisane trasy z pamięci aplikacji.")
@@ -355,77 +368,87 @@ class MainActivity : AppCompatActivity() {
                 .show()
         }
 
-        binding.btnToggleOilSection.setOnClickListener {
+        findViewById<View>(R.id.btnToggleOilSection)?.setOnClickListener {
             isOilSectionExpanded = !isOilSectionExpanded
-            binding.tvOilToggleArrow.text = if (isOilSectionExpanded) "▲" else "▼"
-            DiagUiHelpers.setPanelVisibilityAnimated(binding.layoutOilSectionContent, isOilSectionExpanded)
+            findViewById<TextView>(R.id.tvOilToggleArrow)?.text = if (isOilSectionExpanded) "▲" else "▼"
+            findViewById<View>(R.id.layoutOilSectionContent)?.let {
+                DiagUiHelpers.setPanelVisibilityAnimated(it, isOilSectionExpanded)
+            }
         }
 
-        binding.btnToggleDpfSection.setOnClickListener {
+        findViewById<View>(R.id.btnToggleDpfSection)?.setOnClickListener {
             isDpfSectionExpanded = !isDpfSectionExpanded
-            binding.tvDpfToggleArrow.text = if (isDpfSectionExpanded) "▲" else "▼"
+            findViewById<TextView>(R.id.tvDpfToggleArrow)?.text = if (isDpfSectionExpanded) "▲" else "▼"
             DiagUiHelpers.setPanelVisibilityAnimated(dpfGroupContent, isDpfSectionExpanded)
         }
 
-        binding.btnToggleModulesSection.setOnClickListener {
+        findViewById<View>(R.id.btnToggleModulesSection)?.setOnClickListener {
             isModulesSectionExpanded = !isModulesSectionExpanded
-            binding.tvModulesToggleArrow.text = if (isModulesSectionExpanded) "▲" else "▼"
-            DiagUiHelpers.setPanelVisibilityAnimated(binding.layoutModulesSectionContent, isModulesSectionExpanded)
+            findViewById<TextView>(R.id.tvModulesToggleArrow)?.text = if (isModulesSectionExpanded) "▲" else "▼"
+            findViewById<View>(R.id.layoutModulesSectionContent)?.let {
+                DiagUiHelpers.setPanelVisibilityAnimated(it, isModulesSectionExpanded)
+            }
         }
 
-        binding.btnScanModules.setOnClickListener {
+        findViewById<View>(R.id.btnScanModules)?.setOnClickListener {
             uiScope.launch { modulesScanner.scanAllModules() }
         }
 
-        binding.btnThemeAuto.setOnClickListener {
+        findViewById<View>(R.id.btnThemeAuto)?.setOnClickListener {
             themeMode = ThemeMode.AUTO
             savePreferences()
             applyThemeNow()
         }
-        binding.btnThemeLight.setOnClickListener {
+        findViewById<View>(R.id.btnThemeLight)?.setOnClickListener {
             themeMode = ThemeMode.LIGHT
             savePreferences()
             applyThemeNow()
         }
-        binding.btnThemeDark.setOnClickListener {
+        findViewById<View>(R.id.btnThemeDark)?.setOnClickListener {
             themeMode = ThemeMode.DARK
             savePreferences()
             applyThemeNow()
         }
 
-        binding.seekPollInterval.max = 1850
-        binding.seekPollInterval.progress = (pollIntervalMs - 150L).toInt()
-        binding.tvPollIntervalValue.text = "${pollIntervalMs} ms"
-        binding.seekPollInterval.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                pollIntervalMs = (150L + progress).coerceIn(150L, 2000L)
-                binding.tvPollIntervalValue.text = "${pollIntervalMs} ms"
-            }
+        findViewById<SeekBar>(R.id.seekPollInterval)?.apply {
+            max = 1850
+            progress = (pollIntervalMs - 150L).toInt()
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    pollIntervalMs = (150L + progress).coerceIn(150L, 2000L)
+                    findViewById<TextView>(R.id.tvPollIntervalValue)?.text = "${pollIntervalMs} ms"
+                }
 
-            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
-            override fun onStopTrackingTouch(seekBar: SeekBar?) {
-                savePreferences()
-            }
-        })
+                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                    savePreferences()
+                }
+            })
+        }
+        findViewById<TextView>(R.id.tvPollIntervalValue)?.text = "${pollIntervalMs} ms"
 
-        binding.seekMafFactor.max = 50
-        binding.seekMafFactor.progress = ((dieselMafFuelFactor - 0.15) * 100.0).toInt().coerceIn(0, 50)
-        binding.tvMafFactorValue.text = "%.2f".format(dieselMafFuelFactor).replace('.', ',')
-        binding.seekMafFactor.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                dieselMafFuelFactor = (0.15 + (progress / 100.0)).coerceIn(0.15, 0.65)
-                tripController.dieselMafFuelFactor = dieselMafFuelFactor
-                binding.tvMafFactorValue.text = "%.2f".format(dieselMafFuelFactor).replace('.', ',')
-            }
+        findViewById<SeekBar>(R.id.seekMafFactor)?.apply {
+            max = 50
+            progress = ((dieselMafFuelFactor - 0.15) * 100.0).toInt().coerceIn(0, 50)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    dieselMafFuelFactor = (0.15 + (progress / 100.0)).coerceIn(0.15, 0.65)
+                    tripController.dieselMafFuelFactor = dieselMafFuelFactor
+                    findViewById<TextView>(R.id.tvMafFactorValue)?.text =
+                        "%.2f".format(dieselMafFuelFactor).replace('.', ',')
+                }
 
-            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
-            override fun onStopTrackingTouch(seekBar: SeekBar?) {
-                savePreferences()
-            }
-        })
+                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                    savePreferences()
+                }
+            })
+        }
+        findViewById<TextView>(R.id.tvMafFactorValue)?.text =
+            "%.2f".format(dieselMafFuelFactor).replace('.', ',')
 
-        binding.btnSendRawCmd.setOnClickListener {
-            val cmd = binding.etRawCmd.text?.toString()?.trim().orEmpty()
+        findViewById<View>(R.id.btnSendRawCmd)?.setOnClickListener {
+            val cmd = findViewById<EditText>(R.id.etRawCmd)?.text?.toString()?.trim().orEmpty()
             if (cmd.isEmpty()) return@setOnClickListener
             if (!isConnected) {
                 appendLog("Brak połączenia ELM327 do wysłania komendy: $cmd")
@@ -439,16 +462,12 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        binding.btnClearLog.setOnClickListener {
-            binding.tvRawLog.text = ""
+        findViewById<View>(R.id.btnClearLog)?.setOnClickListener {
+            findViewById<TextView>(R.id.tvRawLog)?.text = ""
         }
 
-        binding.tvAlertCoolantValue.setOnClickListener {
-            showNumberInputDialog(
-                title = "Próg temperatury płynu (°C)",
-                currentValue = alertCoolantC.toString(),
-                isDecimal = false
-            ) { raw ->
+        findViewById<View>(R.id.tvAlertCoolantValue)?.setOnClickListener {
+            showNumberInputDialog("Próg temperatury płynu (°C)", alertCoolantC.toString(), false) { raw ->
                 raw.toIntOrNull()?.coerceIn(80, 130)?.let {
                     alertCoolantC = it
                     savePreferences()
@@ -457,12 +476,8 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        binding.tvAlertOilValue.setOnClickListener {
-            showNumberInputDialog(
-                title = "Próg temperatury oleju (°C)",
-                currentValue = alertOilC.toString(),
-                isDecimal = false
-            ) { raw ->
+        findViewById<View>(R.id.tvAlertOilValue)?.setOnClickListener {
+            showNumberInputDialog("Próg temperatury oleju (°C)", alertOilC.toString(), false) { raw ->
                 raw.toIntOrNull()?.coerceIn(95, 160)?.let {
                     alertOilC = it
                     savePreferences()
@@ -471,12 +486,8 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        binding.tvAlertEgtValue.setOnClickListener {
-            showNumberInputDialog(
-                title = "Próg temperatury spalin EGT (°C)",
-                currentValue = alertEgtC.toString(),
-                isDecimal = false
-            ) { raw ->
+        findViewById<View>(R.id.tvAlertEgtValue)?.setOnClickListener {
+            showNumberInputDialog("Próg temperatury spalin EGT (°C)", alertEgtC.toString(), false) { raw ->
                 raw.toIntOrNull()?.coerceIn(400, 950)?.let {
                     alertEgtC = it
                     savePreferences()
@@ -484,12 +495,8 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        binding.tvAlertVoltageValue.setOnClickListener {
-            showNumberInputDialog(
-                title = "Minimalne napięcie ładowania (V)",
-                currentValue = "%.1f".format(alertVoltageMin),
-                isDecimal = true
-            ) { raw ->
+        findViewById<View>(R.id.tvAlertVoltageValue)?.setOnClickListener {
+            showNumberInputDialog("Minimalne napięcie ładowania (V)", "%.1f".format(alertVoltageMin), true) { raw ->
                 raw.replace(',', '.').toDoubleOrNull()?.coerceIn(10.0, 15.0)?.let {
                     alertVoltageMin = it
                     savePreferences()
@@ -497,16 +504,16 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        binding.btnToggleSoundAlerts.setOnClickListener {
-            soundAlertsEnabled = !soundAlertsEnabled
-            savePreferences()
+        findViewById<Button>(R.id.btnToggleSoundAlerts)?.setOnClickListener {
+            val nextEnabled = !soundController.soundsEnabled
+            soundController.setEnabledState(nextEnabled, ensureVolumeIfEnabling = true)
             applyThemeNow()
-            if (soundAlertsEnabled) {
-                soundController.playEvent(SoundEvent.CONNECTED)
+            if (soundController.soundsEnabled) {
+                soundController.play(SoundEvent.BT_CONNECTED)
             }
         }
 
-        binding.btnToggleChartStyle.setOnClickListener {
+        findViewById<Button>(R.id.btnToggleChartStyle)?.setOnClickListener {
             chartStyleMode = if (chartStyleMode == 0) 1 else 0
             savePreferences()
             applyThemeNow()
@@ -640,8 +647,9 @@ class MainActivity : AppCompatActivity() {
         dpfGroupContent.addView(tvDpfRegenTimer)
         dpfGroupContent.addView(tvDpfHint)
 
-        val anchorParent = binding.layoutOilSectionContainer.parent as? ViewGroup
-        val idx = anchorParent?.indexOfChild(binding.layoutOilSectionContainer) ?: -1
+        val oilContainer = findViewById<View>(R.id.layoutOilSectionContainer)
+        val anchorParent = oilContainer?.parent as? ViewGroup
+        val idx = oilContainer?.let { anchorParent?.indexOfChild(it) } ?: -1
         if (anchorParent != null && idx >= 0) {
             anchorParent.addView(dpfGroupContent, idx + 1)
         }
@@ -657,40 +665,48 @@ class MainActivity : AppCompatActivity() {
         val textSecondary = Color.parseColor(if (dark) "#9CA3AF" else "#6B7280")
         val accent = Color.parseColor(if (dark) "#38BDF8" else "#2563EB")
 
-        binding.root.setBackgroundColor(bgScreen)
-        binding.tvAppTitle.setTextColor(textPrimary)
-        binding.tvHeaderClock.setTextColor(accent)
-        binding.tvSettingsToggleLabel.setTextColor(textPrimary)
-        binding.tvPollIntervalValue.setTextColor(textPrimary)
-        binding.tvMafFactorValue.setTextColor(textPrimary)
-        binding.tvRawLog.setTextColor(textPrimary)
-        binding.tvModulesSummary.setTextColor(textSecondary)
+        findViewById<View>(R.id.rootLayout)?.setBackgroundColor(bgScreen)
+            ?: window.decorView.setBackgroundColor(bgScreen)
 
-        DiagUiHelpers.styleRoundedCard(binding.cardHeader, bgCard, stroke, radiusDp = 16f)
-        DiagUiHelpers.styleRoundedCard(binding.cardRpm, bgCard, stroke, radiusDp = 16f)
-        DiagUiHelpers.styleRoundedCard(binding.cardSpeed, bgCard, stroke, radiusDp = 16f)
-        DiagUiHelpers.styleRoundedCard(binding.cardTurbo, bgCard, stroke, radiusDp = 16f)
-        DiagUiHelpers.styleRoundedCard(binding.cardVoltage, bgCard, stroke, radiusDp = 16f)
-        DiagUiHelpers.styleRoundedCard(binding.cardFuelTank, bgCard, stroke, radiusDp = 16f)
-        DiagUiHelpers.styleRoundedCard(binding.cardIntakeTemp, bgCard, stroke, radiusDp = 16f)
-        DiagUiHelpers.styleRoundedCard(binding.layoutSettingsPanel, bgSubCard, stroke, radiusDp = 14f)
-        DiagUiHelpers.styleRoundedCard(binding.layoutTripSectionContent, bgSubCard, stroke, radiusDp = 14f)
-        DiagUiHelpers.styleRoundedCard(binding.layoutOilSectionContent, bgSubCard, stroke, radiusDp = 14f)
-        DiagUiHelpers.styleRoundedCard(binding.layoutModulesSectionContent, bgSubCard, stroke, radiusDp = 14f)
+        findViewById<TextView>(R.id.tvAppTitle)?.setTextColor(textPrimary)
+        findViewById<TextView>(R.id.tvHeaderClock)?.setTextColor(accent)
+        findViewById<TextView>(R.id.tvSettingsToggleLabel)?.setTextColor(textPrimary)
+        findViewById<TextView>(R.id.tvPollIntervalValue)?.setTextColor(textPrimary)
+        findViewById<TextView>(R.id.tvMafFactorValue)?.setTextColor(textPrimary)
+        findViewById<TextView>(R.id.tvRawLog)?.setTextColor(textPrimary)
+        findViewById<TextView>(R.id.tvModulesSummary)?.setTextColor(textSecondary)
 
-        DiagUiHelpers.applyThermalAccentToCard(
-            binding.cardCoolant,
-            DiagUiHelpers.coolantColorForTemp(lastCoolantC, alertCoolantC, dark),
-            dark
-        )
-        DiagUiHelpers.applyThermalAccentToCard(
-            binding.cardOilTemp,
-            DiagUiHelpers.oilColorForTemp(lastOilTempC, alertOilC, dark),
-            dark
-        )
+        listOf(
+            R.id.cardHeader, R.id.cardRpm, R.id.cardSpeed,
+            R.id.cardTurbo, R.id.cardVoltage, R.id.cardFuelTank, R.id.cardIntakeTemp
+        ).forEach { id ->
+            findViewById<View>(id)?.let { DiagUiHelpers.styleRoundedCard(it, bgCard, stroke, radiusDp = 16f) }
+        }
 
-        DiagUiHelpers.styleModernSeekBar(binding.seekPollInterval, accent, dark)
-        DiagUiHelpers.styleModernSeekBar(binding.seekMafFactor, accent, dark)
+        listOf(
+            R.id.layoutSettingsPanel, R.id.layoutTripSectionContent,
+            R.id.layoutOilSectionContent, R.id.layoutModulesSectionContent
+        ).forEach { id ->
+            findViewById<View>(id)?.let { DiagUiHelpers.styleRoundedCard(it, bgSubCard, stroke, radiusDp = 14f) }
+        }
+
+        findViewById<View>(R.id.cardCoolant)?.let {
+            DiagUiHelpers.applyThermalAccentToCard(
+                it,
+                DiagUiHelpers.coolantColorForTemp(lastCoolantC, alertCoolantC, dark),
+                dark
+            )
+        }
+        findViewById<View>(R.id.cardOilTemp)?.let {
+            DiagUiHelpers.applyThermalAccentToCard(
+                it,
+                DiagUiHelpers.oilColorForTemp(lastOilTempC, alertOilC, dark),
+                dark
+            )
+        }
+
+        findViewById<SeekBar>(R.id.seekPollInterval)?.let { DiagUiHelpers.styleModernSeekBar(it, accent, dark) }
+        findViewById<SeekBar>(R.id.seekMafFactor)?.let { DiagUiHelpers.styleModernSeekBar(it, accent, dark) }
 
         val dpfViews = listOf(
             tvDpfStatusBadge, tvDpfSootGrams, tvDpfSootPercent,
@@ -704,19 +720,26 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        binding.tvAlertCoolantValue.text = "$alertCoolantC °C"
-        binding.tvAlertOilValue.text = "$alertOilC °C"
-        binding.tvAlertEgtValue.text = "$alertEgtC °C"
-        binding.tvAlertVoltageValue.text = "${"%.1f".format(alertVoltageMin).replace('.', ',')} V"
+        findViewById<TextView>(R.id.tvAlertCoolantValue)?.text = "$alertCoolantC °C"
+        findViewById<TextView>(R.id.tvAlertOilValue)?.text = "$alertOilC °C"
+        findViewById<TextView>(R.id.tvAlertEgtValue)?.text = "$alertEgtC °C"
+        findViewById<TextView>(R.id.tvAlertVoltageValue)?.text =
+            "${"%.1f".format(alertVoltageMin).replace('.', ',')} V"
 
-        binding.btnToggleSoundAlerts.text = if (soundAlertsEnabled) "Dźwięki alertów: WŁ." else "Dźwięki alertów: WYŁ."
-        binding.btnToggleChartStyle.text = if (chartStyleMode == 0) "Wykresy: Linia" else "Wykresy: Słupek"
+        findViewById<Button>(R.id.btnToggleSoundAlerts)?.text =
+            if (soundController.soundsEnabled) "Dźwięki alertów: WŁ." else "Dźwięki alertów: WYŁ."
+        findViewById<Button>(R.id.btnToggleChartStyle)?.text =
+            if (chartStyleMode == 0) "Wykresy: Linia" else "Wykresy: Słupek"
 
         val isBar = chartStyleMode == 1
-        binding.chartFuel100.setBarStyle(isBar)
-        binding.chartFuelHour.setBarStyle(isBar)
-        binding.chartFuel100.setDarkMode(dark)
-        binding.chartFuelHour.setDarkMode(dark)
+        findViewById<TelemetryChartView>(R.id.chartFuel100)?.apply {
+            setBarStyle(isBar)
+            setDarkMode(dark)
+        }
+        findViewById<TelemetryChartView>(R.id.chartFuelHour)?.apply {
+            setBarStyle(isBar)
+            setDarkMode(dark)
+        }
 
         dpfController.updateStatsUi()
         tripController.updateTripUi()
@@ -770,13 +793,17 @@ class MainActivity : AppCompatActivity() {
                 val chosen = bonded[which]
                 selectedDeviceAddress = chosen.address
                 savePreferences()
-                updateConnectionUi(connected = isConnected, statusLabel = if (isConnected) "Połączono" else "Wybrano ${chosen.name ?: chosen.address}")
+                updateConnectionUi(
+                    connected = isConnected,
+                    statusLabel = if (isConnected) "Połączono" else "Wybrano ${chosen.name ?: chosen.address}"
+                )
                 appendLog("Wybrano adapter BT: ${chosen.name ?: "ELM327"} [${chosen.address}]")
             }
             .setNegativeButton("Anuluj", null)
             .show()
     }
 
+    @SuppressLint("MissingPermission")
     private fun connectBluetooth() {
         val address = selectedDeviceAddress
         if (address.isNullOrBlank()) {
@@ -797,11 +824,8 @@ class MainActivity : AppCompatActivity() {
         uiScope.launch(Dispatchers.IO) {
             try {
                 closeSocketQuietly()
-                @SuppressLint("MissingPermission")
                 val device: BluetoothDevice = adapter.getRemoteDevice(address)
-                @SuppressLint("MissingPermission")
                 val socket = device.createRfcommSocketToServiceRecord(SPP_UUID)
-                @SuppressLint("MissingPermission")
                 adapter.cancelDiscovery()
                 socket.connect()
 
@@ -816,7 +840,7 @@ class MainActivity : AppCompatActivity() {
 
                 withContext(Dispatchers.Main) {
                     updateConnectionUi(connected = true, statusLabel = "Połączono")
-                    soundController.playEvent(SoundEvent.CONNECTED)
+                    soundController.play(SoundEvent.BT_CONNECTED)
                     appendLog("Połączono z ELM327 [$address].")
                 }
                 startPollingLoop()
@@ -853,25 +877,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun pollLiveTelemetryOnce() {
-        val rpmResp = sendCommandAndRead("010C", 250L)
-        val speedResp = sendCommandAndRead("010D", 250L)
-        val coolantResp = sendCommandAndRead("0105", 250L)
-        val mapResp = sendCommandAndRead("010B", 250L)
-        val baroResp = sendCommandAndRead("0133", 250L)
-        val mafResp = sendCommandAndRead("0110", 250L)
-        val intakeResp = sendCommandAndRead("010F", 250L)
-        val fuelTankResp = sendCommandAndRead("012F", 250L)
-        val voltResp = sendCommandAndRead("AT RV", 220L)
-
-        val rpm = ObdParsers.parseRpm(rpmResp) ?: lastRpm
-        val speed = ObdParsers.parseSpeedKmh(speedResp) ?: lastSpeedKmh
-        val coolant = ObdParsers.parseCoolantTempC(coolantResp) ?: lastCoolantC
-        val mapKpa = ObdParsers.parseMapKpa(mapResp)
-        val baroKpa = ObdParsers.parseBaroKpa(baroResp)
-        val mafGs = ObdParsers.parseMafGs(mafResp) ?: lastMafGs
-        val intakeC = ObdParsers.parseIntakeTempC(intakeResp)
-        val fuelPct = ObdParsers.parseFuelLevelPercent(fuelTankResp)
-        val voltage = ObdParsers.parseBatteryVoltage(voltResp) ?: lastVoltageV
+        val rpm = ObdParsers.parseRpm(sendCommandAndRead("010C", 250L)) ?: lastRpm
+        val speed = ObdParsers.parseSpeedKmh(sendCommandAndRead("010D", 250L)) ?: lastSpeedKmh
+        val coolant = ObdParsers.parseCoolantTempC(sendCommandAndRead("0105", 250L)) ?: lastCoolantC
+        val mapKpa = ObdParsers.parseMapKpa(sendCommandAndRead("010B", 250L))
+        val baroKpa = ObdParsers.parseBaroKpa(sendCommandAndRead("0133", 250L))
+        val mafGs = ObdParsers.parseMafGs(sendCommandAndRead("0110", 250L)) ?: lastMafGs
+        val intakeC = ObdParsers.parseIntakeTempC(sendCommandAndRead("010F", 250L))
+        val fuelPct = ObdParsers.parseFuelLevelPercent(sendCommandAndRead("012F", 250L))
+        val voltage = ObdParsers.parseBatteryVoltage(sendCommandAndRead("AT RV", 220L)) ?: lastVoltageV
 
         val sootPct = ObdParsers.parseGenericPercent(sendCommandAndRead("22114F", 260L), "62114F") ?: lastSootPercent
         val egtC = ObdParsers.parseGenericTempC(sendCommandAndRead("221182", 260L), "621182") ?: lastEgtC
@@ -919,15 +933,26 @@ class MainActivity : AppCompatActivity() {
             dpfRegenStartSoot = sootPct
             dpfRegenMaxEgt = egtC
             dpfRegenDistanceKm = lastDpfDistanceKm
-            notifierAndExport.sendDpfRegenStartedNotification(sootPct)
-            soundController.playEvent(SoundEvent.DPF_REGEN_START)
+            notifierAndExport.updateDpfRegenNotification(
+                sootPercent = sootPct,
+                regenProgressPercent = 5,
+                egtTempC = egtC
+            )
+            soundController.play(SoundEvent.DPF_REGEN_START)
             appendLog("Wykryto start wypalania DPF (sadza: ${sootPct?.let { "$it%" } ?: "—"}, EGT: ${egtC?.let { "$it °C" } ?: "—"}). ")
         } else if (isDpfRegenActive) {
             if (egtC != null) {
                 dpfRegenMaxEgt = maxOf(dpfRegenMaxEgt ?: egtC, egtC)
             }
+            val progress = computeRegenProgress(sootPct)
+            notifierAndExport.updateDpfRegenNotification(
+                sootPercent = sootPct,
+                regenProgressPercent = progress,
+                egtTempC = egtC
+            )
             val finishedByTemp = egtC != null && egtC < 410
-            val finishedBySoot = sootPct != null && dpfRegenStartSoot != null && (dpfRegenStartSoot!! - sootPct) >= 25 && sootPct <= 35
+            val finishedBySoot = sootPct != null && dpfRegenStartSoot != null &&
+                (dpfRegenStartSoot!! - sootPct) >= 25 && sootPct <= 35
             if (finishedByTemp || finishedBySoot) {
                 dpfController.recordCompletedRegen(
                     startSootPercent = dpfRegenStartSoot,
@@ -941,12 +966,20 @@ class MainActivity : AppCompatActivity() {
                     nowMs = nowMs,
                     statusNote = "Zakończono"
                 )
-                notifierAndExport.sendDpfRegenCompletedNotification(sootPct)
-                soundController.playEvent(SoundEvent.DPF_REGEN_DONE)
+                notifierAndExport.sendDpfRegenFinishedNotification(sootPct)
+                soundController.play(SoundEvent.TRIP_SAVED)
                 appendLog("Zakończono wypalanie DPF (sadza końcowa: ${sootPct?.let { "$it%" } ?: "—"}). ")
                 clearActiveDpfRegenState()
             }
         }
+    }
+
+    private fun computeRegenProgress(currentSoot: Int?): Int {
+        val start = dpfRegenStartSoot ?: return 50
+        val cur = currentSoot ?: return 50
+        if (start <= 10) return 100
+        val dropped = (start - cur).coerceAtLeast(0)
+        return ((dropped.toDouble() / start.toDouble()) * 100.0).toInt().coerceIn(5, 99)
     }
 
     private fun clearActiveDpfRegenState() {
@@ -976,18 +1009,21 @@ class MainActivity : AppCompatActivity() {
     ) {
         val dark = isDarkThemeActive()
 
-        binding.tvRpmValue.text = rpm.toInt().toString()
-        binding.tvRpmSub.text = "OBR./MIN ×1000: ${"%.1f".format(rpm / 1000.0).replace('.', ',')}"
+        findViewById<TextView>(R.id.tvRpmValue)?.text = rpm.toInt().toString()
+        findViewById<TextView>(R.id.tvRpmSub)?.text =
+            "OBR./MIN ×1000: ${"%.1f".format(rpm / 1000.0).replace('.', ',')}"
 
-        binding.tvSpeedValue.text = speedKmh.toString()
-        binding.tvGearBadge.text = if (speedKmh <= 0) "BIEG —" else "JAZDA"
+        findViewById<TextView>(R.id.tvSpeedValue)?.text = speedKmh.toString()
+        findViewById<TextView>(R.id.tvGearBadge)?.text = if (speedKmh <= 0) "BIEG —" else "JAZDA"
 
-        binding.tvCoolantValue.text = coolantC?.let { "$it °C" } ?: "— °C"
-        DiagUiHelpers.applyThermalAccentToCard(
-            binding.cardCoolant,
-            DiagUiHelpers.coolantColorForTemp(coolantC, alertCoolantC, dark),
-            dark
-        )
+        findViewById<TextView>(R.id.tvCoolantValue)?.text = coolantC?.let { "$it °C" } ?: "— °C"
+        findViewById<View>(R.id.cardCoolant)?.let {
+            DiagUiHelpers.applyThermalAccentToCard(
+                it,
+                DiagUiHelpers.coolantColorForTemp(coolantC, alertCoolantC, dark),
+                dark
+            )
+        }
 
         val boostBar = if (mapKpa != null && baroKpa != null) {
             (mapKpa - baroKpa) / 100.0
@@ -996,26 +1032,32 @@ class MainActivity : AppCompatActivity() {
         } else {
             null
         }
-        binding.tvTurboValue.text = boostBar?.let { "${"%.2f".format(it).replace('.', ',')} bar" } ?: "— bar"
-        binding.tvMapBaroSub.text = "MAP: ${mapKpa?.let { "$it kPa" } ?: "— kPa"} · baro: ${baroKpa?.let { "$it kPa" } ?: "—"}"
+        findViewById<TextView>(R.id.tvTurboValue)?.text =
+            boostBar?.let { "${"%.2f".format(it).replace('.', ',')} bar" } ?: "— bar"
+        findViewById<TextView>(R.id.tvMapBaroSub)?.text =
+            "MAP: ${mapKpa?.let { "$it kPa" } ?: "— kPa"} · baro: ${baroKpa?.let { "$it kPa" } ?: "—"}"
 
-        binding.tvVoltageValue.text = voltage?.let { "${"%.1f".format(it).replace('.', ',')} V" } ?: "— V"
+        findViewById<TextView>(R.id.tvVoltageValue)?.text =
+            voltage?.let { "${"%.1f".format(it).replace('.', ',')} V" } ?: "— V"
 
-        binding.tvOilTempValue.text = oilC?.let { "$it °C" } ?: "— °C"
-        DiagUiHelpers.applyThermalAccentToCard(
-            binding.cardOilTemp,
-            DiagUiHelpers.oilColorForTemp(oilC, alertOilC, dark),
-            dark
-        )
+        findViewById<TextView>(R.id.tvOilTempValue)?.text = oilC?.let { "$it °C" } ?: "— °C"
+        findViewById<View>(R.id.cardOilTemp)?.let {
+            DiagUiHelpers.applyThermalAccentToCard(
+                it,
+                DiagUiHelpers.oilColorForTemp(oilC, alertOilC, dark),
+                dark
+            )
+        }
 
         if (fuelPct != null) {
             val liters = (fuelPct / 100.0) * 70.0
-            binding.tvFuelTankValue.text = "${"%.1f".format(liters).replace('.', ',')} l (${fuelPct.toInt()}%)"
+            findViewById<TextView>(R.id.tvFuelTankValue)?.text =
+                "${"%.1f".format(liters).replace('.', ',')} l (${fuelPct.toInt()}%)"
         } else {
-            binding.tvFuelTankValue.text = "— l (—%)"
+            findViewById<TextView>(R.id.tvFuelTankValue)?.text = "— l (—%)"
         }
 
-        binding.tvIntakeTempValue.text = intakeC?.let { "$it °C" } ?: "— °C"
+        findViewById<TextView>(R.id.tvIntakeTempValue)?.text = intakeC?.let { "$it °C" } ?: "— °C"
 
         tripController.updateAccumulator(rpm = rpm, speedKmh = speedKmh, mafGs = mafGs, nowElapsedMs = nowMs)
         tripController.updateFuelUi(rpm = rpm, speedKmh = speedKmh, mafGs = mafGs)
@@ -1028,8 +1070,19 @@ class MainActivity : AppCompatActivity() {
         tvDpfSootPercent.text = sootPct?.let { "Napełnienie DPF: $it%" } ?: "Napełnienie DPF: — %"
         tvDpfDiffPressure.text = diffHpa?.let { "Różnica ciśnień DPF: $it hPa" } ?: "Różnica ciśnień DPF: — hPa"
         tvDpfEgtTemp.text = egtC?.let { "Temperatura spalin (EGT): $it °C" } ?: "Temperatura spalin (EGT): — °C"
-        tvDpfLastRegenDistance.text = lastDpfDistanceKm?.let { "Dystans od wypalania: $it km" } ?: "Dystans od wypalania: — km"
+        tvDpfLastRegenDistance.text =
+            lastDpfDistanceKm?.let { "Dystans od wypalania: $it km" } ?: "Dystans od wypalania: — km"
         updateDpfUi()
+
+        val regenProg = if (isDpfRegenActive) computeRegenProgress(sootPct) else null
+        notifierAndExport.updateLiveConnectionNotification(
+            connected = isConnected,
+            deviceLabel = selectedDeviceAddress ?: "ELM327",
+            speedKmh = speedKmh,
+            tripDistanceKm = tripController.tripDistanceKm,
+            sootPercent = sootPct,
+            regenProgress = regenProg
+        )
 
         checkSafetyAlerts(coolantC = coolantC, oilC = oilC, egtC = egtC, voltage = voltage, nowMs = nowMs)
     }
@@ -1057,41 +1110,29 @@ class MainActivity : AppCompatActivity() {
 
         if (coolantC != null && coolantC >= alertCoolantC && (nowMs - lastAlertCoolantMs) > cooldownMs) {
             lastAlertCoolantMs = nowMs
-            notifierAndExport.sendHighTempAlertNotification(
-                tag = "coolant",
-                title = "Wysoka temperatura płynu chłodniczego",
-                body = "Płyn chłodniczy osiągnął $coolantC °C (próg: $alertCoolantC °C)."
-            )
-            soundController.playEvent(SoundEvent.ALERT_TEMP)
+            soundController.play(SoundEvent.HIGH_THRESHOLD)
             appendLog("ALERT: Płyn chłodniczy $coolantC °C (próg $alertCoolantC °C).")
         }
 
         if (oilC != null && oilC >= alertOilC && (nowMs - lastAlertOilMs) > cooldownMs) {
             lastAlertOilMs = nowMs
-            notifierAndExport.sendHighTempAlertNotification(
-                tag = "oil",
-                title = "Wysoka temperatura oleju silnikowego",
-                body = "Olej silnikowy osiągnął $oilC °C (próg: $alertOilC °C)."
-            )
-            soundController.playEvent(SoundEvent.ALERT_TEMP)
+            soundController.play(SoundEvent.HIGH_THRESHOLD)
             appendLog("ALERT: Temp. oleju $oilC °C (próg $alertOilC °C).")
         }
 
         if (egtC != null && egtC >= alertEgtC && (nowMs - lastAlertEgtMs) > cooldownMs) {
             lastAlertEgtMs = nowMs
-            notifierAndExport.sendHighTempAlertNotification(
-                tag = "egt",
-                title = "Wysoka temperatura spalin (EGT)",
-                body = "Temperatura spalin osiągnęła $egtC °C (próg: $alertEgtC °C)."
-            )
-            soundController.playEvent(SoundEvent.ALERT_TEMP)
+            soundController.play(SoundEvent.HIGH_THRESHOLD)
             appendLog("ALERT: EGT $egtC °C (próg $alertEgtC °C).")
         }
 
         if (voltage != null && voltage < alertVoltageMin && (nowMs - lastAlertVoltMs) > cooldownMs) {
             lastAlertVoltMs = nowMs
-            soundController.playEvent(SoundEvent.ALERT_VOLTAGE)
-            appendLog("ALERT: Niskie napięcie ${"%.1f".format(voltage).replace('.', ',')} V (< ${"%.1f".format(alertVoltageMin).replace('.', ',')} V).")
+            soundController.play(SoundEvent.HIGH_THRESHOLD)
+            appendLog(
+                "ALERT: Niskie napięcie ${"%.1f".format(voltage).replace('.', ',')} V " +
+                    "(< ${"%.1f".format(alertVoltageMin).replace('.', ',')} V)."
+            )
         }
     }
 
@@ -1157,14 +1198,24 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateConnectionUi(connected: Boolean, statusLabel: String) {
         isConnected = connected
-        binding.tvConnectionStatus.text = statusLabel
-        binding.tvConnectionStatus.setTextColor(
-            Color.parseColor(if (connected) "#16A34A" else "#DC2626")
+        findViewById<TextView>(R.id.tvConnectionStatus)?.apply {
+            text = statusLabel
+            setTextColor(Color.parseColor(if (connected) "#16A34A" else "#DC2626"))
+        }
+        findViewById<Button>(R.id.btnConnectBt)?.text = if (connected) "Rozłącz" else "Połącz"
+        findViewById<Button>(R.id.btnScanModules)?.isEnabled = connected && !modulesScanner.isScanningModules
+
+        notifierAndExport.updateLiveConnectionNotification(
+            connected = connected,
+            deviceLabel = selectedDeviceAddress ?: "ELM327",
+            speedKmh = lastSpeedKmh,
+            tripDistanceKm = tripController.tripDistanceKm,
+            sootPercent = lastSootPercent,
+            regenProgress = if (isDpfRegenActive) computeRegenProgress(lastSootPercent) else null
         )
-        binding.btnConnectBt.text = if (connected) "Rozłącz" else "Połącz"
-        binding.btnScanModules.isEnabled = connected && !modulesScanner.isScanningModules
 
         if (!connected) {
+            notifierAndExport.cancelDpfNotification()
             tripController.onBluetoothDisconnected()
             if (isDpfRegenActive) {
                 dpfController.recordCompletedRegen(
@@ -1186,11 +1237,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun appendLog(line: String) {
+        val logView = findViewById<TextView>(R.id.tvRawLog) ?: return
         val ts = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
-        val current = binding.tvRawLog.text?.toString().orEmpty()
+        val current = logView.text?.toString().orEmpty()
         val nextLine = "[$ts] $line"
         val combined = if (current.isBlank()) nextLine else "$current\n$nextLine"
         val lines = combined.lines()
-        binding.tvRawLog.text = if (lines.size > 120) lines.takeLast(120).joinToString("\n") else combined
+        logView.text = if (lines.size > 120) lines.takeLast(120).joinToString("\n") else combined
     }
 }
