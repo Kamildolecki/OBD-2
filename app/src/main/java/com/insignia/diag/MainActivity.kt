@@ -12,7 +12,9 @@ import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.drawable.ClipDrawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -20,6 +22,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.text.InputType
+import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
@@ -200,13 +203,44 @@ class MainActivity : AppCompatActivity() {
     ) {
         if (gaugeView == null) return
         val clamped = value.coerceIn(minValue, maxValue)
+
+        if (gaugeView is ArcGaugeView) {
+            gaugeView.setDarkMode(dark)
+            val isRpm = gaugeView.id == resources.getIdentifier("gaugeRpm", "id", packageName)
+            val activeHex = if (isRpm) {
+                if (dark) "#38BDF8" else "#2563EB"
+            } else {
+                if (dark) "#4ADE80" else "#16A34A"
+            }
+            gaugeView.configure(
+                min = minValue,
+                max = maxValue,
+                activeHex = activeHex,
+                dangerZone = isRpm
+            )
+            gaugeView.setValue(clamped)
+            return
+        }
+
         val pct = if (maxValue > minValue) {
             ((clamped - minValue) / (maxValue - minValue)) * 100f
         } else {
             0f
         }.coerceIn(0f, 100f)
 
+        val needleColor = Color.parseColor(if (dark) "#F8FAFC" else "#0F172A")
+        val textColor = Color.parseColor(if (dark) "#F8FAFC" else "#0F172A")
+        val trackColor = Color.parseColor(if (dark) "#334155" else "#E2E8F0")
+
         invokeViewMethod(gaugeView, "setDarkMode", dark)
+        invokeViewMethod(gaugeView, "setDarkTheme", dark)
+        invokeViewMethod(gaugeView, "setNightMode", dark)
+        invokeViewMethod(gaugeView, "setNeedleColor", needleColor)
+        invokeViewMethod(gaugeView, "setPointerColor", needleColor)
+        invokeViewMethod(gaugeView, "setHandColor", needleColor)
+        invokeViewMethod(gaugeView, "setTextColor", textColor)
+        invokeViewMethod(gaugeView, "setValueColor", textColor)
+        invokeViewMethod(gaugeView, "setTrackColor", trackColor)
         invokeViewMethod(gaugeView, "setRange", minValue, maxValue)
         invokeViewMethod(gaugeView, "setMaxValue", maxValue)
         invokeViewMethod(gaugeView, "setProgress", pct)
@@ -769,19 +803,35 @@ class MainActivity : AppCompatActivity() {
             bar.layoutParams = lp
         }
 
-        val trackFillColor = Color.parseColor(if (dark) "#1E293B" else "#CBD5E1")
+        val pillRadiusPx = targetHeightPx / 2f
+        val trackFillColor = Color.parseColor(if (dark) "#1E293B" else "#E2E8F0")
         val progressFillColor = Color.parseColor(if (dark) "#38BDF8" else "#0284C7")
-        val borderColor = Color.parseColor(if (dark) "#64748B" else "#475569")
+        val borderColor = Color.parseColor(if (dark) "#64748B" else "#94A3B8")
 
-        val trackBg = GradientDrawable().apply {
+        val bgPill = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = 10f * density
+            cornerRadius = pillRadiusPx
             setColor(trackFillColor)
-            setStroke((1.5f * density).toInt().coerceAtLeast(1), borderColor)
+            setStroke((1.2f * density).toInt().coerceAtLeast(1), borderColor)
         }
-        bar.progressBackgroundTintList = ColorStateList.valueOf(trackFillColor)
-        bar.progressTintList = ColorStateList.valueOf(progressFillColor)
-        bar.background = trackBg
+        val fgPill = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = pillRadiusPx
+            setColor(progressFillColor)
+        }
+        val clipProgress = ClipDrawable(fgPill, Gravity.START, ClipDrawable.HORIZONTAL)
+        val layerDrawable = LayerDrawable(arrayOf(bgPill, clipProgress)).apply {
+            setId(0, android.R.id.background)
+            setId(1, android.R.id.progress)
+        }
+
+        bar.progressTintList = null
+        bar.progressBackgroundTintList = null
+        bar.background = null
+        bar.progressDrawable = layerDrawable
+        val currentProgress = bar.progress
+        bar.progress = 0
+        bar.progress = currentProgress
         bar.requestLayout()
     }
 
@@ -909,6 +959,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         listOf(
+            "tvRpmValue",
+            "tvSpeedValue",
             "tvTurboValue",
             "tvVoltageValue",
             "tvFuelTankValue",
@@ -930,6 +982,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         listOf(
+            "tvRpmSub",
             "tvOilLifeStatus",
             "tvDpfStateSubtitle",
             "tvSelectedChartStats",
@@ -938,7 +991,6 @@ class MainActivity : AppCompatActivity() {
             v<TextView>(id)?.setTextColor(subColor)
         }
 
-        // Belka "HISTORIA TRAS (OSTATNIE 20)" — wyraźny kontrast w trybie jasnym i ciemnym
         v<View>("btnToggleTripHistory")?.let { histBanner ->
             applyTintedRoundedSurface(
                 target = histBanner,
