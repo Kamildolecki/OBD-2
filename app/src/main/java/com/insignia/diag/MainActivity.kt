@@ -22,6 +22,7 @@ import android.text.InputType
 import android.view.View
 import android.widget.Button
 import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.SeekBar
 import android.widget.TextView
@@ -256,7 +257,7 @@ class MainActivity : AppCompatActivity() {
             isDarkTheme = { isDarkThemeActive() }
         ).apply {
             loadHistory()
-            v<android.view.ViewGroup>("layoutDpfSectionContent")?.let { attachToGroup(it) }
+            v<LinearLayout>("layoutDpfSectionContent")?.let { attachToGroup(it) }
         }
 
         modulesScanner = DiagModulesScanner(
@@ -381,7 +382,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupUiInteractions() {
-        // 1. Ustawienia
         v<View>("btnToggleSettings")?.setOnClickListener {
             isSettingsExpanded = !isSettingsExpanded
             v<TextView>("btnToggleSettings")?.text =
@@ -408,7 +408,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // 2. Grupa: Paliwo i komputer podróży
         v<View>("btnToggleTripSection")?.setOnClickListener {
             isTripSectionExpanded = !isTripSectionExpanded
             v<TextView>("tvTripToggleArrow")?.text = if (isTripSectionExpanded) "▲" else "▼"
@@ -445,7 +444,6 @@ class MainActivity : AppCompatActivity() {
                 .show()
         }
 
-        // 3. Grupa: Olej
         v<View>("btnToggleOilSection")?.setOnClickListener {
             isOilSectionExpanded = !isOilSectionExpanded
             v<TextView>("tvOilToggleArrow")?.text = if (isOilSectionExpanded) "▲" else "▼"
@@ -470,7 +468,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // 4. Grupa: Filtr DPF
         v<View>("btnToggleDpfSection")?.setOnClickListener {
             isDpfSectionExpanded = !isDpfSectionExpanded
             v<TextView>("tvDpfToggleArrow")?.text = if (isDpfSectionExpanded) "▲" else "▼"
@@ -479,7 +476,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // 5. Grupa: Wykresy i statystyki na żywo
         v<View>("btnToggleChartsSection")?.setOnClickListener {
             isChartsSectionExpanded = !isChartsSectionExpanded
             v<TextView>("tvChartsToggleArrow")?.text = if (isChartsSectionExpanded) "▲" else "▼"
@@ -510,7 +506,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // 6. Grupa: Diagnostyka A20DTH & DTC
         v<View>("btnToggleModulesSection")?.setOnClickListener {
             isModulesSectionExpanded = !isModulesSectionExpanded
             v<TextView>("tvModulesToggleArrow")?.text = if (isModulesSectionExpanded) "▲" else "▼"
@@ -545,7 +540,6 @@ class MainActivity : AppCompatActivity() {
             uiScope.launch { modulesScanner.scanAllModules() }
         }
 
-        // 7. Grupa: Logi OBD
         v<View>("btnToggleLogsSection")?.setOnClickListener {
             isLogsSectionExpanded = !isLogsSectionExpanded
             v<TextView>("tvLogsToggleArrow")?.text = if (isLogsSectionExpanded) "▲" else "▼"
@@ -554,7 +548,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // Motyw i suwaki w Ustawieniach
         v<View>("btnThemeAuto")?.setOnClickListener {
             themeMode = ThemeMode.AUTO
             savePreferences()
@@ -1220,7 +1213,6 @@ class MainActivity : AppCompatActivity() {
     ) {
         val dark = isDarkThemeActive()
 
-        // Kafelki główne
         v<TextView>("tvRpmValue")?.text = rpm.toInt().toString()
         v<TextView>("tvRpmSub")?.text =
             "OBR./MIN ×1000: ${"%.1f".format(rpm / 1000.0).replace('.', ',')}"
@@ -1274,12 +1266,10 @@ class MainActivity : AppCompatActivity() {
 
         v<TextView>("tvIntakeTempValue")?.text = intakeC?.let { "$it °C" } ?: "— °C"
 
-        // Paliwo i komputer podróży
         tripController.updateAccumulator(rpm = rpm, speedKmh = speedKmh, mafGs = mafGs, nowElapsedMs = nowMs)
         tripController.updateFuelUi(rpm = rpm, speedKmh = speedKmh, mafGs = mafGs)
         tripController.updateTripUi()
 
-        // Filtr DPF
         v<TextView>("tvDpfSootValue")?.text = sootPct?.let { "$it%" } ?: "— %"
         v<TextView>("tvDpfStateSubtitle")?.text = when {
             sootPct == null -> "Oczekiwanie na odczyt"
@@ -1294,7 +1284,6 @@ class MainActivity : AppCompatActivity() {
         v<TextView>("tvDpfDiffValue")?.text = diffKpa?.let { "$it kPa" } ?: "— kPa"
         updateDpfUi()
 
-        // Diagnostyka A20DTH & DTC
         v<TextView>("tvRailPressure")?.text =
             "⛽ Ciśnienie paliwa (Rail): ${railBar?.let { "${it.toInt()} bar" } ?: "— bar"}"
         v<TextView>("tvEgrAndIat")?.text =
@@ -1304,7 +1293,6 @@ class MainActivity : AppCompatActivity() {
         v<TextView>("tvElmPerfStats")?.text =
             "⚡ ELM327 RTT: ${lastElmRttMs?.let { "$it ms" } ?: "— ms"} · OK: $elmOkCount / Błędy: $elmErrCount"
 
-        // Próbki do wykresów
         pushChartSample(ChartMetric.SPEED, speedKmh.toFloat())
         if (egtC != null) pushChartSample(ChartMetric.EGT, egtC.toFloat())
         if (sootPct != null) pushChartSample(ChartMetric.DPF, sootPct.toFloat())
@@ -1313,7 +1301,6 @@ class MainActivity : AppCompatActivity() {
         if (voltage != null) pushChartSample(ChartMetric.VOLTAGE, voltage.toFloat())
         if (mafGs != null) pushChartSample(ChartMetric.MAF, mafGs.toFloat())
 
-        // Powiadomienie na pasku statusu
         val regenProg = if (isDpfRegenActive) computeRegenProgress(sootPct) else null
         notifierAndExport.updateLiveConnectionNotification(
             connected = isConnected,
@@ -1398,7 +1385,6 @@ class MainActivity : AppCompatActivity() {
 
         val result = mutableListOf<String>()
         var i = idx + 1
-        // W niektórych odpowiedziach po bajcie 43/47 występuje liczba błędów
         if ((tokens.size - i) % 2 == 1) {
             i += 1
         }
