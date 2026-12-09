@@ -11,7 +11,7 @@ import android.view.View
 import android.widget.RemoteViews
 import java.util.Locale
 
-private data class WidgetTelemetryState(
+internal data class WidgetTelemetryState(
     val connected: Boolean,
     val sootPercent: Int?,
     val coolantC: Double?,
