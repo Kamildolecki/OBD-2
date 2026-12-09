@@ -12,6 +12,7 @@ import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
@@ -78,6 +79,7 @@ class DiagLauncherTilesHelper(
         tileResNames.forEach { name ->
             resolveView(name)?.let { view ->
                 viewsByName[name] = view
+                disableConflictingLongClick(view)
                 setupTileGestures(name, view)
             }
         }
@@ -88,10 +90,20 @@ class DiagLauncherTilesHelper(
         refreshTheme()
     }
 
+    private fun disableConflictingLongClick(view: View) {
+        view.setOnLongClickListener { true }
+        view.isLongClickable = false
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                disableConflictingLongClick(view.getChildAt(i))
+            }
+        }
+    }
+
     @SuppressLint("ClickableViewAccessibility")
     private fun setupTileGestures(name: String, view: View) {
         val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
-        val longPressMs = ViewConfiguration.getLongPressTimeout().toLong().coerceAtMost(450L)
+        val longPressMs = ViewConfiguration.getLongPressTimeout().toLong().coerceAtMost(420L)
 
         var downRawX = 0f
         var downRawY = 0f
@@ -99,8 +111,11 @@ class DiagLauncherTilesHelper(
         var enteredEditOnHold = false
 
         val holdRunnable = Runnable {
-            if (!movedTooFar) {
+            if (!movedTooFar && name !in hiddenNames) {
                 enteredEditOnHold = true
+                runCatching {
+                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                }
                 if (!editMode) {
                     setEditMode(true)
                 }
@@ -118,9 +133,10 @@ class DiagLauncherTilesHelper(
 
                     if (editMode) {
                         beginDrag(name, view, event.rawX, event.rawY)
-                        v.parent?.requestDisallowInterceptTouchEvent(true)
+                        disallowParentScroll(v, true)
                         true
                     } else {
+                        v.removeCallbacks(holdRunnable)
                         v.postDelayed(holdRunnable, longPressMs)
                         false
                     }
@@ -128,7 +144,7 @@ class DiagLauncherTilesHelper(
 
                 MotionEvent.ACTION_MOVE -> {
                     if (draggingView === v) {
-                        v.parent?.requestDisallowInterceptTouchEvent(true)
+                        disallowParentScroll(v, true)
                         moveDrag(event.rawX, event.rawY)
                         true
                     } else {
@@ -142,7 +158,7 @@ class DiagLauncherTilesHelper(
 
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     v.removeCallbacks(holdRunnable)
-                    v.parent?.requestDisallowInterceptTouchEvent(false)
+                    disallowParentScroll(v, false)
                     if (draggingView === v) {
                         endDrag()
                         true
@@ -153,6 +169,14 @@ class DiagLauncherTilesHelper(
 
                 else -> false
             }
+        }
+    }
+
+    private fun disallowParentScroll(view: View, disallow: Boolean) {
+        var parent = view.parent
+        while (parent != null) {
+            parent.requestDisallowInterceptTouchEvent(disallow)
+            parent = parent.parent
         }
     }
 
@@ -201,7 +225,7 @@ class DiagLauncherTilesHelper(
         val rect = Rect()
         for ((name, view) in viewsByName) {
             if (name == excludeName || name in hiddenNames) continue
-            if (!view.isShown) continue
+            if (!view.isShown || view.visibility != View.VISIBLE) continue
             if (!view.getGlobalVisibleRect(rect)) continue
             val insetX = (rect.width() * 0.14f).toInt()
             val insetY = (rect.height() * 0.14f).toInt()
@@ -349,6 +373,7 @@ class DiagLauncherTilesHelper(
             toolbarStatusTv?.text = "Tryb edycji · − ukrywa · przeciągnij, aby zmienić"
         }
         onLayoutUpdated?.invoke()
+        rootHost?.post { syncMinusBadgePositions() }
     }
 
     fun setEditMode(enabled: Boolean) {
@@ -378,7 +403,7 @@ class DiagLauncherTilesHelper(
         fun dp(v: Float): Int = (v * density).toInt().coerceAtLeast(1)
 
         viewsByName.forEach { (name, tile) ->
-            if (name in hiddenNames || !tile.isShown) {
+            if (name in hiddenNames || !tile.isShown || tile.visibility != View.VISIBLE) {
                 minusBadges[name]?.visibility = View.GONE
                 return@forEach
             }
@@ -408,6 +433,7 @@ class DiagLauncherTilesHelper(
         }
 
         host.post { syncMinusBadgePositions() }
+        host.postDelayed({ syncMinusBadgePositions() }, 60L)
     }
 
     private fun hideAllMinusBadges() {
@@ -416,6 +442,10 @@ class DiagLauncherTilesHelper(
 
     private fun syncMinusBadgePositions() {
         val host = rootHost ?: return
+        if (!editMode) {
+            hideAllMinusBadges()
+            return
+        }
         val hostLoc = IntArray(2).also { host.getLocationOnScreen(it) }
         val density = context.resources.displayMetrics.density
         val sizePx = (24f * density).toInt()
@@ -423,7 +453,7 @@ class DiagLauncherTilesHelper(
 
         viewsByName.forEach { (name, tile) ->
             val badge = minusBadges[name] ?: return@forEach
-            if (!editMode || name in hiddenNames || !tile.isShown) {
+            if (name in hiddenNames || !tile.isShown || tile.visibility != View.VISIBLE || tile.width <= 0 || tile.height <= 0) {
                 badge.visibility = View.GONE
                 return@forEach
             }
@@ -453,8 +483,9 @@ class DiagLauncherTilesHelper(
         prefs.edit().putString(prefsHiddenKey, hiddenNames.joinToString(",")).apply()
         updateRestoreButtonState()
 
-        rootHost?.post { syncMinusBadgePositions() }
         onLayoutUpdated?.invoke()
+        rootHost?.post { syncMinusBadgePositions() }
+        rootHost?.postDelayed({ syncMinusBadgePositions() }, 70L)
         onLog?.invoke("Ukryto kafelek.")
     }
 
@@ -487,11 +518,11 @@ class DiagLauncherTilesHelper(
         }
 
         updateRestoreButtonState()
+        onLayoutUpdated?.invoke()
         if (editMode) {
             createOrShowMinusBadges()
             startAllJiggles()
         }
-        onLayoutUpdated?.invoke()
         onLog?.invoke("Przywrócono wszystkie kafelki.")
     }
 
@@ -523,7 +554,7 @@ class DiagLauncherTilesHelper(
     private fun startAllJiggles() {
         stopAllJiggles()
         viewsByName.entries.forEachIndexed { idx, (name, view) ->
-            if (name !in hiddenNames && name != draggingName) {
+            if (name !in hiddenNames && name != draggingName && view.visibility == View.VISIBLE) {
                 startJiggleForTile(name, view, idx)
             }
         }
