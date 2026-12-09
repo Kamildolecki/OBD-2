@@ -172,6 +172,7 @@ class MainActivity : AppCompatActivity() {
     private var lastIntakeTempC: Int? = null
 
     private var lastElmRttMs: Long? = null
+    private var lastElmUpdateMs: Long? = null
     private var elmOkCount: Int = 0
     private var elmErrCount: Int = 0
     private var detectedDtcCodes: List<String> = emptyList()
@@ -535,6 +536,13 @@ class MainActivity : AppCompatActivity() {
         appendLog("Rozłączono z ELM327.")
     }
 
+    private fun openEngineHealthDialog() {
+        engineHealthHelper.showHealthDialog(
+            snapshot = buildEngineHealthSnapshot(),
+            snapshotProvider = { buildEngineHealthSnapshot() }
+        )
+    }
+
     private fun setupUiInteractions() {
         v<View>("btnToggleSettings")?.setOnClickListener {
             isSettingsExpanded = !isSettingsExpanded
@@ -584,17 +592,9 @@ class MainActivity : AppCompatActivity() {
             disconnectBluetoothManual()
         }
 
-        v<View>("cardTurbo")?.setOnClickListener {
-            engineHealthHelper.showHealthDialog(buildEngineHealthSnapshot())
-        }
-
-        v<View>("tvRailPressure")?.setOnClickListener {
-            engineHealthHelper.showHealthDialog(buildEngineHealthSnapshot())
-        }
-
-        v<View>("tvEgrAndIat")?.setOnClickListener {
-            engineHealthHelper.showHealthDialog(buildEngineHealthSnapshot())
-        }
+        v<View>("cardTurbo")?.setOnClickListener { openEngineHealthDialog() }
+        v<View>("tvRailPressure")?.setOnClickListener { openEngineHealthDialog() }
+        v<View>("tvEgrAndIat")?.setOnClickListener { openEngineHealthDialog() }
 
         v<View>("btnToggleTripSection")?.setOnClickListener {
             isTripSectionExpanded = !isTripSectionExpanded
@@ -917,7 +917,8 @@ class MainActivity : AppCompatActivity() {
             coolantC = lastCoolantC,
             oilTempC = lastOilTempC,
             voltageV = lastVoltageV,
-            minCrankVoltageV = minCrankVoltageV
+            minCrankVoltageV = minCrankVoltageV,
+            lastElmUpdateMs = lastElmUpdateMs
         )
     }
 
@@ -1823,6 +1824,7 @@ class MainActivity : AppCompatActivity() {
     private fun pollLiveTelemetryOnce() {
         val rtt = obdQueue.executeCycle()
         lastElmRttMs = rtt
+        lastElmUpdateMs = SystemClock.elapsedRealtime()
 
         val rpm = parsePid010CRpm(obdQueue.responseFor("rpm")) ?: lastRpm
         val speed = parsePid010DSpeed(obdQueue.responseFor("speed")) ?: lastSpeedKmh
