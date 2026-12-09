@@ -8,7 +8,6 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
-import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -31,32 +30,107 @@ class DiagDpfSummaryHelper(
         val egtC: Int?,
         val regenActive: Boolean,
         val activeElapsedLabel: String?,
+        val speedKmh: Int = 0,
+        val rpm: Double = 0.0,
         val historyEntries: List<String> = emptyList()
     )
 
-    fun buildSummaryText(s: DpfSnapshot): String {
+    data class DpfAssistantAdvice(
+        val headline: String,
+        val recommendation: String,
+        val isWarning: Boolean
+    )
+
+    fun evaluateAssistant(s: DpfSnapshot): DpfAssistantAdvice {
+        if (s.regenActive) {
+            val timePart = s.activeElapsedLabel?.let { " (czas: $it)" }.orEmpty()
+            val drivingHint = if (s.speedKmh < 55 || s.rpm < 1800.0) {
+                "Jeśli możesz, utrzymaj płynną jazdę powyżej ~60 km/h / ok. 2000 obr./min i nie gaś silnika, dopóki EGT nie spadnie."
+            } else {
+                "Warunki na trasie sprzyjają wypalaniu — utrzymuj równą jazdę i nie przerywaj procesu."
+            }
+            return DpfAssistantAdvice(
+                headline = "🔥 Trwa wypalanie DPF$timePart",
+                recommendation = drivingHint,
+                isWarning = true
+            )
+        }
+
+        val soot = s.sootPct
+        val egt = s.egtC
+        val diff = s.diffPressureKpa
+
+        if (soot != null && soot >= 85) {
+            return DpfAssistantAdvice(
+                headline = "⚠️ Krytyczne zapełnienie sadzą ($soot%)",
+                recommendation = "Filtr jest bliski progu regeneracji. Unikaj krótkich odcinków i gaszenia silnika po krótkiej jeździe; zapewnij dogrzanie wydechu.",
+                isWarning = true
+            )
+        }
+
+        if (soot != null && soot >= 70) {
+            val egtNote = if (egt != null && egt < 320) {
+                " EGT wynosi obecnie $egt °C — do startu regeneracji potrzebne jest mocniejsze dogrzanie w trasie."
+            } else {
+                " Obserwuj temperaturę EGT i postęp trasy."
+            }
+            return DpfAssistantAdvice(
+                headline = "🟠 Zbliża się wypalanie DPF ($soot%)",
+                recommendation = "Zapełnienie jest podwyższone.$egtNote",
+                isWarning = true
+            )
+        }
+
+        if (diff != null && diff >= 45 && (soot == null || soot >= 40)) {
+            return DpfAssistantAdvice(
+                headline = "⚠️ Podwyższona różnica ciśnień ($diff kPa)",
+                recommendation = "Sprawdź zachowanie układu wydechowego i czujnika różnicy ciśnień pod obciążeniem.",
+                isWarning = true
+            )
+        }
+
+        if (soot == null && egt == null) {
+            return DpfAssistantAdvice(
+                headline = "ℹ️ Brak pełnych danych DPF na żywo",
+                recommendation = "Połącz ELM327 i odczekaj na odczyt sadzy (22114F) oraz EGT (221182), aby uzyskać pełną ocenę.",
+                isWarning = false
+            )
+        }
+
+        return DpfAssistantAdvice(
+            headline = "✓ DPF w normie — brak potrzeby interwencji",
+            recommendation = "Możesz jechać normalnie. Przy planowanym zjeździe z trasy zwróć uwagę tylko na ewentualny start wypalania.",
+            isWarning = false
+        )
+    }
+
+    fun buildReportText(s: DpfSnapshot): String {
         val ts = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date())
-        val statusText = when {
-            s.regenActive && !s.activeElapsedLabel.isNullOrBlank() -> "AKTYWNE (${s.activeElapsedLabel})"
-            s.regenActive -> "AKTYWNE"
-            else -> "nieaktywne"
+        val advice = evaluateAssistant(s)
+        val sootStr = s.sootPct?.let { "$it%" } ?: "—"
+        val distStr = s.distanceSinceRegenKm?.let { "$it km" } ?: "—"
+        val diffStr = s.diffPressureKpa?.let { "$it kPa" } ?: "—"
+        val egtStr = s.egtC?.let { "$it °C" } ?: "—"
+        val regenStr = if (s.regenActive) {
+            "AKTYWNA (${s.activeElapsedLabel ?: "w toku"})"
+        } else {
+            "Nieaktywna"
         }
 
         return buildString {
-            appendLine("=== RAPORT DPF — OPEL INSIGNIA A20DTH ($ts) ===")
-            appendLine("Status wypalania: $statusText")
-            appendLine(
-                "Sadza: ${s.sootPct?.let { "$it%" } ?: "—"} | " +
-                    "Od wypalania: ${s.distanceSinceRegenKm?.let { "$it km" } ?: "—"} | " +
-                    "Różnica ciśnień: ${s.diffPressureKpa?.let { "$it kPa" } ?: "—"}"
-            )
-            appendLine("Temperatura EGT: ${s.egtC?.let { "$it °C" } ?: "—"}")
-            appendLine()
-            appendLine("Ostatnie wypalania:")
-            if (s.historyEntries.isEmpty()) {
-                appendLine("• Brak zapisanych wpisów w historii lub brak dostępu do listy.")
-            } else {
-                s.historyEntries.take(5).forEach { appendLine("• $it") }
+            appendLine("=== ASYSTENT I PODSUMOWANIE DPF ($ts) ===")
+            appendLine("Asystent: ${advice.headline}")
+            appendLine("Zalecenie: ${advice.recommendation}")
+            appendLine("Zapełnienie sadzą: $sootStr")
+            appendLine("Wypalanie: $regenStr")
+            appendLine("Dystans od wypalania: $distStr")
+            appendLine("Różnica ciśnień: $diffStr")
+            appendLine("Temperatura EGT: $egtStr")
+            if (s.historyEntries.isNotEmpty()) {
+                appendLine("Ostatnie wypalania (${s.historyEntries.size}):")
+                s.historyEntries.take(5).forEach { entry ->
+                    appendLine("  • $entry")
+                }
             }
         }.trim()
     }
@@ -72,10 +146,11 @@ class DiagDpfSummaryHelper(
         val textPrimary = Color.parseColor(if (dark) "#F8FAFC" else "#0F172A")
         val textSecondary = Color.parseColor(if (dark) "#94A3B8" else "#475569")
         val accentBlue = Color.parseColor(if (dark) "#38BDF8" else "#2563EB")
-        val activeOrange = Color.parseColor("#EA580C")
         val okGreen = Color.parseColor(if (dark) "#4ADE80" else "#16A34A")
+        val warnOrange = Color.parseColor("#EA580C")
 
-        val summaryText = buildSummaryText(snapshot)
+        val advice = evaluateAssistant(snapshot)
+        val reportText = buildReportText(snapshot)
         val ts = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date())
 
         val root = LinearLayout(context).apply {
@@ -84,7 +159,6 @@ class DiagDpfSummaryHelper(
             setPadding(dp(16f), dp(16f), dp(16f), dp(16f))
         }
 
-        // Nagłówek w stylu karty interfejsu
         val headerCard = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
@@ -92,20 +166,27 @@ class DiagDpfSummaryHelper(
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(14f).toFloat()
                 setColor(cardBg)
-                setStroke(dp(1.5f), cardStroke)
+                setStroke(dp(1.5f), if (advice.isWarning) warnOrange else cardStroke)
             }
         }
         headerCard.addView(TextView(context).apply {
-            text = "🛡️ Stan i historia DPF"
+            text = "🛡️ Asystent DPF"
             setTextColor(textPrimary)
             textSize = 18f
             setTypeface(typeface, Typeface.BOLD)
         })
         headerCard.addView(TextView(context).apply {
-            text = "Opel Insignia A20DTH · $ts"
-            setTextColor(textSecondary)
+            text = "${advice.headline} · $ts"
+            setTextColor(if (advice.isWarning) warnOrange else okGreen)
             textSize = 12f
-            setPadding(0, dp(2f), 0, 0)
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(0, dp(3f), 0, 0)
+        })
+        headerCard.addView(TextView(context).apply {
+            text = advice.recommendation
+            setTextColor(textPrimary)
+            textSize = 13f
+            setPadding(0, dp(5f), 0, 0)
         })
         root.addView(headerCard)
 
@@ -124,40 +205,7 @@ class DiagDpfSummaryHelper(
             orientation = LinearLayout.VERTICAL
         }
 
-        // Karta statusu wypalania
-        val statusCard = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(14f).toFloat()
-                setColor(cardBg)
-                setStroke(dp(1.5f), if (snapshot.regenActive) activeOrange else cardStroke)
-            }
-        }
-        val statusLabel = when {
-            snapshot.regenActive && !snapshot.activeElapsedLabel.isNullOrBlank() ->
-                "🔥 Wypalanie aktywne (${snapshot.activeElapsedLabel})"
-            snapshot.regenActive -> "🔥 Wypalanie aktywne"
-            else -> "● Wypalanie nieaktywne"
-        }
-        statusCard.addView(TextView(context).apply {
-            text = "STATUS FILTRA DPF"
-            setTextColor(textSecondary)
-            textSize = 11f
-            setTypeface(typeface, Typeface.BOLD)
-        })
-        statusCard.addView(TextView(context).apply {
-            text = statusLabel
-            setTextColor(if (snapshot.regenActive) activeOrange else okGreen)
-            textSize = 16f
-            setTypeface(typeface, Typeface.BOLD)
-            setPadding(0, dp(4f), 0, 0)
-        })
-        contentCol.addView(statusCard)
-
-        // Karta parametrów na żywo
-        val metricsCard = LinearLayout(context).apply {
+        fun makeCard(topMarginDp: Float = 10f): LinearLayout = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
             background = GradientDrawable().apply {
@@ -169,20 +217,16 @@ class DiagDpfSummaryHelper(
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(10f) }
+            ).apply {
+                if (topMarginDp > 0f) topMargin = dp(topMarginDp)
+            }
         }
-        metricsCard.addView(TextView(context).apply {
-            text = "PARAMETRY BIEŻĄCE"
-            setTextColor(textSecondary)
-            textSize = 11f
-            setTypeface(typeface, Typeface.BOLD)
-        })
 
-        fun addMetricRow(label: String, value: String, valueColor: Int = textPrimary) {
+        fun addRow(parent: LinearLayout, label: String, value: String, color: Int = textPrimary) {
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, dp(6f), 0, 0)
+                setPadding(0, dp(5f), 0, 0)
             }
             row.addView(TextView(context).apply {
                 text = label
@@ -192,63 +236,66 @@ class DiagDpfSummaryHelper(
             })
             row.addView(TextView(context).apply {
                 text = value
-                setTextColor(valueColor)
+                setTextColor(color)
                 textSize = 14f
                 setTypeface(typeface, Typeface.BOLD)
             })
-            metricsCard.addView(row)
+            parent.addView(row)
         }
 
-        addMetricRow("Zapełnienie (sadza)", snapshot.sootPct?.let { "$it%" } ?: "—", accentBlue)
-        addMetricRow("Dystans od wypalania", snapshot.distanceSinceRegenKm?.let { "$it km" } ?: "—")
-        addMetricRow("Ciśnienie różnicowe", snapshot.diffPressureKpa?.let { "$it kPa" } ?: "—")
-        addMetricRow("Temperatura spalin (EGT)", snapshot.egtC?.let { "$it °C" } ?: "—")
-        contentCol.addView(metricsCard)
-
-        // Karta historii wypalań
-        val historyCard = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(14f).toFloat()
-                setColor(cardBg)
-                setStroke(dp(1.5f), cardStroke)
-            }
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(10f) }
-        }
-        historyCard.addView(TextView(context).apply {
-            text = "OSTATNIE WYPALANIA"
+        val statsCard = makeCard(topMarginDp = 0f)
+        statsCard.addView(TextView(context).apply {
+            text = "PARAMETRY FILTRA DPF"
             setTextColor(textSecondary)
             textSize = 11f
             setTypeface(typeface, Typeface.BOLD)
         })
-        if (snapshot.historyEntries.isEmpty()) {
-            historyCard.addView(TextView(context).apply {
-                text = "Brak zapisanych wpisów w historii lub brak dostępu do listy."
+        addRow(
+            statsCard,
+            "Zapełnienie sadzą",
+            snapshot.sootPct?.let { "$it%" } ?: "—",
+            accentBlue
+        )
+        addRow(
+            statsCard,
+            "Status wypalania",
+            if (snapshot.regenActive) "Aktywna (${snapshot.activeElapsedLabel ?: "w toku"})" else "Nieaktywna",
+            if (snapshot.regenActive) warnOrange else okGreen
+        )
+        addRow(
+            statsCard,
+            "Dystans od wypalania",
+            snapshot.distanceSinceRegenKm?.let { "$it km" } ?: "—"
+        )
+        addRow(
+            statsCard,
+            "Różnica ciśnień / EGT",
+            "${snapshot.diffPressureKpa?.let { "$it kPa" } ?: "—"} · ${snapshot.egtC?.let { "$it °C" } ?: "—"}"
+        )
+        contentCol.addView(statsCard)
+
+        if (snapshot.historyEntries.isNotEmpty()) {
+            val histCard = makeCard()
+            histCard.addView(TextView(context).apply {
+                text = "OSTATNIE WYPALANIA"
                 setTextColor(textSecondary)
-                textSize = 13f
-                setPadding(0, dp(6f), 0, 0)
+                textSize = 11f
+                setTypeface(typeface, Typeface.BOLD)
             })
-        } else {
             snapshot.historyEntries.take(5).forEach { entry ->
-                historyCard.addView(TextView(context).apply {
+                histCard.addView(TextView(context).apply {
                     text = "• $entry"
                     setTextColor(textPrimary)
                     textSize = 13f
-                    setPadding(0, dp(6f), 0, 0)
+                    setPadding(0, dp(4f), 0, 0)
                 })
             }
+            contentCol.addView(histCard)
         }
-        contentCol.addView(historyCard)
 
         scroll.addView(contentCol)
         root.addView(scroll)
 
-        // Przyciski akcji na dole w stylu aplikacji
         val actionsRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -286,11 +333,9 @@ class DiagDpfSummaryHelper(
             strokeHex = if (dark) "#475569" else "#94A3B8",
             textHex = if (dark) "#F8FAFC" else "#0F172A"
         ) {
-            copyToClipboard(summaryText)
+            copyToClipboard(reportText)
         }.apply {
-            layoutParams = LinearLayout.LayoutParams(0, dp(44f), 1f).apply {
-                marginEnd = dp(6f)
-            }
+            layoutParams = LinearLayout.LayoutParams(0, dp(44f), 1f).apply { marginEnd = dp(6f) }
         }
 
         val shareBtn = makeActionButton(
@@ -299,7 +344,7 @@ class DiagDpfSummaryHelper(
             strokeHex = if (dark) "#60A5FA" else "#1D4ED8",
             textHex = "#FFFFFF"
         ) {
-            shareText(summaryText)
+            shareText(reportText)
         }.apply {
             layoutParams = LinearLayout.LayoutParams(0, dp(44f), 1f).apply {
                 marginStart = dp(3f)
@@ -315,9 +360,7 @@ class DiagDpfSummaryHelper(
         ) {
             dialog.dismiss()
         }.apply {
-            layoutParams = LinearLayout.LayoutParams(0, dp(44f), 1f).apply {
-                marginStart = dp(6f)
-            }
+            layoutParams = LinearLayout.LayoutParams(0, dp(44f), 1f).apply { marginStart = dp(6f) }
         }
 
         actionsRow.addView(copyBtn)
@@ -332,7 +375,7 @@ class DiagDpfSummaryHelper(
     fun shareText(text: String) {
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
-            putExtra(Intent.EXTRA_SUBJECT, "Raport DPF — Opel Insignia A20DTH")
+            putExtra(Intent.EXTRA_SUBJECT, "Asystent DPF A20DTH — OBD-2")
             putExtra(Intent.EXTRA_TEXT, text)
         }
         runCatching {
@@ -342,7 +385,7 @@ class DiagDpfSummaryHelper(
 
     fun copyToClipboard(text: String) {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        clipboard?.setPrimaryClip(ClipData.newPlainText("Raport DPF", text))
+        clipboard?.setPrimaryClip(ClipData.newPlainText("Asystent DPF A20DTH", text))
         Toast.makeText(context, "Skopiowano raport DPF do schowka", Toast.LENGTH_SHORT).show()
     }
 }
