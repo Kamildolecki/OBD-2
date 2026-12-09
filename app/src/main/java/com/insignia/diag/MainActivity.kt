@@ -474,6 +474,7 @@ class MainActivity : AppCompatActivity() {
         bluetoothAdapter = btManager?.adapter
 
         setupUiInteractions()
+        attachDpfScanButton()
         applyThemeNow()
         updateSelectedDeviceLabel()
         updateConnectionUi(connected = false, statusLabel = "Nie połączono")
@@ -630,6 +631,69 @@ class MainActivity : AppCompatActivity() {
             sendRawCommand = { cmd, wait -> sendCommandAndRead(cmd, wait) },
             onLog = { appendLog(it) }
         )
+    }
+
+    private fun attachDpfScanButton() {
+        val dpfContent = v<LinearLayout>("layoutDpfSectionContent")
+        val diagContent = v<LinearLayout>("layoutModulesSectionContent")
+        val allModulesTab = v<LinearLayout>("layoutAllModulesTab")
+        val dark = isDarkThemeActive()
+        val accentHex = if (dark) "#2563EB" else "#2563EB"
+        val strokeHex = if (dark) "#60A5FA" else "#1D4ED8"
+        val density = resources.displayMetrics.density
+
+        fun makeDpfScanBtn(tagName: String): Button = Button(this).apply {
+            tag = tagName
+            text = "🔍 SKANER DID DPF"
+            textSize = 12.5f
+            isEnabled = true
+            setTextColor(Color.WHITE)
+            applyTintedRoundedSurface(
+                target = this,
+                fillHex = accentHex,
+                strokeHex = strokeHex,
+                radiusDp = 10f,
+                strokeWidthDp = 1.5f
+            )
+            setOnClickListener { openDpfDiscoveryDialog() }
+        }
+
+        if (diagContent != null && diagContent.findViewWithTag<View>("btn_scan_dpf_diag") == null) {
+            val btnDiag = makeDpfScanBtn("btn_scan_dpf_diag").apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    bottomMargin = (8f * density).toInt()
+                }
+            }
+            diagContent.addView(btnDiag, 0)
+        }
+
+        if (allModulesTab != null && allModulesTab.findViewWithTag<View>("btn_scan_dpf_modules") == null) {
+            val btnMod = makeDpfScanBtn("btn_scan_dpf_modules").apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    topMargin = (6f * density).toInt()
+                    bottomMargin = (8f * density).toInt()
+                }
+            }
+            allModulesTab.addView(btnMod, 0)
+        }
+
+        if (dpfContent != null && dpfContent.findViewWithTag<View>("btn_scan_dpf_section") == null) {
+            val btnTop = makeDpfScanBtn("btn_scan_dpf_section").apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    bottomMargin = (8f * density).toInt()
+                }
+            }
+            dpfContent.addView(btnTop, 0)
+        }
     }
 
     private fun setupUiInteractions() {
@@ -828,6 +892,7 @@ class MainActivity : AppCompatActivity() {
             v<View>("layoutModulesSectionContent")?.let {
                 DiagUiHelpers.setPanelVisibilityAnimated(it, isModulesSectionExpanded)
             }
+            attachDpfScanButton()
         }
 
         v<Button>("btnTabDtcSensors")?.setOnClickListener {
@@ -838,6 +903,7 @@ class MainActivity : AppCompatActivity() {
         v<Button>("btnTabAllModules")?.setOnClickListener {
             isAllModulesTabSelected = true
             updateDiagnosticsSubTabUi()
+            attachDpfScanButton()
         }
 
         v<Button>("btnScanDtc")?.setOnClickListener {
@@ -1926,6 +1992,7 @@ class MainActivity : AppCompatActivity() {
         tripController.updateTripUi()
         tripController.renderTripHistory()
         modulesScanner.refreshModuleCardsTheme()
+        attachDpfScanButton()
         updateConnectionUi(
             connected = isConnected,
             statusLabel = if (isConnected) "Połączono" else "Nie połączono"
@@ -2124,7 +2191,6 @@ class MainActivity : AppCompatActivity() {
         val voltage = parseVoltageResponse(obdQueue.responseFor("voltage")) ?: lastVoltageV
         val oilTemp = parsePid0105Temp(obdQueue.responseFor("oil")) ?: lastOilTempC
 
-        // Odczyt DPF / EGT / ciśnienia różnicowego ze sklejaniem ramek wieloramkowych ISO-TP
         val dpfBatchRaw = sendCommandAndRead("22327532763277", 360L)
         val egtDidRaw = sendCommandAndRead("22303B", 280L)
         val intrDidRaw = sendCommandAndRead("223047", 280L)
