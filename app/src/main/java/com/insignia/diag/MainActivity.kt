@@ -1345,7 +1345,7 @@ class MainActivity : AppCompatActivity() {
         }
         val extraInfo = buildList {
             lastDpfSinceReplaceKm?.let { add("Od wymiany DPF (223276): $it km") }
-            lastDpfDiffPressureKpaDouble?.let { add("Różnica ciśnień (017A): ${"%.2f".format(it)} kPa") }
+            lastDpfDiffPressureKpaDouble?.let { add("Różnica ciśnień (017A): ${"%.1f".format(Locale.US, it)} kPa") }
             lastDpfInterruptCount?.let { add("Przerwane wypalania (223047): $it") }
             addAll(extractDpfHistoryLines())
         }
@@ -2321,39 +2321,58 @@ class MainActivity : AppCompatActivity() {
         val egtDidRaw = sendCommandAndRead("22303B", 280L)
         val intrDidRaw = sendCommandAndRead("223047", 280L)
         val m01DiffRaw = sendCommandAndRead("017A", 340L)
-        val m01TempRaw = sendCommandAndRead("017C", 340L)
 
-        val isoPayloads = linkedMapOf<String, MutableList<ByteArray>>()
-        listOf(dpfBatchRaw, egtDidRaw, intrDidRaw, m01DiffRaw, m01TempRaw).forEach { raw ->
-            InsigniaIsoTpDecoder.extractPayloads(raw).forEach { (key, list) ->
-                isoPayloads.getOrPut(key) { mutableListOf() }.addAll(list)
+        val bytesFromRaw: (String) -> List<Int> = { r ->
+            Regex("\\b[0-9A-Fa-f]{2}\\b").findAll(r).mapNotNull { it.value.toIntOrNull(16) }.toList()
+        }
+        val payloadAfter62: (String, Int, Int) -> List<Int> = { r, h, l ->
+            val b = bytesFromRaw(r)
+            var found: List<Int> = emptyList()
+            for (i in 0 until b.size - 2) {
+                if (b[i] == 0x62 && b[i + 1] == h && b[i + 2] == l) {
+                    found = b.subList(i + 3, b.size)
+                    break
+                }
             }
+            found
         }
 
-        isoPayloads["223275"]?.lastOrNull()?.let { b ->
-            InsigniaIsoTpDecoder.decodeSample("223275", b)?.let { lastSootPercent = it.value.toInt() }
+        val p3275 = payloadAfter62(dpfBatchRaw, 0x32, 0x75)
+        if (p3275.isNotEmpty()) {
+            lastSootPercent = p3275.last()
         }
-        isoPayloads["223277"]?.lastOrNull()?.let { b ->
-            InsigniaIsoTpDecoder.decodeSample("223277", b)?.let { lastDpfDistanceKm = it.value.toInt() }
+
+        val p3276 = payloadAfter62(dpfBatchRaw, 0x32, 0x76)
+        if (p3276.size >= 3) {
+            lastDpfSinceReplaceKm = ((p3276[0] and 0xFF) shl 16) or ((p3276[1] and 0xFF) shl 8) or (p3276[2] and 0xFF)
         }
-        isoPayloads["223276"]?.lastOrNull()?.let { b ->
-            InsigniaIsoTpDecoder.decodeSample("223276", b)?.let { lastDpfSinceReplaceKm = it.value.toInt() }
+
+        val p3277 = payloadAfter62(dpfBatchRaw, 0x32, 0x77)
+        if (p3277.size >= 3) {
+            lastDpfDistanceKm = ((p3277[0] and 0xFF) shl 16) or ((p3277[1] and 0xFF) shl 8) or (p3277[2] and 0xFF)
         }
-        isoPayloads["223047"]?.lastOrNull()?.let { b ->
-            InsigniaIsoTpDecoder.decodeSample("223047", b)?.let { lastDpfInterruptCount = it.value.toInt() }
+
+        val p303B = payloadAfter62(egtDidRaw, 0x30, 0x3B)
+        if (p303B.size >= 2) {
+            val rawEgtU16 = ((p303B[0] and 0xFF) shl 8) or (p303B[1] and 0xFF)
+            lastEgtC = (rawEgtU16 * 0.1).toInt()
         }
-        isoPayloads["22303B"]?.lastOrNull()?.let { b ->
-            InsigniaIsoTpDecoder.decodeSample("22303B", b)?.let { lastEgtC = it.value.toInt() }
+
+        val p3047 = payloadAfter62(intrDidRaw, 0x30, 0x47)
+        if (p3047.size >= 2) {
+            lastDpfInterruptCount = ((p3047[0] and 0xFF) shl 8) or (p3047[1] and 0xFF)
         }
-        isoPayloads["017C"]?.lastOrNull()?.let { b ->
-            InsigniaIsoTpDecoder.decodeSample("017C", b)?.let {
-                if (lastEgtC == null) lastEgtC = it.value.toInt()
-            }
-        }
-        isoPayloads["017A"]?.lastOrNull()?.let { b ->
-            InsigniaIsoTpDecoder.decodeSample("017A", b)?.let {
-                lastDpfDiffPressureKpaDouble = it.value
-                lastDpfDiffKpa = it.value.toInt()
+
+        val b017A = bytesFromRaw(m01DiffRaw)
+        for (i in 0 until b017A.size - 3) {
+            if (b017A[i] == 0x41 && b017A[i + 1] == 0x7A) {
+                val hi = b017A[i + 2].toByte().toInt()
+                val lo = b017A[i + 3] and 0xFF
+                val signedDiff = (hi shl 8) or lo
+                val kpaVal = signedDiff * 0.1
+                lastDpfDiffPressureKpaDouble = kpaVal
+                lastDpfDiffKpa = kpaVal.toInt()
+                break
             }
         }
 
@@ -2696,7 +2715,7 @@ class MainActivity : AppCompatActivity() {
         v<TextView>("tvDpfDistanceValue")?.text = lastDpfDistanceKm?.let { "$it km" } ?: "— km"
         v<TextView>("tvDpfTempValue")?.text = egtC?.let { "$it °C" } ?: "— °C"
         v<TextView>("tvDpfDiffValue")?.text =
-            lastDpfDiffPressureKpaDouble?.let { "${"%.1f".format(it).replace('.', ',')} kPa" }
+            lastDpfDiffPressureKpaDouble?.let { "${"%.1f".format(Locale.US, it).replace('.', ',')} kPa" }
                 ?: diffKpa?.let { "$it kPa" }
                 ?: "— kPa"
         updateDpfUi()
