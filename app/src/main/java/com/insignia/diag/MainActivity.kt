@@ -96,6 +96,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var dpfController: DiagDpfController
     private lateinit var modulesScanner: DiagModulesScanner
     private var tileEditor: DiagTileEditor? = null
+    private lateinit var obdQueue: DiagObdQueue
 
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val clockHandler = Handler(Looper.getMainLooper())
@@ -343,6 +344,31 @@ class MainActivity : AppCompatActivity() {
             onLog = { appendLog(it) }
         ).apply {
             initAndAttach()
+        }
+
+        obdQueue = DiagObdQueue { cmd, wait -> sendCommandAndRead(cmd, wait) }.apply {
+            registerTasks(
+                listOf(
+                    DiagObdQueue.ObdTask("rpm", "010C", 220L, DiagObdQueue.Priority.HIGH, 1),
+                    DiagObdQueue.ObdTask("speed", "010D", 220L, DiagObdQueue.Priority.HIGH, 1),
+                    DiagObdQueue.ObdTask("map", "010B", 220L, DiagObdQueue.Priority.HIGH, 1),
+                    DiagObdQueue.ObdTask("maf", "0110", 220L, DiagObdQueue.Priority.HIGH, 1),
+
+                    DiagObdQueue.ObdTask("coolant", "0105", 240L, DiagObdQueue.Priority.MEDIUM, 3),
+                    DiagObdQueue.ObdTask("intake", "010F", 240L, DiagObdQueue.Priority.MEDIUM, 3),
+                    DiagObdQueue.ObdTask("rail", "0123", 240L, DiagObdQueue.Priority.MEDIUM, 3),
+                    DiagObdQueue.ObdTask("egr", "012C", 240L, DiagObdQueue.Priority.MEDIUM, 3),
+                    DiagObdQueue.ObdTask("egt", "221182", 250L, DiagObdQueue.Priority.MEDIUM, 2),
+                    DiagObdQueue.ObdTask("soot", "22114F", 250L, DiagObdQueue.Priority.MEDIUM, 2),
+                    DiagObdQueue.ObdTask("diff", "22114E", 250L, DiagObdQueue.Priority.MEDIUM, 3),
+
+                    DiagObdQueue.ObdTask("fuel", "012F", 240L, DiagObdQueue.Priority.LOW, 10),
+                    DiagObdQueue.ObdTask("baro", "0133", 240L, DiagObdQueue.Priority.LOW, 10),
+                    DiagObdQueue.ObdTask("voltage", "AT RV", 200L, DiagObdQueue.Priority.LOW, 6),
+                    DiagObdQueue.ObdTask("oil", "015C", 240L, DiagObdQueue.Priority.LOW, 6),
+                    DiagObdQueue.ObdTask("dist", "221150", 250L, DiagObdQueue.Priority.LOW, 10)
+                )
+            )
         }
 
         val btManager = getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
@@ -1601,34 +1627,26 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun pollLiveTelemetryOnce() {
-        val t0 = SystemClock.elapsedRealtime()
-        val rpm = parsePid010CRpm(sendCommandAndRead("010C", 240L)) ?: lastRpm
-        val rtt = (SystemClock.elapsedRealtime() - t0).coerceAtLeast(1L)
+        val rtt = obdQueue.executeCycle()
         lastElmRttMs = rtt
 
-        val speed = parsePid010DSpeed(sendCommandAndRead("010D", 240L)) ?: lastSpeedKmh
-        val coolant = parsePid0105Temp(sendCommandAndRead("0105", 240L)) ?: lastCoolantC
-        val mapKpa = parsePid010BKpa(sendCommandAndRead("010B", 240L))
-        val baroKpa = parsePid0133Kpa(sendCommandAndRead("0133", 240L))
-        val mafGs = parsePid0110Maf(sendCommandAndRead("0110", 240L)) ?: lastMafGs
-        val intakeC = parsePid010FTemp(sendCommandAndRead("010F", 240L)) ?: lastIntakeTempC
-        val fuelPct = parsePid012FFuelPct(sendCommandAndRead("012F", 240L))
-        val railBar = parsePid0123RailBar(sendCommandAndRead("0123", 240L)) ?: lastRailBar
-        val egrPct = parsePid012CEgrPct(sendCommandAndRead("012C", 240L)) ?: lastEgrPct
-        val voltage = parseVoltageResponse(sendCommandAndRead("AT RV", 210L)) ?: lastVoltageV
-        val oilTemp = parsePid0105Temp(sendCommandAndRead("015C", 240L)) ?: lastOilTempC
+        val rpm = parsePid010CRpm(obdQueue.responseFor("rpm")) ?: lastRpm
+        val speed = parsePid010DSpeed(obdQueue.responseFor("speed")) ?: lastSpeedKmh
+        val coolant = parsePid0105Temp(obdQueue.responseFor("coolant")) ?: lastCoolantC
+        val mapKpa = parsePid010BKpa(obdQueue.responseFor("map"))
+        val baroKpa = parsePid0133Kpa(obdQueue.responseFor("baro"))
+        val mafGs = parsePid0110Maf(obdQueue.responseFor("maf")) ?: lastMafGs
+        val intakeC = parsePid010FTemp(obdQueue.responseFor("intake")) ?: lastIntakeTempC
+        val fuelPct = parsePid012FFuelPct(obdQueue.responseFor("fuel"))
+        val railBar = parsePid0123RailBar(obdQueue.responseFor("rail")) ?: lastRailBar
+        val egrPct = parsePid012CEgrPct(obdQueue.responseFor("egr")) ?: lastEgrPct
+        val voltage = parseVoltageResponse(obdQueue.responseFor("voltage")) ?: lastVoltageV
+        val oilTemp = parsePid0105Temp(obdQueue.responseFor("oil")) ?: lastOilTempC
 
-        val sootRaw = sendCommandAndRead("22114F", 250L)
-        val sootPct = ObdParsers.parseSootFromResponse("22114F", sootRaw) ?: lastSootPercent
-
-        val egtRaw = sendCommandAndRead("221182", 250L)
-        val egtC = ObdParsers.parseEgtFromResponse("221182", egtRaw) ?: lastEgtC
-
-        val diffRaw = sendCommandAndRead("22114E", 250L)
-        val diffKpa = ObdParsers.parseDiffPressureFromResponse("22114E", diffRaw)
-
-        val distRaw = sendCommandAndRead("221150", 250L)
-        val distKm = ObdParsers.parseRegenDistanceFromResponse("221150", distRaw)
+        val sootPct = ObdParsers.parseSootFromResponse("22114F", obdQueue.responseFor("soot")) ?: lastSootPercent
+        val egtC = ObdParsers.parseEgtFromResponse("221182", obdQueue.responseFor("egt")) ?: lastEgtC
+        val diffKpa = ObdParsers.parseDiffPressureFromResponse("22114E", obdQueue.responseFor("diff"))
+        val distKm = ObdParsers.parseRegenDistanceFromResponse("221150", obdQueue.responseFor("dist"))
         if (distKm != null) lastDpfDistanceKm = distKm
 
         if (voltage != null && voltage > 7.0) {
