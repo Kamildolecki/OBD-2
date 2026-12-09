@@ -838,6 +838,9 @@ class MainActivity : AppCompatActivity() {
             v<View>("layoutDpfSectionContent")?.let {
                 DiagUiHelpers.setPanelVisibilityAnimated(it, isDpfSectionExpanded)
             }
+            if (isDpfSectionExpanded) {
+                styleDpfBigBar(isDarkThemeActive())
+            }
         }
 
         v<View>("cardDpfSoot")?.setOnClickListener {
@@ -1332,6 +1335,48 @@ class MainActivity : AppCompatActivity() {
             elmOkCount = elmOkCount,
             elmErrCount = elmErrCount
         )
+    }
+
+    private fun styleDpfBigBar(dark: Boolean) {
+        val bar = v<ProgressBar>("dpfBigBar") ?: return
+        val density = resources.displayMetrics.density
+        val targetHeightPx = (24f * density).toInt().coerceAtLeast(20)
+        val lp = bar.layoutParams
+        if (lp != null && lp.height != targetHeightPx) {
+            lp.height = targetHeightPx
+            bar.layoutParams = lp
+        }
+
+        val radiusPx = targetHeightPx / 2f
+        val trackColor = Color.parseColor(if (dark) "#1E293B" else "#E2E8F0")
+        val fillColor = Color.parseColor(if (dark) "#38BDF8" else "#2563EB")
+        val borderColor = Color.parseColor(if (dark) "#475569" else "#94A3B8")
+
+        val bgDrawable = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = radiusPx
+            setColor(trackColor)
+            setStroke((1.2f * density).toInt().coerceAtLeast(1), borderColor)
+        }
+        val fgDrawable = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = radiusPx
+            setColor(fillColor)
+        }
+        val clipFg = ClipDrawable(fgDrawable, Gravity.START, ClipDrawable.HORIZONTAL)
+        val layer = LayerDrawable(arrayOf(bgDrawable, clipFg)).apply {
+            setId(0, android.R.id.background)
+            setId(1, android.R.id.progress)
+        }
+
+        bar.progressTintList = null
+        bar.progressBackgroundTintList = null
+        bar.background = null
+        bar.progressDrawable = layer
+        val cur = bar.progress
+        bar.progress = 0
+        bar.progress = cur
+        bar.requestLayout()
     }
 
     private fun styleOilIntervalBar(dark: Boolean) {
@@ -1961,6 +2006,7 @@ class MainActivity : AppCompatActivity() {
         v<SeekBar>("seekPollInterval")?.let { DiagUiHelpers.styleModernSeekBar(it, accent, dark) }
         v<SeekBar>("seekMafFactor")?.let { DiagUiHelpers.styleModernSeekBar(it, accent, dark) }
         styleBrightGreenSeekBar(v<SeekBar>("seekSoundVolume"), dark)
+        styleDpfBigBar(dark)
         styleOilIntervalBar(dark)
 
         v<TextView>("tvAlertCoolantValue")?.text = "$alertCoolantC °C"
@@ -2558,8 +2604,15 @@ class MainActivity : AppCompatActivity() {
             dpfAdvice.isWarning -> dpfAdvice.headline.removePrefix("⚠️ ").removePrefix("🟠 ")
             else -> "Stan prawidłowy"
         }
-        invokeViewMethod(v<View>("dpfBigBar"), "setProgress", (sootPct ?: 0).toFloat())
-        invokeViewMethod(v<View>("dpfBigBar"), "setPercent", sootPct ?: 0)
+        val barView = v<View>("dpfBigBar")
+        if (barView is ProgressBar) {
+            styleDpfBigBar(dark)
+            barView.max = 100
+            barView.progress = (sootPct ?: 0).coerceIn(0, 100)
+        } else {
+            invokeViewMethod(barView, "setProgress", (sootPct ?: 0).toFloat())
+            invokeViewMethod(barView, "setPercent", sootPct ?: 0)
+        }
         v<TextView>("tvDpfDistanceValue")?.text = lastDpfDistanceKm?.let { "$it km" } ?: "— km"
         v<TextView>("tvDpfTempValue")?.text = egtC?.let { "$it °C" } ?: "— °C"
         v<TextView>("tvDpfDiffValue")?.text =
