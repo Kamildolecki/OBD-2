@@ -11,7 +11,6 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
-import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
@@ -23,6 +22,7 @@ import android.os.SystemClock
 import android.text.InputType
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -744,6 +744,37 @@ class MainActivity : AppCompatActivity() {
         seekBar.thumbTintList = brightGreen
     }
 
+    private fun styleBlueSettingsTab(tabView: View?, dark: Boolean) {
+        if (tabView == null) return
+        applyTintedRoundedSurface(
+            target = tabView,
+            fillHex = if (dark) "#1E3A8A" else "#DBEAFE",
+            strokeHex = if (dark) "#3B82F6" else "#60A5FA",
+            radiusDp = 10f,
+            strokeWidthDp = 1.5f
+        )
+        val titleColor = Color.parseColor(if (dark) "#EFF6FF" else "#1E3A8A")
+        val subtitleColor = Color.parseColor(if (dark) "#BFDBFE" else "#1D4ED8")
+
+        fun tintChildren(group: ViewGroup, isFirstTitle: Boolean) {
+            for (i in 0 until group.childCount) {
+                val child = group.getChildAt(i)
+                when (child) {
+                    is TextView -> {
+                        child.setTextColor(if (isFirstTitle) titleColor else subtitleColor)
+                    }
+                    is ViewGroup -> tintChildren(child, isFirstTitle = false)
+                }
+            }
+        }
+
+        if (tabView is TextView) {
+            tabView.setTextColor(titleColor)
+        } else if (tabView is ViewGroup) {
+            tintChildren(tabView, isFirstTitle = true)
+        }
+    }
+
     private fun updateSoundControlsUi() {
         val dark = isDarkThemeActive()
         val enabled = soundController.soundsEnabled
@@ -1075,15 +1106,9 @@ class MainActivity : AppCompatActivity() {
             strokeHex = if (dark) "#263248" else "#E5E7EB"
         )
 
-        // Nagłówki wsuwanych podgrup w panelu ustawień
+        // Niebieskie zakładki w panelu ustawień
         listOf("btnToggleThemeGroup", "btnToggleSoundGroup", "btnToggleObdAlertsGroup").forEach { id ->
-            applyTintedRoundedSurface(
-                target = v<View>(id),
-                fillHex = if (dark) "#0F172A" else "#F8FAFC",
-                strokeHex = if (dark) "#475569" else "#94A3B8",
-                radiusDp = 10f,
-                strokeWidthDp = 1.2f
-            )
+            styleBlueSettingsTab(v<View>(id), dark)
         }
 
         v<View>("cardCoolant")?.let {
