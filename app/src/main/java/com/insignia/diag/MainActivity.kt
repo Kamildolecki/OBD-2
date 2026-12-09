@@ -780,7 +780,6 @@ class MainActivity : AppCompatActivity() {
         val bgCard = Color.parseColor(if (dark) "#131A2A" else "#FFFFFF")
         val stroke = Color.parseColor(if (dark) "#263248" else "#E5E7EB")
         val textPrimary = Color.parseColor(if (dark) "#F9FAFB" else "#111827")
-        val textSecondary = Color.parseColor(if (dark) "#9CA3AF" else "#6B7280")
         val accent = Color.parseColor(if (dark) "#38BDF8" else "#2563EB")
 
         v<View>("rootLayout")?.setBackgroundColor(bgScreen)
