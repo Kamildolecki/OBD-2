@@ -406,24 +406,24 @@ class MainActivity : AppCompatActivity() {
         obdQueue = DiagObdQueue { cmd, wait -> sendCommandAndRead(cmd, wait) }.apply {
             registerTasks(
                 listOf(
-                    DiagObdQueue.ObdTask("rpm", "010C", 220L, DiagObdQueue.Priority.HIGH, 1),
-                    DiagObdQueue.ObdTask("speed", "010D", 220L, DiagObdQueue.Priority.HIGH, 1),
-                    DiagObdQueue.ObdTask("map", "010B", 220L, DiagObdQueue.Priority.HIGH, 1),
-                    DiagObdQueue.ObdTask("maf", "0110", 220L, DiagObdQueue.Priority.HIGH, 1),
+                    DiagObdQueue.ObdTask("rpm", "010C", 240L, DiagObdQueue.Priority.HIGH, 1),
+                    DiagObdQueue.ObdTask("speed", "010D", 240L, DiagObdQueue.Priority.HIGH, 1),
+                    DiagObdQueue.ObdTask("map", "010B", 240L, DiagObdQueue.Priority.HIGH, 1),
+                    DiagObdQueue.ObdTask("maf", "0110", 240L, DiagObdQueue.Priority.HIGH, 1),
 
-                    DiagObdQueue.ObdTask("coolant", "0105", 240L, DiagObdQueue.Priority.MEDIUM, 3),
-                    DiagObdQueue.ObdTask("intake", "010F", 240L, DiagObdQueue.Priority.MEDIUM, 3),
-                    DiagObdQueue.ObdTask("rail", "0123", 240L, DiagObdQueue.Priority.MEDIUM, 3),
-                    DiagObdQueue.ObdTask("egr", "012C", 240L, DiagObdQueue.Priority.MEDIUM, 3),
-                    DiagObdQueue.ObdTask("egt", "221182", 250L, DiagObdQueue.Priority.MEDIUM, 2),
-                    DiagObdQueue.ObdTask("soot", "22114F", 250L, DiagObdQueue.Priority.MEDIUM, 2),
-                    DiagObdQueue.ObdTask("diff", "22114E", 250L, DiagObdQueue.Priority.MEDIUM, 3),
+                    DiagObdQueue.ObdTask("coolant", "0105", 260L, DiagObdQueue.Priority.MEDIUM, 3),
+                    DiagObdQueue.ObdTask("intake", "010F", 260L, DiagObdQueue.Priority.MEDIUM, 3),
+                    DiagObdQueue.ObdTask("rail", "0123", 260L, DiagObdQueue.Priority.MEDIUM, 3),
+                    DiagObdQueue.ObdTask("egr", "012C", 260L, DiagObdQueue.Priority.MEDIUM, 3),
+                    DiagObdQueue.ObdTask("egt", "221182", 280L, DiagObdQueue.Priority.MEDIUM, 2),
+                    DiagObdQueue.ObdTask("soot", "22114F", 280L, DiagObdQueue.Priority.MEDIUM, 2),
+                    DiagObdQueue.ObdTask("diff", "22114E", 280L, DiagObdQueue.Priority.MEDIUM, 3),
 
-                    DiagObdQueue.ObdTask("fuel", "012F", 240L, DiagObdQueue.Priority.LOW, 10),
-                    DiagObdQueue.ObdTask("baro", "0133", 240L, DiagObdQueue.Priority.LOW, 10),
-                    DiagObdQueue.ObdTask("voltage", "AT RV", 200L, DiagObdQueue.Priority.LOW, 6),
-                    DiagObdQueue.ObdTask("oil", "015C", 240L, DiagObdQueue.Priority.LOW, 6),
-                    DiagObdQueue.ObdTask("dist", "221150", 250L, DiagObdQueue.Priority.LOW, 10)
+                    DiagObdQueue.ObdTask("fuel", "012F", 260L, DiagObdQueue.Priority.LOW, 10),
+                    DiagObdQueue.ObdTask("baro", "0133", 260L, DiagObdQueue.Priority.LOW, 10),
+                    DiagObdQueue.ObdTask("voltage", "AT RV", 220L, DiagObdQueue.Priority.LOW, 6),
+                    DiagObdQueue.ObdTask("oil", "015C", 260L, DiagObdQueue.Priority.LOW, 6),
+                    DiagObdQueue.ObdTask("dist", "221150", 280L, DiagObdQueue.Priority.LOW, 10)
                 )
             )
         }
@@ -704,7 +704,8 @@ class MainActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
             uiScope.launch(Dispatchers.IO) {
-                val oilRaw = sendCommandAndRead("015C", 260L)
+                ensureEngineHeaderActive()
+                val oilRaw = sendCommandAndRead("015C", 280L)
                 val oilTemp = parsePid0105Temp(oilRaw)
                 if (oilTemp != null) lastOilTempC = oilTemp
                 withContext(Dispatchers.Main) {
@@ -799,7 +800,12 @@ class MainActivity : AppCompatActivity() {
         }
 
         v<View>("btnScanModules")?.setOnClickListener {
-            uiScope.launch { modulesScanner.scanAllModules() }
+            uiScope.launch {
+                modulesScanner.scanAllModules()
+                withContext(Dispatchers.IO) {
+                    ensureEngineHeaderActive()
+                }
+            }
         }
 
         v<View>("btnToggleLogsSection")?.setOnClickListener {
@@ -1860,11 +1866,48 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun initElm327Sequence() {
-        val initCmds = listOf("AT Z", "AT E0", "AT L0", "AT S0", "AT SP 0", "AT SH 7E0", "AT CRA 7E8")
-        for (cmd in initCmds) {
-            sendCommandAndRead(cmd, 500L)
-            Thread.sleep(80L)
+        val resetResp = sendCommandAndRead("AT Z", 750L)
+        Thread.sleep(300L)
+        uiScope.launch(Dispatchers.Main) {
+            appendLog("AT INIT AT Z -> $resetResp")
         }
+
+        val baseCmds = listOf(
+            "AT E0" to 300L,
+            "AT L0" to 300L,
+            "AT S0" to 300L,
+            "AT SP 6" to 420L,
+            "AT SH 7E0" to 350L,
+            "AT CRA 7E8" to 350L,
+            "0100" to 600L
+        )
+
+        var protocolOk = false
+        for ((cmd, wait) in baseCmds) {
+            val resp = sendCommandAndRead(cmd, wait)
+            if (cmd == "0100" && resp.contains("4100", true)) {
+                protocolOk = true
+            }
+            uiScope.launch(Dispatchers.Main) {
+                appendLog("AT INIT $cmd -> $resp")
+            }
+            Thread.sleep(70L)
+        }
+
+        if (!protocolOk) {
+            val fallbackResp = sendCommandAndRead("AT SP 0", 450L)
+            val headerResp = sendCommandAndRead("AT SH 7E0", 350L)
+            val craResp = sendCommandAndRead("AT CRA 7E8", 350L)
+            val probeResp = sendCommandAndRead("010C", 550L)
+            uiScope.launch(Dispatchers.Main) {
+                appendLog("AT FALLBACK AT SP 0 -> $fallbackResp | SH -> $headerResp | CRA -> $craResp | 010C -> $probeResp")
+            }
+        }
+    }
+
+    private fun ensureEngineHeaderActive() {
+        sendCommandAndRead("AT SH 7E0", 250L)
+        sendCommandAndRead("AT CRA 7E8", 250L)
     }
 
     private fun startPollingLoop() {
@@ -1880,6 +1923,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun pollLiveTelemetryOnce() {
+        ensureEngineHeaderActive()
         val rtt = obdQueue.executeCycle()
         lastElmRttMs = rtt
         lastElmUpdateMs = SystemClock.elapsedRealtime()
@@ -2273,8 +2317,7 @@ class MainActivity : AppCompatActivity() {
         v<TextView>("tvDtcStatusBanner")?.text = "⏳ Skanowanie kodów błędów DTC (Mode 03 / 07)..."
 
         val found = withContext(Dispatchers.IO) {
-            sendCommandAndRead("AT SH 7E0", 250L)
-            sendCommandAndRead("AT CRA 7E8", 250L)
+            ensureEngineHeaderActive()
             val mode03 = sendCommandAndRead("03", 550L)
             val mode07 = sendCommandAndRead("07", 550L)
             (parseDtcListFromHex(mode03, 0x43) + parseDtcListFromHex(mode07, 0x47)).distinct()
@@ -2373,8 +2416,7 @@ class MainActivity : AppCompatActivity() {
             .setMessage("Spowoduje to wyczyszczenie kodów błędów i zgaszenie kontrolki Check Engine w sterowniku silnika.")
             .setPositiveButton("Kasuj błędy") { _, _ ->
                 uiScope.launch(Dispatchers.IO) {
-                    sendCommandAndRead("AT SH 7E0", 250L)
-                    sendCommandAndRead("AT CRA 7E8", 250L)
+                    ensureEngineHeaderActive()
                     val resp = sendCommandAndRead("04", 650L)
                     withContext(Dispatchers.Main) {
                         detectedDtcCodes = emptyList()
