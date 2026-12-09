@@ -10,7 +10,6 @@ import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -454,6 +453,7 @@ object DpfDiscoveryDialog {
                 appendLine("Data: $ts")
                 appendLine("Profil: ${selectedProfile.title}")
                 appendLine("Trafienia: ${hits.size} / ${queueItems.size}")
+                appendLine("Folder: Documents/InsigniaDiag/${DiagPublicStorageHelper.DPF_SCANNER_FOLDER_NAME}")
                 appendLine("--------------------------------------------------")
                 if (hits.isEmpty()) {
                     appendLine("Lista zaplanowanych komend (${queueItems.size}):")
@@ -507,22 +507,24 @@ object DpfDiscoveryDialog {
         }
 
         fun saveTxtToFile(): File {
-            val dir = context.getExternalFilesDir(null) ?: context.filesDir
+            val dir = DiagPublicStorageHelper.getDpfScannerFolder(context)
             val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
             val outFile = File(dir, "a20dth_scan_${selectedProfile.name.lowercase(Locale.US)}_$stamp.txt")
             val content = buildReportText()
             outFile.writeText(content, Charsets.UTF_8)
+            DiagPublicStorageHelper.notifyFileCreated(context, outFile)
             lastSavedTxtFile = outFile
             lastSharePayloadText = content
             return outFile
         }
 
         fun saveCsvToFile(): File {
-            val dir = context.getExternalFilesDir(null) ?: context.filesDir
+            val dir = DiagPublicStorageHelper.getDpfScannerFolder(context)
             val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
             val outFile = File(dir, "a20dth_scan_${selectedProfile.name.lowercase(Locale.US)}_$stamp.csv")
             val content = buildCsvText()
             outFile.writeText(content, Charsets.UTF_8)
+            DiagPublicStorageHelper.notifyFileCreated(context, outFile)
             lastSavedCsvFile = outFile
             lastSharePayloadText = content
             return outFile
@@ -541,13 +543,13 @@ object DpfDiscoveryDialog {
 
         btnSaveTxt.setOnClickListener {
             val file = saveTxtToFile()
-            tvStatus.text = "Zapisano TXT: ${file.name}"
+            tvStatus.text = "Zapisano TXT: ${file.name} (${DiagPublicStorageHelper.DPF_SCANNER_FOLDER_NAME})"
             onLog("Zapisano raport TXT: ${file.absolutePath}")
         }
 
         btnExportCsv.setOnClickListener {
             val file = saveCsvToFile()
-            tvStatus.text = "Wyeksportowano CSV: ${file.name}"
+            tvStatus.text = "Wyeksportowano CSV: ${file.name} (${DiagPublicStorageHelper.DPF_SCANNER_FOLDER_NAME})"
             onLog("Wyeksportowano raport CSV: ${file.absolutePath}")
         }
 
@@ -611,7 +613,7 @@ object DpfDiscoveryDialog {
                 if (found.isNotEmpty()) {
                     val txtFile = saveTxtToFile()
                     val csvFile = saveCsvToFile()
-                    tvStatus.text = "Gotowe (${found.size} trafień) · TXT + CSV zapisane"
+                    tvStatus.text = "Gotowe (${found.size} trafień) · TXT + CSV w „${DiagPublicStorageHelper.DPF_SCANNER_FOLDER_NAME}”"
                     onLog("Skaner A20DTH zakończony: ${found.size} trafień, zapisano ${txtFile.name} oraz ${csvFile.name}.")
                 } else {
                     tvStatus.text = "Zakończono: brak odpowiedzi z ECU (0 trafień)"
