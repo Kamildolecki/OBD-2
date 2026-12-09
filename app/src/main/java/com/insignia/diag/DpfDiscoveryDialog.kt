@@ -207,21 +207,80 @@ object DpfDiscoveryDialog {
     }
 
     private fun extractHexBytes(raw: String): String {
-        val clean = raw.uppercase(Locale.US).replace(Regex("[^0-9A-F]"), "")
-        if (clean.length < 2) return ""
-        val bytes = ArrayList<String>(clean.length / 2)
-        for (i in 0 until clean.length - 1 step 2) {
-            bytes.add(clean.substring(i, i + 2))
-        }
-        return bytes.joinToString(" ")
+        val tokens = Regex("\\b[0-9A-Fa-f]{2}\\b").findAll(raw).map { it.value.uppercase(Locale.US) }.toList()
+        return tokens.joinToString(" ")
     }
 
-    private fun extractFirstU16(raw: String): String {
-        val clean = raw.uppercase(Locale.US).replace(Regex("[^0-9A-F]"), "")
-        if (clean.length < 8) return ""
-        val b0 = clean.substring(4, 6).toIntOrNull(16) ?: return ""
-        val b1 = clean.substring(6, 8).toIntOrNull(16) ?: return ""
-        return ((b0 * 256) + b1).toString()
+    private fun extractDataPayloadBytes(command: String, raw: String): List<Int> {
+        val tokens = Regex("\\b[0-9A-Fa-f]{2}\\b").findAll(raw).mapNotNull { it.value.toIntOrNull(16) }.toList()
+        if (tokens.isEmpty()) return emptyList()
+
+        val cmdClean = command.uppercase(Locale.US).replace(Regex("[^0-9A-F]"), "")
+        if (cmdClean.startsWith("22") && cmdClean.length >= 6) {
+            val didH = cmdClean.substring(2, 4).toIntOrNull(16)
+            val didL = cmdClean.substring(4, 6).toIntOrNull(16)
+            for (i in 0 until tokens.size - 2) {
+                if (tokens[i] == 0x62 && tokens[i + 1] == didH && tokens[i + 2] == didL) {
+                    return tokens.subList(i + 3, tokens.size)
+                }
+            }
+        }
+        if (cmdClean.startsWith("01") && cmdClean.length >= 4) {
+            val pid = cmdClean.substring(2, 4).toIntOrNull(16)
+            for (i in 0 until tokens.size - 1) {
+                if (tokens[i] == 0x41 && tokens[i + 1] == pid) {
+                    return tokens.subList(i + 2, tokens.size)
+                }
+            }
+        }
+        return tokens
+    }
+
+    private fun extractDataU16(command: String, raw: String): String {
+        val payload = extractDataPayloadBytes(command, raw)
+        if (command.uppercase(Locale.US) == "017A" && payload.size >= 3) {
+            val hi = payload[1].toByte().toInt()
+            val lo = payload[2] and 0xFF
+            return ((hi shl 8) or lo).toString()
+        }
+        if (payload.size >= 2) {
+            return (((payload[0] and 0xFF) shl 8) or (payload[1] and 0xFF)).toString()
+        }
+        if (payload.size == 1) {
+            return (payload[0] and 0xFF).toString()
+        }
+        return ""
+    }
+
+    fun decodeDidHumanSummary(command: String, raw: String): String {
+        val cmd = command.trim().uppercase(Locale.US)
+        val payload = extractDataPayloadBytes(cmd, raw)
+        return when (cmd) {
+            "223275" -> payload.lastOrNull()?.let { "sadza=${it}%" } ?: ""
+            "223276" -> if (payload.size >= 3) {
+                val u24 = ((payload[0] and 0xFF) shl 16) or ((payload[1] and 0xFF) shl 8) or (payload[2] and 0xFF)
+                "od wymiany=${u24} km"
+            } else ""
+            "223277" -> if (payload.size >= 3) {
+                val u24 = ((payload[0] and 0xFF) shl 16) or ((payload[1] and 0xFF) shl 8) or (payload[2] and 0xFF)
+                "od wypalania=${u24} km"
+            } else ""
+            "22303B" -> if (payload.size >= 2) {
+                val rawTemp = (((payload[0] and 0xFF) shl 8) or (payload[1] and 0xFF)) * 0.1
+                "EGT=${"%.1f".format(Locale.US, rawTemp)} °C"
+            } else ""
+            "223047" -> if (payload.size >= 2) {
+                val cnt = (((payload[0] and 0xFF) shl 8) or (payload[1] and 0xFF))
+                "przerwane=$cnt"
+            } else ""
+            "017A" -> if (payload.size >= 3) {
+                val hi = payload[1].toByte().toInt()
+                val lo = payload[2] and 0xFF
+                val diffSigned = (hi shl 8) or lo
+                "różnica=${diffSigned} (${"%.1f".format(Locale.US, diffSigned * 0.1)} kPa)"
+            } else ""
+            else -> ""
+        }
     }
 
     fun show(
@@ -266,7 +325,6 @@ object DpfDiscoveryDialog {
         }
         root.addView(tvDialogTitle)
 
-        // Wybór profilu skanowania (Wszystko / DPF+EGT / Silnik)
         val profileRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             weightSum = 3f
@@ -320,7 +378,6 @@ object DpfDiscoveryDialog {
         headerBox.addView(progressBar)
         root.addView(headerBox)
 
-        // Pierwszy rząd akcji: Start skan | TXT | CSV
         val btnRowTop = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             weightSum = 3f
@@ -357,7 +414,6 @@ object DpfDiscoveryDialog {
         )
         root.addView(btnRowTop)
 
-        // Drugi rząd akcji: Udostępnij ostatni raport
         val btnRowBottom = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, 0, 0, (10f * density).toInt())
@@ -401,6 +457,12 @@ object DpfDiscoveryDialog {
         var lastSavedCsvFile: File? = null
         var lastSharePayloadText: String? = null
         var scanJob: Job? = null
+
+        fun formatHitLine(hit: UniversalDidHit): String {
+            val decoded = decodeDidHumanSummary(hit.command, hit.rawResponse)
+            val suffix = if (decoded.isNotBlank()) " [$decoded]" else ""
+            return "${hit.command} [${hit.label}] -> ${hit.rawResponse}$suffix"
+        }
 
         fun refreshProfileButtons() {
             val map = listOf(
@@ -462,7 +524,7 @@ object DpfDiscoveryDialog {
                     }
                 } else {
                     hits.forEach { hit ->
-                        appendLine("${hit.command} (${hit.label}) => ${hit.rawResponse}")
+                        appendLine(formatHitLine(hit))
                     }
                 }
             }
@@ -471,7 +533,7 @@ object DpfDiscoveryDialog {
         fun buildCsvText(): String {
             val ts = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date())
             return buildString {
-                appendLine("timestamp,profile,command,label,raw_response,hex_bytes,u16")
+                appendLine("timestamp,profile,command,label,raw_response,hex_bytes,u16,decoded")
                 if (hits.isEmpty()) {
                     queueItems.forEach { (cmd, label) ->
                         appendLine(
@@ -482,6 +544,7 @@ object DpfDiscoveryDialog {
                                 csvEscape(label),
                                 csvEscape("PREVIEW_NO_HIT"),
                                 csvEscape(""),
+                                csvEscape(""),
                                 csvEscape("")
                             ).joinToString(",")
                         )
@@ -489,7 +552,8 @@ object DpfDiscoveryDialog {
                 } else {
                     hits.forEach { hit ->
                         val hexBytes = extractHexBytes(hit.rawResponse)
-                        val u16 = extractFirstU16(hit.rawResponse)
+                        val u16 = extractDataU16(hit.command, hit.rawResponse)
+                        val decoded = decodeDidHumanSummary(hit.command, hit.rawResponse)
                         appendLine(
                             listOf(
                                 csvEscape(ts),
@@ -498,7 +562,8 @@ object DpfDiscoveryDialog {
                                 csvEscape(hit.label),
                                 csvEscape(hit.rawResponse),
                                 csvEscape(hexBytes),
-                                csvEscape(u16)
+                                csvEscape(u16),
+                                csvEscape(decoded)
                             ).joinToString(",")
                         )
                     }
@@ -602,9 +667,7 @@ object DpfDiscoveryDialog {
                     progressBar.progress = current
                     if (hit != null) {
                         hits.add(hit)
-                        tvHits.text = hits.joinToString("\n") {
-                            "${it.command} [${it.label}] -> ${it.rawResponse}"
-                        }
+                        tvHits.text = hits.joinToString("\n") { formatHitLine(it) }
                     }
                     tvProgress.text = "Postęp: $current / $totalCount komend · Trafienia: ${hits.size}"
                 }
