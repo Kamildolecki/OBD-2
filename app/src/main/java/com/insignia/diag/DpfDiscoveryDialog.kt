@@ -193,13 +193,11 @@ object DpfDiscoveryDialog {
         }
     }
 
-    private fun tintDialogContainerDark(group: ViewGroup, bgColor: Int) {
-        group.setBackgroundColor(bgColor)
-        for (i in 0 until group.childCount) {
-            val child = group.getChildAt(i)
-            if (child is ViewGroup) {
-                tintDialogContainerDark(child, bgColor)
-            }
+    private fun applySolidBackgroundToAncestors(view: View?, solidColor: Int) {
+        var current: View? = view
+        while (current != null) {
+            current.setBackgroundColor(solidColor)
+            current = current.parent as? View
         }
     }
 
@@ -243,11 +241,12 @@ object DpfDiscoveryDialog {
         val subColor = Color.parseColor(if (dark) "#CBD5E1" else "#475569")
         val accentHex = "#2563EB"
         val accentStrokeHex = if (dark) "#60A5FA" else "#1D4ED8"
-        val secondaryFillHex = if (dark) "#1E293B" else "#F1F5F9"
+        val secondaryFillHex = if (dark) "#1E293B" else "#FFFFFF"
         val secondaryStrokeHex = if (dark) "#64748B" else "#94A3B8"
 
         val density = context.resources.displayMetrics.density
         val pad = (14f * density).toInt()
+        val solidBgColor = Color.parseColor(bgHex)
 
         val scanner = UniversalA20DthScanner(sendRawCommand)
         var selectedProfile = ScanProfile.ALL
@@ -255,8 +254,8 @@ object DpfDiscoveryDialog {
 
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
+            setBackgroundColor(solidBgColor)
             setPadding(pad, pad, pad, (6f * density).toInt())
-            styleBox(this, bgHex, strokeHex, density, 16f)
         }
 
         val tvDialogTitle = TextView(context).apply {
@@ -389,6 +388,7 @@ object DpfDiscoveryDialog {
         hitsBox.addView(tvHits)
 
         val scroll = ScrollView(context).apply {
+            setBackgroundColor(solidBgColor)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 (230f * density).toInt()
@@ -630,20 +630,14 @@ object DpfDiscoveryDialog {
             .create()
 
         dialog.setOnShowListener {
-            val bgParsed = Color.parseColor(bgHex)
             dialog.window?.let { win ->
-                win.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-                win.decorView.setBackgroundColor(Color.TRANSPARENT)
-                (win.decorView.findViewById<View>(android.R.id.content) as? ViewGroup)?.let { contentGroup ->
-                    tintDialogContainerDark(contentGroup, Color.TRANSPARENT)
-                }
+                win.setBackgroundDrawable(ColorDrawable(solidBgColor))
+                win.decorView.setBackgroundColor(solidBgColor)
             }
-            (root.parent as? ViewGroup)?.let { parentGroup ->
-                parentGroup.setBackgroundColor(Color.TRANSPARENT)
-            }
+            applySolidBackgroundToAncestors(root.parent as? View, solidBgColor)
             dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.let { negBtn ->
                 stylePillButton(negBtn, secondaryFillHex, secondaryStrokeHex, textColor, density)
-                (negBtn.parent as? ViewGroup)?.setBackgroundColor(bgParsed)
+                applySolidBackgroundToAncestors(negBtn.parent as? View, solidBgColor)
             }
         }
 
