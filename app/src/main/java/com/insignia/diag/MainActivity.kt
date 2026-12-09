@@ -297,7 +297,10 @@ class MainActivity : AppCompatActivity() {
         )
         notifierAndExport.createNotificationChannels()
 
-        sessionSummaryHelper = DiagSessionSummaryHelper(context = this)
+        sessionSummaryHelper = DiagSessionSummaryHelper(
+            context = this,
+            isDarkTheme = { isDarkThemeActive() }
+        )
         dpfSummaryHelper = DiagDpfSummaryHelper(
             context = this,
             isDarkTheme = { isDarkThemeActive() }
