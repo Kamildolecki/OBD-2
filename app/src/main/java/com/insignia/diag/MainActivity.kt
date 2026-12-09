@@ -877,8 +877,37 @@ class MainActivity : AppCompatActivity() {
             egtC = lastEgtC,
             regenActive = isDpfRegenActive,
             activeElapsedLabel = elapsedLabel,
-            controller = dpfController
+            historyEntries = extractDpfHistoryLines()
         )
+    }
+
+    private fun extractDpfHistoryLines(): List<String> {
+        if (!::dpfController.isInitialized) return emptyList()
+        val rawItems: Any? = runCatching {
+            val field = dpfController.javaClass.declaredFields.firstOrNull { f ->
+                List::class.java.isAssignableFrom(f.type)
+            }
+            if (field != null) {
+                field.isAccessible = true
+                field.get(dpfController)
+            } else {
+                val getter = dpfController.javaClass.methods.firstOrNull { m ->
+                    m.parameterCount == 0 && List::class.java.isAssignableFrom(m.returnType)
+                }
+                getter?.invoke(dpfController)
+            }
+        }.getOrNull()
+
+        val list = rawItems as? List<*> ?: return emptyList()
+        return list.mapNotNull { item ->
+            if (item == null) return@mapNotNull null
+            val formatted = runCatching {
+                item.javaClass.methods.firstOrNull { m ->
+                    m.parameterCount == 0 && m.name in listOf("toSummaryString", "formatLine", "toReadableString")
+                }?.invoke(item)?.toString()
+            }.getOrNull()
+            (formatted ?: item.toString()).trim().takeIf { it.isNotEmpty() }
+        }
     }
 
     private fun buildSessionSnapshot(): DiagSessionSummaryHelper.SessionSnapshot {
