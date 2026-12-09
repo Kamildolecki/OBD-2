@@ -969,6 +969,8 @@ class MainActivity : AppCompatActivity() {
             egtC = lastEgtC,
             regenActive = isDpfRegenActive,
             activeElapsedLabel = elapsedLabel,
+            speedKmh = lastSpeedKmh,
+            rpm = lastRpm,
             historyEntries = extractDpfHistoryLines()
         )
     }
@@ -2116,10 +2118,22 @@ class MainActivity : AppCompatActivity() {
         tripController.updateTripUi()
 
         v<TextView>("tvDpfSootValue")?.text = sootPct?.let { "$it%" } ?: "— %"
+        val dpfAdvice = dpfSummaryHelper.evaluateAssistant(
+            DiagDpfSummaryHelper.DpfSnapshot(
+                sootPct = sootPct,
+                distanceSinceRegenKm = lastDpfDistanceKm,
+                diffPressureKpa = diffKpa,
+                egtC = egtC,
+                regenActive = isDpfRegenActive,
+                activeElapsedLabel = null,
+                speedKmh = speedKmh,
+                rpm = rpm
+            )
+        )
         v<TextView>("tvDpfStateSubtitle")?.text = when {
-            sootPct == null -> "Oczekiwanie na odczyt"
-            sootPct >= 85 -> "Wysokie zapełnienie — zalecana trasa"
-            sootPct >= 60 -> "Umiarkowane zapełnienie"
+            sootPct == null && egtC == null -> "Oczekiwanie na odczyt"
+            isDpfRegenActive -> "🔥 Wypalanie w toku — nie gaś silnika"
+            dpfAdvice.isWarning -> dpfAdvice.headline.removePrefix("⚠️ ").removePrefix("🟠 ")
             else -> "Stan prawidłowy"
         }
         invokeViewMethod(v<View>("dpfBigBar"), "setProgress", (sootPct ?: 0).toFloat())
