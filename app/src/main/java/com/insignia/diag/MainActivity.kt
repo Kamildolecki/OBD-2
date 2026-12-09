@@ -1875,17 +1875,20 @@ class MainActivity : AppCompatActivity() {
         val baseCmds = listOf(
             "AT E0" to 300L,
             "AT L0" to 300L,
-            "AT S0" to 300L,
+            "AT S1" to 300L,
             "AT SP 6" to 420L,
             "AT SH 7E0" to 350L,
             "AT CRA 7E8" to 350L,
-            "0100" to 600L
+            "0100" to 550L,
+            "010C" to 450L,
+            "22114F" to 450L
         )
 
         var protocolOk = false
         for ((cmd, wait) in baseCmds) {
             val resp = sendCommandAndRead(cmd, wait)
-            if (cmd == "0100" && resp.contains("4100", true)) {
+            val clean = resp.uppercase(Locale.US).replace(Regex("[^0-9A-F]"), "")
+            if (cmd == "0100" && clean.contains("4100")) {
                 protocolOk = true
             }
             uiScope.launch(Dispatchers.Main) {
@@ -1991,55 +1994,73 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun extractHexBytesAfter(raw: String, serviceHex: String, pidHex: String, count: Int): List<Int>? {
+        val cleanHex = raw.uppercase(Locale.US)
+            .replace(Regex("[^0-9A-F]"), "")
+        val needle = (serviceHex + pidHex).uppercase(Locale.US)
+        val idx = cleanHex.indexOf(needle)
+        if (idx < 0) return null
+        val start = idx + needle.length
+        val neededChars = count * 2
+        if (start + neededChars > cleanHex.length) return null
+        val out = ArrayList<Int>(count)
+        for (i in 0 until count) {
+            val byteStr = cleanHex.substring(start + i * 2, start + i * 2 + 2)
+            out.add(byteStr.toIntOrNull(16) ?: return null)
+        }
+        return out
+    }
+
     private fun parsePid010CRpm(raw: String): Double? {
-        val b = ObdParsers.parsePidBytes(raw, 0x41, 0x0C, 2) ?: return null
+        val b = extractHexBytesAfter(raw, "41", "0C", 2) ?: return null
         return ((b[0] * 256) + b[1]) / 4.0
     }
 
     private fun parsePid010DSpeed(raw: String): Int? {
-        val b = ObdParsers.parsePidBytes(raw, 0x41, 0x0D, 1) ?: return null
+        val b = extractHexBytesAfter(raw, "41", "0D", 1) ?: return null
         return b[0]
     }
 
     private fun parsePid0105Temp(raw: String): Int? {
-        val pid = if (raw.contains("41 5C", true) || raw.contains("415C", true)) 0x5C else 0x05
-        val b = ObdParsers.parsePidBytes(raw, 0x41, pid, 1) ?: return null
+        val cleanHex = raw.uppercase(Locale.US).replace(Regex("[^0-9A-F]"), "")
+        val pid = if (cleanHex.contains("415C")) "5C" else "05"
+        val b = extractHexBytesAfter(raw, "41", pid, 1) ?: return null
         return b[0] - 40
     }
 
     private fun parsePid010BKpa(raw: String): Int? {
-        val b = ObdParsers.parsePidBytes(raw, 0x41, 0x0B, 1) ?: return null
+        val b = extractHexBytesAfter(raw, "41", "0B", 1) ?: return null
         return b[0]
     }
 
     private fun parsePid0133Kpa(raw: String): Int? {
-        val b = ObdParsers.parsePidBytes(raw, 0x41, 0x33, 1) ?: return null
+        val b = extractHexBytesAfter(raw, "41", "33", 1) ?: return null
         return b[0]
     }
 
     private fun parsePid0110Maf(raw: String): Double? {
-        val b = ObdParsers.parsePidBytes(raw, 0x41, 0x10, 2) ?: return null
+        val b = extractHexBytesAfter(raw, "41", "10", 2) ?: return null
         return ((b[0] * 256) + b[1]) / 100.0
     }
 
     private fun parsePid010FTemp(raw: String): Int? {
-        val b = ObdParsers.parsePidBytes(raw, 0x41, 0x0F, 1) ?: return null
+        val b = extractHexBytesAfter(raw, "41", "0F", 1) ?: return null
         return b[0] - 40
     }
 
     private fun parsePid012FFuelPct(raw: String): Double? {
-        val b = ObdParsers.parsePidBytes(raw, 0x41, 0x2F, 1) ?: return null
+        val b = extractHexBytesAfter(raw, "41", "2F", 1) ?: return null
         return (b[0] * 100.0) / 255.0
     }
 
     private fun parsePid0123RailBar(raw: String): Double? {
-        val b = ObdParsers.parsePidBytes(raw, 0x41, 0x23, 2) ?: return null
+        val b = extractHexBytesAfter(raw, "41", "23", 2) ?: return null
         val kpa = ((b[0] * 256) + b[1]) * 10.0
         return kpa / 100.0
     }
 
     private fun parsePid012CEgrPct(raw: String): Double? {
-        val b = ObdParsers.parsePidBytes(raw, 0x41, 0x2C, 1) ?: return null
+        val b = extractHexBytesAfter(raw, "41", "2C", 1) ?: return null
         return (b[0] * 100.0) / 255.0
     }
 
@@ -2342,24 +2363,25 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun parseDtcListFromHex(raw: String, expectedHeaderByte: Int): List<String> {
-        val tokens = raw.uppercase(Locale.US)
-            .replace("\r", " ")
-            .replace("\n", " ")
-            .split(Regex("\\s+"))
-            .filter { it.matches(Regex("[0-9A-F]{2}")) }
-            .map { it.toInt(16) }
+        val cleanHex = raw.uppercase(Locale.US).replace(Regex("[^0-9A-F]"), "")
+        val headerHex = String.format(Locale.US, "%02X", expectedHeaderByte)
+        val idx = cleanHex.indexOf(headerHex)
+        if (idx < 0) return emptyList()
 
-        val idx = tokens.indexOf(expectedHeaderByte)
-        if (idx < 0 || idx + 1 >= tokens.size) return emptyList()
+        val payloadHex = cleanHex.substring(idx + 2)
+        val bytes = mutableListOf<Int>()
+        for (i in 0 until payloadHex.length - 1 step 2) {
+            payloadHex.substring(i, i + 2).toIntOrNull(16)?.let { bytes.add(it) }
+        }
 
         val result = mutableListOf<String>()
-        var i = idx + 1
-        if ((tokens.size - i) % 2 == 1) {
+        var i = 0
+        if (bytes.size % 2 == 1) {
             i += 1
         }
-        while (i + 1 < tokens.size) {
-            val b1 = tokens[i]
-            val b2 = tokens[i + 1]
+        while (i + 1 < bytes.size) {
+            val b1 = bytes[i]
+            val b2 = bytes[i + 1]
             i += 2
             if (b1 == 0 && b2 == 0) continue
             val prefix = when ((b1 shr 6) and 0x03) {
