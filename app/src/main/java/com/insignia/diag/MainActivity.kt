@@ -191,6 +191,30 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun updateGaugeVisual(
+        gaugeView: View?,
+        value: Float,
+        minValue: Float,
+        maxValue: Float,
+        dark: Boolean
+    ) {
+        if (gaugeView == null) return
+        val clamped = value.coerceIn(minValue, maxValue)
+        val pct = if (maxValue > minValue) {
+            ((clamped - minValue) / (maxValue - minValue)) * 100f
+        } else {
+            0f
+        }.coerceIn(0f, 100f)
+
+        invokeViewMethod(gaugeView, "setDarkMode", dark)
+        invokeViewMethod(gaugeView, "setRange", minValue, maxValue)
+        invokeViewMethod(gaugeView, "setMaxValue", maxValue)
+        invokeViewMethod(gaugeView, "setProgress", pct)
+        invokeViewMethod(gaugeView, "setValue", clamped, maxValue)
+        invokeViewMethod(gaugeView, "setValue", clamped)
+        gaugeView.invalidate()
+    }
+
     private val requestBtPermissionsLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { grants ->
@@ -745,15 +769,18 @@ class MainActivity : AppCompatActivity() {
             bar.layoutParams = lp
         }
 
+        val trackFillColor = Color.parseColor(if (dark) "#1E293B" else "#CBD5E1")
+        val progressFillColor = Color.parseColor(if (dark) "#38BDF8" else "#0284C7")
+        val borderColor = Color.parseColor(if (dark) "#64748B" else "#475569")
+
         val trackBg = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = 10f * density
-            setColor(Color.parseColor(if (dark) "#1E293B" else "#E2E8F0"))
-            setStroke((1.5f * density).toInt().coerceAtLeast(1), Color.parseColor(if (dark) "#475569" else "#94A3B8"))
+            setColor(trackFillColor)
+            setStroke((1.5f * density).toInt().coerceAtLeast(1), borderColor)
         }
-        val fillColor = Color.parseColor(if (dark) "#38BDF8" else "#0284C7")
-        bar.progressBackgroundTintList = ColorStateList.valueOf(Color.parseColor(if (dark) "#1E293B" else "#E2E8F0"))
-        bar.progressTintList = ColorStateList.valueOf(fillColor)
+        bar.progressBackgroundTintList = ColorStateList.valueOf(trackFillColor)
+        bar.progressTintList = ColorStateList.valueOf(progressFillColor)
         bar.background = trackBg
         bar.requestLayout()
     }
@@ -850,7 +877,6 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
-        // Jednolita, wyraźna ramka na każdym kafelku jak w kafelkach temperatury
         listOf(
             "cardRpm", "cardSpeed",
             "cardTurbo", "cardVoltage", "cardFuelTank", "cardIntakeTemp",
@@ -867,7 +893,6 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
-        // Ponowne nałożenie ramki termicznej dla płynu i oleju, aby zachowały własny akcent kolorystyczny
         v<View>("cardCoolant")?.let {
             DiagUiHelpers.applyThermalAccentToCard(
                 it,
@@ -913,6 +938,27 @@ class MainActivity : AppCompatActivity() {
             v<TextView>(id)?.setTextColor(subColor)
         }
 
+        // Belka "HISTORIA TRAS (OSTATNIE 20)" — wyraźny kontrast w trybie jasnym i ciemnym
+        v<View>("btnToggleTripHistory")?.let { histBanner ->
+            applyTintedRoundedSurface(
+                target = histBanner,
+                fillHex = if (dark) "#1E293B" else "#F1F5F9",
+                strokeHex = if (dark) "#475569" else "#94A3B8",
+                radiusDp = 10f,
+                strokeWidthDp = 1.2f
+            )
+            if (histBanner is TextView) {
+                histBanner.setTextColor(valueColor)
+            } else if (histBanner is ViewGroup) {
+                for (i in 0 until histBanner.childCount) {
+                    val child = histBanner.getChildAt(i)
+                    if (child is TextView) {
+                        child.setTextColor(valueColor)
+                    }
+                }
+            }
+        }
+
         v<TextView>("tvSelectedBtDevice")?.apply {
             setTextColor(valueColor)
             applyTintedRoundedSurface(
@@ -937,7 +983,6 @@ class MainActivity : AppCompatActivity() {
         listOf(
             "btnSaveTrip",
             "btnResetTrip",
-            "btnToggleTripHistory",
             "btnScanDtc",
             "btnClearDtc"
         ).forEach { id ->
@@ -954,6 +999,21 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+
+        updateGaugeVisual(
+            gaugeView = v<View>("gaugeRpm"),
+            value = lastRpm.toFloat(),
+            minValue = 0f,
+            maxValue = 5000f,
+            dark = dark
+        )
+        updateGaugeVisual(
+            gaugeView = v<View>("gaugeSpeed"),
+            value = lastSpeedKmh.toFloat(),
+            minValue = 0f,
+            maxValue = 260f,
+            dark = dark
+        )
     }
 
     private fun updateSoundControlsUi() {
@@ -1706,13 +1766,23 @@ class MainActivity : AppCompatActivity() {
         v<TextView>("tvRpmValue")?.text = rpm.toInt().toString()
         v<TextView>("tvRpmSub")?.text =
             "OBR./MIN ×1000: ${"%.1f".format(rpm / 1000.0).replace('.', ',')}"
-        invokeViewMethod(v<View>("gaugeRpm"), "setProgress", ((rpm / 5000.0) * 100.0).toFloat().coerceIn(0f, 100f))
-        invokeViewMethod(v<View>("gaugeRpm"), "setValue", rpm.toFloat(), 5000f)
+        updateGaugeVisual(
+            gaugeView = v<View>("gaugeRpm"),
+            value = rpm.toFloat(),
+            minValue = 0f,
+            maxValue = 5000f,
+            dark = dark
+        )
 
         v<TextView>("tvSpeedValue")?.text = speedKmh.toString()
         v<TextView>("tvGearBadge")?.text = estimateGear(rpm, speedKmh)
-        invokeViewMethod(v<View>("gaugeSpeed"), "setProgress", ((speedKmh / 260.0) * 100.0).toFloat().coerceIn(0f, 100f))
-        invokeViewMethod(v<View>("gaugeSpeed"), "setValue", speedKmh.toFloat(), 260f)
+        updateGaugeVisual(
+            gaugeView = v<View>("gaugeSpeed"),
+            value = speedKmh.toFloat(),
+            minValue = 0f,
+            maxValue = 260f,
+            dark = dark
+        )
 
         v<TextView>("tvCoolantValue")?.text = coolantC?.let { "$it °C" } ?: "— °C"
         v<View>("cardCoolant")?.let {
