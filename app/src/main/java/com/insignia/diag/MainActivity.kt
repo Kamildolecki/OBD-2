@@ -20,6 +20,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.text.InputType
+import android.view.KeyEvent
 import android.view.View
 import android.widget.Button
 import android.widget.EditText
@@ -36,6 +37,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
@@ -65,6 +67,7 @@ class MainActivity : AppCompatActivity() {
         private const val PREF_ALERT_EGT = "alert_egt_c"
         private const val PREF_ALERT_VOLTAGE = "alert_voltage_v"
         private const val PREF_CHART_STYLE = "chart_style_mode"
+        private const val PREF_SOUND_VOLUME = "sound_volume_pct"
 
         private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
     }
@@ -119,9 +122,14 @@ class MainActivity : AppCompatActivity() {
     private var alertEgtC: Int = 680
     private var alertVoltageMin: Double = 13.5
     private var chartStyleMode: Int = 0
+    private var soundVolumePct: Int = 100
 
-    // Stany rozwijanych sekcji
+    // Stany rozwijanych sekcji i podgrup ustawień
     private var isSettingsExpanded = false
+    private var isThemeGroupExpanded = true
+    private var isSoundGroupExpanded = true
+    private var isObdAlertsGroupExpanded = false
+
     private var isTripSectionExpanded = false
     private var isOilSectionExpanded = false
     private var isDpfSectionExpanded = false
@@ -130,13 +138,11 @@ class MainActivity : AppCompatActivity() {
     private var isLogsSectionExpanded = false
     private var isAllModulesTabSelected = false
 
-    // Wykresy na żywo (bufor 100 próbek na każdą metrykę)
     private var selectedChartMetric: ChartMetric = ChartMetric.SPEED
     private val metricHistoryMap = mutableMapOf<ChartMetric, ArrayDeque<Float>>().apply {
         ChartMetric.values().forEach { put(it, ArrayDeque()) }
     }
 
-    // Ostatnie wartości telemetryczne
     private var lastCoolantC: Int? = null
     private var lastOilTempC: Int? = null
     private var lastOilLifePct: Int? = null
@@ -152,13 +158,11 @@ class MainActivity : AppCompatActivity() {
     private var lastEgrPct: Double? = null
     private var lastIntakeTempC: Int? = null
 
-    // Statystyki ELM327 i DTC
     private var lastElmRttMs: Long? = null
     private var elmOkCount: Int = 0
     private var elmErrCount: Int = 0
     private var detectedDtcCodes: List<String> = emptyList()
 
-    // Stan aktywnego wypalania DPF
     private var isDpfRegenActive = false
     private var dpfRegenStartMs: Long? = null
     private var dpfRegenStartTimestamp: String? = null
@@ -166,7 +170,6 @@ class MainActivity : AppCompatActivity() {
     private var dpfRegenMaxEgt: Int? = null
     private var dpfRegenDistanceKm: Int? = null
 
-    // Anty-spam alertów dźwiękowych
     private var lastAlertCoolantMs: Long = 0L
     private var lastAlertOilMs: Long = 0L
     private var lastAlertEgtMs: Long = 0L
@@ -288,6 +291,17 @@ class MainActivity : AppCompatActivity() {
         runSplashLoadingAndShowMain()
     }
 
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
+            val delta = if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) 5 else -5
+            soundVolumePct = (soundVolumePct + delta).coerceIn(0, 100)
+            savePreferences()
+            v<SeekBar>("seekSoundVolume")?.progress = soundVolumePct
+            updateSoundControlsUi()
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
     private fun runSplashLoadingAndShowMain() {
         val splashOverlay = v<View>("layoutSplashOverlay") ?: return
         val splashStatus = v<TextView>("tvSplashStatus")
@@ -340,6 +354,7 @@ class MainActivity : AppCompatActivity() {
         alertEgtC = prefs.getInt(PREF_ALERT_EGT, 680).coerceIn(500, 900)
         alertVoltageMin = prefs.getFloat(PREF_ALERT_VOLTAGE, 13.5f).toDouble().coerceIn(11.5, 14.5)
         chartStyleMode = prefs.getInt(PREF_CHART_STYLE, 0).coerceIn(0, 1)
+        soundVolumePct = prefs.getInt(PREF_SOUND_VOLUME, 100).coerceIn(0, 100)
     }
 
     private fun savePreferences() {
@@ -356,30 +371,44 @@ class MainActivity : AppCompatActivity() {
             .putInt(PREF_ALERT_EGT, alertEgtC)
             .putFloat(PREF_ALERT_VOLTAGE, alertVoltageMin.toFloat())
             .putInt(PREF_CHART_STYLE, chartStyleMode)
+            .putInt(PREF_SOUND_VOLUME, soundVolumePct)
             .apply()
+    }
+
+    private fun isAutoDaytimeNow(): Boolean {
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        return hour in 6..18
     }
 
     private fun isDarkThemeActive(): Boolean {
         return when (themeMode) {
             ThemeMode.DARK -> true
             ThemeMode.LIGHT -> false
-            ThemeMode.AUTO -> {
-                val nightMask = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
-                nightMask == Configuration.UI_MODE_NIGHT_YES
-            }
+            ThemeMode.AUTO -> !isAutoDaytimeNow()
         }
     }
 
     private fun updateSelectedDeviceLabel() {
         val label = when {
             !selectedDeviceName.isNullOrBlank() && !selectedDeviceAddress.isNullOrBlank() ->
-                "Adapter: $selectedDeviceName ($selectedDeviceAddress)"
+                "Ostatnie: ${selectedDeviceName} ▾"
             !selectedDeviceAddress.isNullOrBlank() ->
-                "Adapter: $selectedDeviceAddress"
+                "Ostatnie: $selectedDeviceAddress ▾"
             else ->
-                "Adapter: nie wybrano"
+                "Ostatnie: brak ▾"
         }
         v<TextView>("tvSelectedBtDevice")?.text = label
+    }
+
+    private fun disconnectBluetoothManual() {
+        manualDisconnect = true
+        reconnectJob?.cancel()
+        pollJob?.cancel()
+        tripController.finalizeCurrentTripIfNeeded("rozłączenie ręczne")
+        closeSocketQuietly()
+        updateConnectionUi(connected = false, statusLabel = "Rozłączono")
+        soundController.play(SoundEvent.BT_DISCONNECTED)
+        appendLog("Rozłączono z ELM327.")
     }
 
     private fun setupUiInteractions() {
@@ -392,21 +421,44 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        // Wsuwane podgrupy w Ustawieniach
+        v<View>("btnToggleThemeGroup")?.setOnClickListener {
+            isThemeGroupExpanded = !isThemeGroupExpanded
+            v<TextView>("tvThemeGroupArrow")?.text = if (isThemeGroupExpanded) "▲" else "▼"
+            v<View>("layoutThemeGroupContent")?.let {
+                DiagUiHelpers.setPanelVisibilityAnimated(it, isThemeGroupExpanded)
+            }
+        }
+
+        v<View>("btnToggleSoundGroup")?.setOnClickListener {
+            isSoundGroupExpanded = !isSoundGroupExpanded
+            v<TextView>("tvSoundGroupArrow")?.text = if (isSoundGroupExpanded) "▲" else "▼"
+            v<View>("layoutSoundGroupContent")?.let {
+                DiagUiHelpers.setPanelVisibilityAnimated(it, isSoundGroupExpanded)
+            }
+        }
+
+        v<View>("btnToggleObdAlertsGroup")?.setOnClickListener {
+            isObdAlertsGroupExpanded = !isObdAlertsGroupExpanded
+            v<TextView>("tvObdAlertsGroupArrow")?.text = if (isObdAlertsGroupExpanded) "▲" else "▼"
+            v<View>("layoutObdAlertsGroupContent")?.let {
+                DiagUiHelpers.setPanelVisibilityAnimated(it, isObdAlertsGroupExpanded)
+            }
+        }
+
         v<View>("btnSelectBtDevice")?.setOnClickListener { showBluetoothDevicePicker() }
+        v<View>("tvSelectedBtDevice")?.setOnClickListener { showBluetoothDevicePicker() }
 
         v<Button>("btnConnectBt")?.setOnClickListener {
             if (isConnected) {
-                manualDisconnect = true
-                reconnectJob?.cancel()
-                pollJob?.cancel()
-                tripController.finalizeCurrentTripIfNeeded("rozłączenie ręczne")
-                closeSocketQuietly()
-                updateConnectionUi(connected = false, statusLabel = "Rozłączono")
-                soundController.play(SoundEvent.BT_DISCONNECTED)
-                appendLog("Rozłączono z ELM327.")
+                disconnectBluetoothManual()
             } else {
                 ensureBluetoothPermissionsIfNeeded(autoConnectAfterGrant = true)
             }
+        }
+
+        v<Button>("btnDisconnectBtQuick")?.setOnClickListener {
+            disconnectBluetoothManual()
         }
 
         v<View>("btnToggleTripSection")?.setOnClickListener {
@@ -602,6 +654,22 @@ class MainActivity : AppCompatActivity() {
         v<TextView>("tvMafFactorValue")?.text =
             "%.2f".format(dieselMafFuelFactor).replace('.', ',')
 
+        v<SeekBar>("seekSoundVolume")?.apply {
+            max = 100
+            progress = soundVolumePct
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    soundVolumePct = progress.coerceIn(0, 100)
+                    updateSoundControlsUi()
+                }
+
+                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                    savePreferences()
+                }
+            })
+        }
+
         v<View>("tvAlertCoolantValue")?.setOnClickListener {
             showNumberInputDialog("Próg temperatury płynu (°C)", alertCoolantC.toString(), false) { raw ->
                 raw.toIntOrNull()?.coerceIn(80, 130)?.let {
@@ -642,10 +710,17 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        v<Button>("btnMuteSound")?.setOnClickListener {
+            soundController.setEnabledState(false, ensureVolumeIfEnabling = false)
+            updateSoundControlsUi()
+            updateThemeButtonsUi()
+        }
+
         v<Button>("btnToggleSoundAlerts")?.setOnClickListener {
             val nextEnabled = !soundController.soundsEnabled
             soundController.setEnabledState(nextEnabled, ensureVolumeIfEnabling = true)
-            applyThemeNow()
+            updateSoundControlsUi()
+            updateThemeButtonsUi()
             if (soundController.soundsEnabled) {
                 soundController.play(SoundEvent.BT_CONNECTED)
             }
@@ -655,6 +730,58 @@ class MainActivity : AppCompatActivity() {
             chartStyleMode = if (chartStyleMode == 0) 1 else 0
             savePreferences()
             applyThemeNow()
+        }
+    }
+
+    private fun updateSoundControlsUi() {
+        val dark = isDarkThemeActive()
+        val enabled = soundController.soundsEnabled
+        val activeBlue = Color.parseColor(if (dark) "#2563EB" else "#1D4ED8")
+        val inactiveBg = Color.parseColor(if (dark) "#1E293B" else "#E5E7EB")
+        val inactiveText = Color.parseColor(if (dark) "#CBD5E1" else "#374151")
+
+        v<TextView>("tvSoundSummarySub")?.text =
+            if (enabled) "Dźwięk · Głośność: $soundVolumePct%" else "Wyciszono · Głośność: $soundVolumePct%"
+        v<TextView>("tvSoundVolumeLabel")?.text = "Głośność dźwięków: $soundVolumePct%"
+
+        v<Button>("btnMuteSound")?.apply {
+            setBackgroundColor(if (!enabled) activeBlue else inactiveBg)
+            setTextColor(if (!enabled) Color.WHITE else inactiveText)
+        }
+        v<Button>("btnToggleSoundAlerts")?.apply {
+            setBackgroundColor(if (enabled) activeBlue else inactiveBg)
+            setTextColor(if (enabled) Color.WHITE else inactiveText)
+        }
+    }
+
+    private fun updateThemeButtonsUi() {
+        val dark = isDarkThemeActive()
+        val activeBlue = Color.parseColor(if (dark) "#2563EB" else "#1D4ED8")
+        val inactiveBg = Color.parseColor(if (dark) "#1E293B" else "#E5E7EB")
+        val inactiveText = Color.parseColor(if (dark) "#CBD5E1" else "#374151")
+
+        val dayNightText = if (isAutoDaytimeNow()) "Dzień" else "Noc"
+        v<TextView>("tvThemeScheduleHint")?.text =
+            "Tryb: ${when (themeMode) {
+                ThemeMode.AUTO -> "Auto ($dayNightText)"
+                ThemeMode.LIGHT -> "Jasny"
+                ThemeMode.DARK -> "Ciemny"
+            }} · Auto: dzień 06:00–19:00, noc 19:00–06:00"
+
+        v<Button>("btnThemeLight")?.apply {
+            val sel = themeMode == ThemeMode.LIGHT
+            setBackgroundColor(if (sel) activeBlue else inactiveBg)
+            setTextColor(if (sel) Color.WHITE else inactiveText)
+        }
+        v<Button>("btnThemeDark")?.apply {
+            val sel = themeMode == ThemeMode.DARK
+            setBackgroundColor(if (sel) activeBlue else inactiveBg)
+            setTextColor(if (sel) Color.WHITE else inactiveText)
+        }
+        v<Button>("btnThemeAuto")?.apply {
+            val sel = themeMode == ThemeMode.AUTO
+            setBackgroundColor(if (sel) activeBlue else inactiveBg)
+            setTextColor(if (sel) Color.WHITE else inactiveText)
         }
     }
 
@@ -806,11 +933,11 @@ class MainActivity : AppCompatActivity() {
 
         v<TextView>("tvAppTitle")?.setTextColor(textPrimary)
         v<TextView>("tvHeaderClock")?.setTextColor(accent)
-        v<TextView>("tvSettingsToggleLabel")?.setTextColor(textPrimary)
         v<TextView>("tvPollIntervalValue")?.setTextColor(textPrimary)
         v<TextView>("tvMafFactorValue")?.setTextColor(textPrimary)
         v<TextView>("tvRawLog")?.setTextColor(textPrimary)
         v<TextView>("tvModulesSummary")?.setTextColor(textPrimary)
+        v<TextView>("tvSoundVolumeLabel")?.setTextColor(textPrimary)
 
         listOf(
             "cardHeader", "layoutSettingsPanel", "cardRpm", "cardSpeed",
@@ -820,10 +947,12 @@ class MainActivity : AppCompatActivity() {
             "cardDpfTemp", "cardDpfDiff", "layoutChartsSectionContent",
             "layoutModulesSectionContent", "layoutLogsSectionContent"
         ).forEach { name ->
-            v<View>(name)?.let { DiagUiHelpers.styleRoundedCard(it, Color.parseColor(bgCard), Color.parseColor(stroke), radiusDp = 16f) }
+            v<View>(name)?.let {
+                DiagUiHelpers.styleRoundedCard(it, Color.parseColor(bgCard), Color.parseColor(stroke), radiusDp = 16f)
+            }
         }
 
-        // Kolory pastelowe / akcentowe dla przycisków rozwijanych grup (jak na zrzucie)
+        // Kolory rozwijanych grup na stronie głównej
         applyTintedRoundedSurface(
             target = v<View>("btnToggleDpfSection"),
             fillHex = if (dark) "#0F2942" else "#E0F2FE",
@@ -855,6 +984,17 @@ class MainActivity : AppCompatActivity() {
             strokeHex = if (dark) "#263248" else "#E5E7EB"
         )
 
+        // Nagłówki wsuwanych podgrup w panelu ustawień
+        listOf("btnToggleThemeGroup", "btnToggleSoundGroup", "btnToggleObdAlertsGroup").forEach { id ->
+            applyTintedRoundedSurface(
+                target = v<View>(id),
+                fillHex = if (dark) "#1A2438" else "#F8FAFC",
+                strokeHex = if (dark) "#2E3E5C" else "#E2E8F0",
+                radiusDp = 10f,
+                strokeWidthDp = 1f
+            )
+        }
+
         v<View>("cardCoolant")?.let {
             DiagUiHelpers.applyThermalAccentToCard(
                 it,
@@ -872,6 +1012,7 @@ class MainActivity : AppCompatActivity() {
 
         v<SeekBar>("seekPollInterval")?.let { DiagUiHelpers.styleModernSeekBar(it, accent, dark) }
         v<SeekBar>("seekMafFactor")?.let { DiagUiHelpers.styleModernSeekBar(it, accent, dark) }
+        v<SeekBar>("seekSoundVolume")?.let { DiagUiHelpers.styleModernSeekBar(it, Color.parseColor("#0D9488"), dark) }
 
         v<TextView>("tvAlertCoolantValue")?.text = "$alertCoolantC °C"
         v<TextView>("tvAlertOilValue")?.text = "$alertOilC °C"
@@ -879,11 +1020,11 @@ class MainActivity : AppCompatActivity() {
         v<TextView>("tvAlertVoltageValue")?.text =
             "${"%.1f".format(alertVoltageMin).replace('.', ',')} V"
 
-        v<Button>("btnToggleSoundAlerts")?.text =
-            if (soundController.soundsEnabled) "Dźwięki alertów: WŁ." else "Dźwięki alertów: WYŁ."
         v<Button>("btnToggleChartStyle")?.text =
             if (chartStyleMode == 0) "Wykresy: Linia" else "Wykresy: Słupek"
 
+        updateThemeButtonsUi()
+        updateSoundControlsUi()
         updateDiagnosticsSubTabUi()
         updateChartChipStyles()
         refreshSelectedChartView()
@@ -1628,7 +1769,15 @@ class MainActivity : AppCompatActivity() {
             text = "● $statusLabel · $modeLabel · $dayNightLabel"
             setTextColor(Color.parseColor(if (connected) "#16A34A" else "#2563EB"))
         }
-        v<Button>("btnConnectBt")?.text = if (connected) "Rozłącz" else "Połącz"
+        v<TextView>("tvBtPanelStatus")?.apply {
+            text = "● $statusLabel"
+            setTextColor(Color.parseColor(if (connected) "#16A34A" else "#DC2626"))
+            setBackgroundColor(Color.parseColor(if (connected) "#DCFCE7" else "#FEF2F2"))
+        }
+        v<TextView>("tvDayNightBadge")?.text =
+            if (isAutoDaytimeNow()) "☀️ Auto (Dzień)" else "🌙 Auto (Noc)"
+
+        v<Button>("btnConnectBt")?.text = if (connected) "• POŁĄCZONO" else "• POŁĄCZ BT"
         v<Button>("btnScanModules")?.isEnabled = connected && !modulesScanner.isScanningModules
 
         notifierAndExport.updateLiveConnectionNotification(
