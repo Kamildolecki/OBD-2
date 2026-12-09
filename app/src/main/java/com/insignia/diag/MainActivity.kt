@@ -99,6 +99,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var obdQueue: DiagObdQueue
     private lateinit var logHelper: DiagObdLogHelper
     private lateinit var sessionSummaryHelper: DiagSessionSummaryHelper
+    private lateinit var dpfSummaryHelper: DiagDpfSummaryHelper
 
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val clockHandler = Handler(Looper.getMainLooper())
@@ -161,6 +162,7 @@ class MainActivity : AppCompatActivity() {
     private var lastMafGs: Double? = null
     private var lastSootPercent: Int? = null
     private var lastDpfDistanceKm: Int? = null
+    private var lastDpfDiffKpa: Int? = null
     private var lastRailBar: Double? = null
     private var lastEgrPct: Double? = null
     private var lastIntakeTempC: Int? = null
@@ -295,6 +297,7 @@ class MainActivity : AppCompatActivity() {
         notifierAndExport.createNotificationChannels()
 
         sessionSummaryHelper = DiagSessionSummaryHelper(context = this)
+        dpfSummaryHelper = DiagDpfSummaryHelper(context = this)
 
         soundController = DiagSoundController(
             context = this,
@@ -634,6 +637,14 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        v<View>("cardDpfSoot")?.setOnClickListener {
+            dpfSummaryHelper.showSummaryDialog(buildDpfSnapshot())
+        }
+
+        v<View>("cardDpfRegen")?.setOnClickListener {
+            dpfSummaryHelper.showSummaryDialog(buildDpfSnapshot())
+        }
+
         v<View>("btnToggleChartsSection")?.setOnClickListener {
             isChartsSectionExpanded = !isChartsSectionExpanded
             v<TextView>("tvChartsToggleArrow")?.text = if (isChartsSectionExpanded) "▲" else "▼"
@@ -850,6 +861,24 @@ class MainActivity : AppCompatActivity() {
             savePreferences()
             applyThemeNow()
         }
+    }
+
+    private fun buildDpfSnapshot(): DiagDpfSummaryHelper.DpfSnapshot {
+        val elapsedLabel = if (isDpfRegenActive && dpfRegenStartMs != null) {
+            val sec = ((SystemClock.elapsedRealtime() - dpfRegenStartMs!!) / 1000L).coerceAtLeast(0L)
+            notifierAndExport.formatTripDuration(sec)
+        } else {
+            null
+        }
+        return DiagDpfSummaryHelper.DpfSnapshot(
+            sootPct = lastSootPercent,
+            distanceSinceRegenKm = lastDpfDistanceKm,
+            diffPressureKpa = lastDpfDiffKpa,
+            egtC = lastEgtC,
+            regenActive = isDpfRegenActive,
+            activeElapsedLabel = elapsedLabel,
+            controller = dpfController
+        )
     }
 
     private fun buildSessionSnapshot(): DiagSessionSummaryHelper.SessionSnapshot {
@@ -1691,6 +1720,7 @@ class MainActivity : AppCompatActivity() {
         val sootPct = ObdParsers.parseSootFromResponse("22114F", obdQueue.responseFor("soot")) ?: lastSootPercent
         val egtC = ObdParsers.parseEgtFromResponse("221182", obdQueue.responseFor("egt")) ?: lastEgtC
         val diffKpa = ObdParsers.parseDiffPressureFromResponse("22114E", obdQueue.responseFor("diff"))
+        if (diffKpa != null) lastDpfDiffKpa = diffKpa
         val distKm = ObdParsers.parseRegenDistanceFromResponse("221150", obdQueue.responseFor("dist"))
         if (distKm != null) lastDpfDistanceKm = distKm
 
