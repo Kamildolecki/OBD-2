@@ -1,11 +1,13 @@
 package com.insignia.diag
 
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
+import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -14,19 +16,19 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
-import com.insignia.diag.databinding.ActivityMainBinding
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 internal class DiagModulesScanner(
-    private val context: Context,
-    private val binding: ActivityMainBinding,
+    private val activity: Activity,
     private val isConnected: () -> Boolean,
     private val sendRawCommand: (String, Long) -> String,
     private val isDarkTheme: () -> Boolean,
     private val onLog: (String) -> Unit
 ) {
+    private val context: Context get() = activity
+
     private val moduleResults = linkedMapOf<String, ModuleScanResult>()
     private val moduleCardViews = linkedMapOf<String, LinearLayout>()
     private val moduleTitleViews = linkedMapOf<String, TextView>()
@@ -36,8 +38,17 @@ internal class DiagModulesScanner(
     var isScanningModules: Boolean = false
         private set
 
+    private val layoutModulesGrid: LinearLayout?
+        get() = activity.findViewById(R.id.layoutModulesGrid)
+
+    private val btnScanModules: Button?
+        get() = activity.findViewById(R.id.btnScanModules)
+
+    private val tvModulesSummary: TextView?
+        get() = activity.findViewById(R.id.tvModulesSummary)
+
     fun buildModuleCards() {
-        val grid = binding.layoutModulesGrid
+        val grid = layoutModulesGrid ?: return
         grid.removeAllViews()
         moduleCardViews.clear()
         moduleTitleViews.clear()
@@ -68,8 +79,8 @@ internal class DiagModulesScanner(
                     continue
                 }
 
-                val mod = VEHICLE_MODULES[idx]
-                val existing = moduleResults[mod.id]
+                val spec = VEHICLE_MODULES[idx]
+                val existing = moduleResults[spec.id]
 
                 val card = LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL
@@ -85,17 +96,17 @@ internal class DiagModulesScanner(
                     )
                     isClickable = true
                     isFocusable = true
-                    setOnClickListener { showModuleDetailsDialog(mod) }
+                    setOnClickListener { showModuleDetailsDialog(spec) }
                 }
 
                 val titleTv = TextView(context).apply {
-                    text = "${mod.name} (${mod.txHeader})"
+                    text = "${spec.name} (${spec.txHeader})"
                     textSize = 13f
                     setTypeface(typeface, Typeface.BOLD)
                 }
 
                 val statusTv = TextView(context).apply {
-                    text = existing?.statusText ?: "Nie skanowano"
+                    text = formatStatusText(existing)
                     textSize = 13.5f
                     setTypeface(typeface, Typeface.BOLD)
                     layoutParams = LinearLayout.LayoutParams(
@@ -105,7 +116,7 @@ internal class DiagModulesScanner(
                 }
 
                 val subTv = TextView(context).apply {
-                    text = existing?.summaryText ?: mod.subtitle
+                    text = existing?.detailNote ?: "Komenda: ${spec.probeCmd} · ${spec.txHeader}→${spec.rxHeader}"
                     textSize = 11.5f
                     layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
@@ -118,10 +129,10 @@ internal class DiagModulesScanner(
                 card.addView(subTv)
                 row.addView(card)
 
-                moduleCardViews[mod.id] = card
-                moduleTitleViews[mod.id] = titleTv
-                moduleStatusViews[mod.id] = statusTv
-                moduleSubViews[mod.id] = subTv
+                moduleCardViews[spec.id] = card
+                moduleTitleViews[spec.id] = titleTv
+                moduleStatusViews[spec.id] = statusTv
+                moduleSubViews[spec.id] = subTv
 
                 styleModuleCard(card, titleTv, statusTv, subTv, existing, dark)
             }
@@ -132,12 +143,12 @@ internal class DiagModulesScanner(
 
     fun refreshModuleCardsTheme() {
         val dark = isDarkTheme()
-        for (mod in VEHICLE_MODULES) {
-            val card = moduleCardViews[mod.id] ?: continue
-            val titleTv = moduleTitleViews[mod.id] ?: continue
-            val statusTv = moduleStatusViews[mod.id] ?: continue
-            val subTv = moduleSubViews[mod.id] ?: continue
-            styleModuleCard(card, titleTv, statusTv, subTv, moduleResults[mod.id], dark)
+        for (spec in VEHICLE_MODULES) {
+            val card = moduleCardViews[spec.id] ?: continue
+            val titleTv = moduleTitleViews[spec.id] ?: continue
+            val statusTv = moduleStatusViews[spec.id] ?: continue
+            val subTv = moduleSubViews[spec.id] ?: continue
+            styleModuleCard(card, titleTv, statusTv, subTv, moduleResults[spec.id], dark)
         }
     }
 
@@ -153,39 +164,39 @@ internal class DiagModulesScanner(
 
         isScanningModules = true
         withContext(Dispatchers.Main) {
-            binding.btnScanModules.isEnabled = false
-            binding.tvModulesSummary.text = "Skanowanie 0/${VEHICLE_MODULES.size} modułów..."
+            btnScanModules?.isEnabled = false
+            tvModulesSummary?.text = "Skanowanie 0/${VEHICLE_MODULES.size} modułów..."
         }
 
         var respondedCount = 0
         var dtcModulesCount = 0
 
         try {
-            for ((index, mod) in VEHICLE_MODULES.withIndex()) {
+            for ((index, spec) in VEHICLE_MODULES.withIndex()) {
                 if (!isConnected()) break
 
                 withContext(Dispatchers.Main) {
-                    binding.tvModulesSummary.text = "Skanowanie ${index + 1}/${VEHICLE_MODULES.size}: ${mod.name}..."
+                    tvModulesSummary?.text = "Skanowanie ${index + 1}/${VEHICLE_MODULES.size}: ${spec.name}..."
                 }
 
-                val res = withContext(Dispatchers.IO) { querySingleModule(mod) }
-                moduleResults[mod.id] = res
-                if (res.responded) {
+                val res = withContext(Dispatchers.IO) { querySingleModule(spec) }
+                moduleResults[spec.id] = res
+                if (res.connected) {
                     respondedCount++
                     if (res.dtcCodes.isNotEmpty()) dtcModulesCount++
                 }
 
                 withContext(Dispatchers.Main) {
-                    val card = moduleCardViews[mod.id]
-                    val titleTv = moduleTitleViews[mod.id]
-                    val statusTv = moduleStatusViews[mod.id]
-                    val subTv = moduleSubViews[mod.id]
+                    val card = moduleCardViews[spec.id]
+                    val titleTv = moduleTitleViews[spec.id]
+                    val statusTv = moduleStatusViews[spec.id]
+                    val subTv = moduleSubViews[spec.id]
                     if (card != null && titleTv != null && statusTv != null && subTv != null) {
-                        statusTv.text = res.statusText
-                        subTv.text = res.summaryText
+                        statusTv.text = formatStatusText(res)
+                        subTv.text = res.detailNote
                         styleModuleCard(card, titleTv, statusTv, subTv, res, isDarkTheme())
                     }
-                    binding.tvModulesSummary.text =
+                    tvModulesSummary?.text =
                         "Aktywne: $respondedCount/${VEHICLE_MODULES.size} · Błędy DTC: $dtcModulesCount modułów"
                 }
                 delay(70L)
@@ -199,11 +210,11 @@ internal class DiagModulesScanner(
             }
             isScanningModules = false
             withContext(Dispatchers.Main) {
-                binding.btnScanModules.isEnabled = isConnected()
+                btnScanModules?.isEnabled = isConnected()
                 if (respondedCount == 0 && !isConnected()) {
-                    binding.tvModulesSummary.text = "Skan przerwany — brak połączenia"
+                    tvModulesSummary?.text = "Skan przerwany — brak połączenia"
                 } else {
-                    binding.tvModulesSummary.text =
+                    tvModulesSummary?.text =
                         "Gotowe: aktywne $respondedCount/${VEHICLE_MODULES.size} · Moduły z DTC: $dtcModulesCount"
                 }
             }
@@ -211,8 +222,20 @@ internal class DiagModulesScanner(
         }
     }
 
-    private fun querySingleModule(mod: VehicleModuleSpec): ModuleScanResult {
+    private fun formatStatusText(result: ModuleScanResult?): String {
+        if (result == null) return "Nie skanowano"
+        if (!result.connected) return "Brak odpowiedzi"
+        return if (result.dtcCodes.isNotEmpty()) {
+            "DTC: ${result.dtcCodes.joinToString(", ")}"
+        } else {
+            val rtt = result.rttMs?.let { " · ${it}ms" } ?: ""
+            "OK · Brak DTC$rtt"
+        }
+    }
+
+    private fun querySingleModule(spec: VehicleModuleSpec): ModuleScanResult {
         val rawLog = StringBuilder()
+        val startMs = SystemClock.elapsedRealtime()
 
         fun runCmd(cmd: String, waitMs: Long = 550L): String {
             val resp = sendRawCommand(cmd, waitMs)
@@ -220,92 +243,117 @@ internal class DiagModulesScanner(
             return resp
         }
 
-        val shResp = runCmd("AT SH ${mod.txHeader}", 450L)
-        val craResp = runCmd("AT CRA ${mod.rxHeader}", 450L)
+        val shResp = runCmd("AT SH ${spec.txHeader}", 450L)
+        val craResp = runCmd("AT CRA ${spec.rxHeader}", 450L)
         if (shResp.contains("ERROR", ignoreCase = true) || craResp.contains("ERROR", ignoreCase = true)) {
             return ModuleScanResult(
-                module = mod,
-                responded = false,
-                statusText = "Błąd nagłówka",
-                summaryText = "ELM odrzucił ${mod.txHeader}→${mod.rxHeader}",
-                rawDump = rawLog.toString().trim()
+                spec = spec,
+                connected = false,
+                rttMs = null,
+                dtcCodes = emptyList(),
+                detailNote = "ELM odrzucił ${spec.txHeader}→${spec.rxHeader}\n\n${rawLog.toString().trim()}"
             )
         }
 
         val dtcCodes = linkedSetOf<String>()
         var anyPositiveReply = false
 
-        val mode03Resp = runCmd("03", 650L)
-        if (ObdParsers.isPositiveObdResponse(mode03Resp, "43")) {
+        val probeResp = runCmd(spec.probeCmd, 600L)
+        if (hasPositiveObdHex(probeResp)) {
             anyPositiveReply = true
-            dtcCodes.addAll(ObdParsers.parseDtcFromResponse(mode03Resp, "43"))
+        }
+
+        val mode03Resp = runCmd("03", 650L)
+        if (hasPositiveObdHex(mode03Resp, "43")) {
+            anyPositiveReply = true
+            dtcCodes.addAll(extractObdDtcCodes(mode03Resp))
         }
 
         val mode07Resp = runCmd("07", 650L)
-        if (ObdParsers.isPositiveObdResponse(mode07Resp, "47")) {
+        if (hasPositiveObdHex(mode07Resp, "47")) {
             anyPositiveReply = true
-            dtcCodes.addAll(ObdParsers.parseDtcFromResponse(mode07Resp, "47"))
+            dtcCodes.addAll(extractObdDtcCodes(mode07Resp))
         }
 
         val mode0aResp = runCmd("0A", 650L)
-        if (ObdParsers.isPositiveObdResponse(mode0aResp, "4A")) {
+        if (hasPositiveObdHex(mode0aResp, "4A")) {
             anyPositiveReply = true
-            dtcCodes.addAll(ObdParsers.parseDtcFromResponse(mode0aResp, "4A"))
+            dtcCodes.addAll(extractObdDtcCodes(mode0aResp))
         }
 
-        var supportedPidsSummary: String? = null
-        if (!anyPositiveReply) {
-            val pid0100Resp = runCmd("0100", 600L)
-            if (ObdParsers.isPositiveObdResponse(pid0100Resp, "41")) {
-                anyPositiveReply = true
-                supportedPidsSummary = "PID 0100 OK"
-            }
-        }
-
-        val vin = runCmd("22F190", 600L).let { ObdParsers.parseAsciiDid(it, "62F190") }
-        val partNo = runCmd("22F187", 600L).let { ObdParsers.parseAsciiDid(it, "62F187") }
-        val swVer = runCmd("22F194", 600L).let { ObdParsers.parseAsciiDid(it, "62F194") }
-
-        if (vin != null || partNo != null || swVer != null) {
-            anyPositiveReply = true
-        }
+        val rtt = (SystemClock.elapsedRealtime() - startMs).coerceAtLeast(1L)
 
         if (!anyPositiveReply) {
             return ModuleScanResult(
-                module = mod,
-                responded = false,
-                statusText = "Brak odpowiedzi",
-                summaryText = "Brak ramki ${mod.rxHeader} (uśpiony lub inny ID)",
-                rawDump = rawLog.toString().trim()
+                spec = spec,
+                connected = false,
+                rttMs = rtt,
+                dtcCodes = emptyList(),
+                detailNote = "Brak ramki ${spec.rxHeader} (uśpiony lub inny ID)\n\n${rawLog.toString().trim()}"
             )
         }
 
         val dtcList = dtcCodes.toList()
-        val statusText = if (dtcList.isNotEmpty()) {
-            "DTC: ${dtcList.joinToString(", ")}"
-        } else {
-            "OK · Brak DTC"
-        }
-
-        val idParts = buildList {
-            if (partNo != null) add("PN: $partNo")
-            if (swVer != null) add("SW: $swVer")
-            if (vin != null) add("VIN: $vin")
-            if (isEmpty() && supportedPidsSummary != null) add(supportedPidsSummary)
-            if (isEmpty()) add("Odpowiedź ${mod.rxHeader}")
+        val note = buildString {
+            append("Odpowiedź ${spec.rxHeader} (${rtt} ms) · Sonda ${spec.probeCmd}")
+            if (dtcList.isNotEmpty()) {
+                append(" · DTC: ${dtcList.joinToString(", ")}")
+            }
+            append("\n\n${rawLog.toString().trim()}")
         }
 
         return ModuleScanResult(
-            module = mod,
-            responded = true,
-            statusText = statusText,
-            summaryText = idParts.joinToString(" · "),
+            spec = spec,
+            connected = true,
+            rttMs = rtt,
             dtcCodes = dtcList,
-            partNumber = partNo,
-            softwareVersion = swVer,
-            vin = vin,
-            rawDump = rawLog.toString().trim()
+            detailNote = note
         )
+    }
+
+    private fun hasPositiveObdHex(response: String, expectedPrefix: String? = null): Boolean {
+        val cleaned = response.uppercase().replace(Regex("[^0-9A-F]"), "")
+        if (cleaned.isEmpty()) return false
+        if (response.contains("NO DATA", ignoreCase = true) ||
+            response.contains("ERROR", ignoreCase = true) ||
+            response.contains("UNABLE TO CONNECT", ignoreCase = true) ||
+            response.contains("BUS INIT", ignoreCase = true)
+        ) {
+            return false
+        }
+        if (expectedPrefix != null) {
+            return cleaned.contains(expectedPrefix.uppercase())
+        }
+        return Regex("(41|43|47|4A|61|62|7F)").containsMatchIn(cleaned) && !cleaned.startsWith("7F")
+    }
+
+    private fun extractObdDtcCodes(response: String): List<String> {
+        val hex = response.uppercase().replace(Regex("[^0-9A-F]"), "")
+        if (hex.length < 6) return emptyList()
+        val payload = if (hex.startsWith("43") || hex.startsWith("47") || hex.startsWith("4A")) {
+            hex.drop(2)
+        } else {
+            hex
+        }
+        val codes = mutableListOf<String>()
+        var i = 0
+        while (i + 3 < payload.length) {
+            val pair = payload.substring(i, i + 4)
+            if (pair != "0000") {
+                val firstNibble = pair[0].digitToIntOrNull(16) ?: 0
+                val prefixChar = when ((firstNibble shr 2) and 0x03) {
+                    0 -> 'P'
+                    1 -> 'C'
+                    2 -> 'B'
+                    else -> 'U'
+                }
+                val secondDigit = firstNibble and 0x03
+                val rest = pair.substring(1)
+                codes.add("$prefixChar$secondDigit$rest")
+            }
+            i += 4
+        }
+        return codes.distinct()
     }
 
     private fun styleModuleCard(
@@ -317,7 +365,7 @@ internal class DiagModulesScanner(
         dark: Boolean
     ) {
         val hasDtc = result?.dtcCodes?.isNotEmpty() == true
-        val responded = result?.responded == true
+        val responded = result?.connected == true
 
         val bgColor = when {
             hasDtc -> Color.parseColor(if (dark) "#2A1519" else "#FEF2F2")
@@ -341,8 +389,8 @@ internal class DiagModulesScanner(
         subTv.setTextColor(Color.parseColor(if (dark) "#9CA3AF" else "#6B7280"))
     }
 
-    private fun showModuleDetailsDialog(mod: VehicleModuleSpec) {
-        val res = moduleResults[mod.id]
+    private fun showModuleDetailsDialog(spec: VehicleModuleSpec) {
+        val res = moduleResults[spec.id]
         val dark = isDarkTheme()
         val density = context.resources.displayMetrics.density
         val pad = (18 * density).toInt()
@@ -362,7 +410,7 @@ internal class DiagModulesScanner(
         DiagUiHelpers.styleRoundedCard(root, fillColor = dialogBg, strokeColor = dialogStroke, radiusDp = 20f)
 
         val titleTv = TextView(context).apply {
-            text = "${mod.name} (${mod.txHeader} → ${mod.rxHeader})"
+            text = "${spec.name} (${spec.txHeader} → ${spec.rxHeader})"
             textSize = 17f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(textPrimary)
@@ -373,14 +421,12 @@ internal class DiagModulesScanner(
             "Moduł nie był jeszcze skanowany.\nPodłącz ELM327/BT i kliknij „Skanuj moduły”."
         } else {
             buildString {
-                appendLine("Status: ${res.statusText}")
+                appendLine("Status: ${formatStatusText(res)}")
+                res.rttMs?.let { appendLine("Czas odpowiedzi: ${it} ms") }
                 if (res.dtcCodes.isNotEmpty()) appendLine("Kody DTC: ${res.dtcCodes.joinToString(", ")}")
-                if (res.partNumber != null) appendLine("Numer części (F187): ${res.partNumber}")
-                if (res.softwareVersion != null) appendLine("Wersja SW (F194): ${res.softwareVersion}")
-                if (res.vin != null) appendLine("VIN (F190): ${res.vin}")
-                if (res.rawDump.isNotBlank()) {
+                if (res.detailNote.isNotBlank()) {
                     appendLine()
-                    append("Odpowiedzi ELM327:\n${res.rawDump}")
+                    append(res.detailNote)
                 }
             }.trim()
         }
@@ -423,7 +469,7 @@ internal class DiagModulesScanner(
                 rightMargin = (6 * density).toInt()
             }
             setOnClickListener {
-                val clip = ClipData.newPlainText("Moduł ${mod.name}", infoText)
+                val clip = ClipData.newPlainText("Moduł ${spec.name}", infoText)
                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                 clipboard?.setPrimaryClip(clip)
                 Toast.makeText(context, "Skopiowano dane modułu", Toast.LENGTH_SHORT).show()
