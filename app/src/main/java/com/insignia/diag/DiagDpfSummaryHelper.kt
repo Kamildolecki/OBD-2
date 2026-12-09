@@ -7,6 +7,8 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
@@ -135,7 +137,10 @@ class DiagDpfSummaryHelper(
         }.trim()
     }
 
-    fun showSummaryDialog(snapshot: DpfSnapshot) {
+    fun showSummaryDialog(
+        snapshot: DpfSnapshot,
+        snapshotProvider: (() -> DpfSnapshot)? = null
+    ) {
         val dark = isDarkTheme()
         val density = context.resources.displayMetrics.density
         fun dp(value: Float): Int = (value * density).toInt().coerceAtLeast(1)
@@ -149,9 +154,12 @@ class DiagDpfSummaryHelper(
         val okGreen = Color.parseColor(if (dark) "#4ADE80" else "#16A34A")
         val warnOrange = Color.parseColor("#EA580C")
 
-        val advice = evaluateAssistant(snapshot)
-        val reportText = buildReportText(snapshot)
-        val ts = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date())
+        val headerStrokeDrawable = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(14f).toFloat()
+            setColor(cardBg)
+            setStroke(dp(1.5f), cardStroke)
+        }
 
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -162,12 +170,7 @@ class DiagDpfSummaryHelper(
         val headerCard = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(14f).toFloat()
-                setColor(cardBg)
-                setStroke(dp(1.5f), if (advice.isWarning) warnOrange else cardStroke)
-            }
+            background = headerStrokeDrawable
         }
         headerCard.addView(TextView(context).apply {
             text = "🛡️ Asystent DPF"
@@ -175,19 +178,18 @@ class DiagDpfSummaryHelper(
             textSize = 18f
             setTypeface(typeface, Typeface.BOLD)
         })
-        headerCard.addView(TextView(context).apply {
-            text = "${advice.headline} · $ts"
-            setTextColor(if (advice.isWarning) warnOrange else okGreen)
+        val tvAdviceLine = TextView(context).apply {
             textSize = 12f
             setTypeface(typeface, Typeface.BOLD)
             setPadding(0, dp(3f), 0, 0)
-        })
-        headerCard.addView(TextView(context).apply {
-            text = advice.recommendation
+        }
+        val tvRecommendationLine = TextView(context).apply {
             setTextColor(textPrimary)
             textSize = 13f
             setPadding(0, dp(5f), 0, 0)
-        })
+        }
+        headerCard.addView(tvAdviceLine)
+        headerCard.addView(tvRecommendationLine)
         root.addView(headerCard)
 
         val scroll = ScrollView(context).apply {
@@ -222,7 +224,7 @@ class DiagDpfSummaryHelper(
             }
         }
 
-        fun addRow(parent: LinearLayout, label: String, value: String, color: Int = textPrimary) {
+        fun addValueRow(parent: LinearLayout, label: String, color: Int = textPrimary): TextView {
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -234,13 +236,15 @@ class DiagDpfSummaryHelper(
                 textSize = 14f
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             })
-            row.addView(TextView(context).apply {
-                text = value
+            val valueTv = TextView(context).apply {
+                text = "—"
                 setTextColor(color)
                 textSize = 14f
                 setTypeface(typeface, Typeface.BOLD)
-            })
+            }
+            row.addView(valueTv)
             parent.addView(row)
+            return valueTv
         }
 
         val statsCard = makeCard(topMarginDp = 0f)
@@ -250,51 +254,70 @@ class DiagDpfSummaryHelper(
             textSize = 11f
             setTypeface(typeface, Typeface.BOLD)
         })
-        addRow(
-            statsCard,
-            "Zapełnienie sadzą",
-            snapshot.sootPct?.let { "$it%" } ?: "—",
-            accentBlue
-        )
-        addRow(
-            statsCard,
-            "Status wypalania",
-            if (snapshot.regenActive) "Aktywna (${snapshot.activeElapsedLabel ?: "w toku"})" else "Nieaktywna",
-            if (snapshot.regenActive) warnOrange else okGreen
-        )
-        addRow(
-            statsCard,
-            "Dystans od wypalania",
-            snapshot.distanceSinceRegenKm?.let { "$it km" } ?: "—"
-        )
-        addRow(
-            statsCard,
-            "Różnica ciśnień / EGT",
-            "${snapshot.diffPressureKpa?.let { "$it kPa" } ?: "—"} · ${snapshot.egtC?.let { "$it °C" } ?: "—"}"
-        )
+        val tvSootVal = addValueRow(statsCard, "Zapełnienie sadzą", accentBlue)
+        val tvRegenVal = addValueRow(statsCard, "Status wypalania")
+        val tvDistVal = addValueRow(statsCard, "Dystans od wypalania")
+        val tvDiffEgtVal = addValueRow(statsCard, "Różnica ciśnień / EGT")
         contentCol.addView(statsCard)
 
-        if (snapshot.historyEntries.isNotEmpty()) {
-            val histCard = makeCard()
-            histCard.addView(TextView(context).apply {
-                text = "OSTATNIE WYPALANIA"
-                setTextColor(textSecondary)
-                textSize = 11f
-                setTypeface(typeface, Typeface.BOLD)
-            })
-            snapshot.historyEntries.take(5).forEach { entry ->
-                histCard.addView(TextView(context).apply {
-                    text = "• $entry"
-                    setTextColor(textPrimary)
-                    textSize = 13f
-                    setPadding(0, dp(4f), 0, 0)
-                })
-            }
-            contentCol.addView(histCard)
+        val histCard = makeCard().apply {
+            visibility = android.view.View.GONE
         }
+        histCard.addView(TextView(context).apply {
+            text = "OSTATNIE WYPALANIA"
+            setTextColor(textSecondary)
+            textSize = 11f
+            setTypeface(typeface, Typeface.BOLD)
+        })
+        val histListCol = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        histCard.addView(histListCol)
+        contentCol.addView(histCard)
 
         scroll.addView(contentCol)
         root.addView(scroll)
+
+        var currentReportText = buildReportText(snapshot)
+
+        fun renderSnapshot(s: DpfSnapshot) {
+            val advice = evaluateAssistant(s)
+            val ts = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date())
+
+            headerStrokeDrawable.setStroke(dp(1.5f), if (advice.isWarning) warnOrange else cardStroke)
+            tvAdviceLine.text = "${advice.headline} · $ts"
+            tvAdviceLine.setTextColor(if (advice.isWarning) warnOrange else okGreen)
+            tvRecommendationLine.text = advice.recommendation
+
+            tvSootVal.text = s.sootPct?.let { "$it%" } ?: "—"
+            tvRegenVal.text = if (s.regenActive) {
+                "Aktywna (${s.activeElapsedLabel ?: "w toku"})"
+            } else {
+                "Nieaktywna"
+            }
+            tvRegenVal.setTextColor(if (s.regenActive) warnOrange else okGreen)
+            tvDistVal.text = s.distanceSinceRegenKm?.let { "$it km" } ?: "—"
+            tvDiffEgtVal.text = "${s.diffPressureKpa?.let { "$it kPa" } ?: "—"} · ${s.egtC?.let { "$it °C" } ?: "—"}"
+
+            if (s.historyEntries.isNotEmpty()) {
+                histCard.visibility = android.view.View.VISIBLE
+                histListCol.removeAllViews()
+                s.historyEntries.take(5).forEach { entry ->
+                    histListCol.addView(TextView(context).apply {
+                        text = "• $entry"
+                        setTextColor(textPrimary)
+                        textSize = 13f
+                        setPadding(0, dp(4f), 0, 0)
+                    })
+                }
+            } else {
+                histCard.visibility = android.view.View.GONE
+            }
+
+            currentReportText = buildReportText(s)
+        }
+
+        renderSnapshot(snapshot)
 
         val actionsRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -327,13 +350,33 @@ class DiagDpfSummaryHelper(
             .setView(root)
             .create()
 
+        val refreshHandler = Handler(Looper.getMainLooper())
+        val refreshRunnable = object : Runnable {
+            override fun run() {
+                if (!dialog.isShowing) return
+                val nextSnapshot = snapshotProvider?.invoke() ?: snapshot
+                renderSnapshot(nextSnapshot)
+                refreshHandler.postDelayed(this, 1000L)
+            }
+        }
+
+        dialog.setOnShowListener {
+            refreshHandler.removeCallbacks(refreshRunnable)
+            if (snapshotProvider != null) {
+                refreshHandler.postDelayed(refreshRunnable, 1000L)
+            }
+        }
+        dialog.setOnDismissListener {
+            refreshHandler.removeCallbacks(refreshRunnable)
+        }
+
         val copyBtn = makeActionButton(
             label = "Kopiuj",
             fillHex = if (dark) "#1E293B" else "#E2E8F0",
             strokeHex = if (dark) "#475569" else "#94A3B8",
             textHex = if (dark) "#F8FAFC" else "#0F172A"
         ) {
-            copyToClipboard(reportText)
+            copyToClipboard(currentReportText)
         }.apply {
             layoutParams = LinearLayout.LayoutParams(0, dp(44f), 1f).apply { marginEnd = dp(6f) }
         }
@@ -344,7 +387,7 @@ class DiagDpfSummaryHelper(
             strokeHex = if (dark) "#60A5FA" else "#1D4ED8",
             textHex = "#FFFFFF"
         ) {
-            shareText(reportText)
+            shareText(currentReportText)
         }.apply {
             layoutParams = LinearLayout.LayoutParams(0, dp(44f), 1f).apply {
                 marginStart = dp(3f)
