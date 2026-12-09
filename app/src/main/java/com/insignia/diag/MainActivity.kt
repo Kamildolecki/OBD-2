@@ -186,7 +186,10 @@ class MainActivity : AppCompatActivity() {
     private var lastBaroKpa: Int? = null
     private var lastSootPercent: Int? = null
     private var lastDpfDistanceKm: Int? = null
+    private var lastDpfSinceReplaceKm: Int? = null
     private var lastDpfDiffKpa: Int? = null
+    private var lastDpfDiffPressureKpaDouble: Double? = null
+    private var lastDpfInterruptCount: Int? = null
     private var lastRailBar: Double? = null
     private var lastEgrPct: Double? = null
     private var lastIntakeTempC: Int? = null
@@ -618,6 +621,17 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    private fun openDpfDiscoveryDialog() {
+        DpfDiscoveryDialog.show(
+            context = this,
+            scope = uiScope,
+            isConnected = { isConnected },
+            isDarkTheme = { isDarkThemeActive() },
+            sendRawCommand = { cmd, wait -> sendCommandAndRead(cmd, wait) },
+            onLog = { appendLog(it) }
+        )
+    }
+
     private fun setupUiInteractions() {
         v<View>("btnToggleSettings")?.setOnClickListener {
             isSettingsExpanded = !isSettingsExpanded
@@ -765,9 +779,17 @@ class MainActivity : AppCompatActivity() {
         v<View>("cardDpfSoot")?.setOnClickListener {
             openDpfAssistantDialog()
         }
+        v<View>("cardDpfSoot")?.setOnLongClickListener {
+            openDpfDiscoveryDialog()
+            true
+        }
 
         v<View>("cardDpfRegen")?.setOnClickListener {
             openDpfAssistantDialog()
+        }
+        v<View>("cardDpfRegen")?.setOnLongClickListener {
+            openDpfDiscoveryDialog()
+            true
         }
 
         v<View>("btnToggleChartsSection")?.setOnClickListener {
@@ -843,6 +865,10 @@ class MainActivity : AppCompatActivity() {
                 modulesScanner.scanAllModules()
                 scanMode22DidsForA20Dth()
             }
+        }
+        v<View>("btnScanModules")?.setOnLongClickListener {
+            openDpfDiscoveryDialog()
+            true
         }
 
         v<View>("btnToggleLogsSection")?.setOnClickListener {
@@ -1169,6 +1195,12 @@ class MainActivity : AppCompatActivity() {
         } else {
             null
         }
+        val extraInfo = buildList {
+            lastDpfSinceReplaceKm?.let { add("Od wymiany DPF (223276): $it km") }
+            lastDpfDiffPressureKpaDouble?.let { add("Różnica ciśnień (017A): ${"%.2f".format(it)} kPa") }
+            lastDpfInterruptCount?.let { add("Przerwane wypalania (223047): $it") }
+            addAll(extractDpfHistoryLines())
+        }
         return DiagDpfSummaryHelper.DpfSnapshot(
             sootPct = lastSootPercent,
             distanceSinceRegenKm = lastDpfDistanceKm,
@@ -1178,7 +1210,7 @@ class MainActivity : AppCompatActivity() {
             activeElapsedLabel = elapsedLabel,
             speedKmh = lastSpeedKmh,
             rpm = lastRpm,
-            historyEntries = extractDpfHistoryLines()
+            historyEntries = extraInfo
         )
     }
 
@@ -2092,6 +2124,47 @@ class MainActivity : AppCompatActivity() {
         val voltage = parseVoltageResponse(obdQueue.responseFor("voltage")) ?: lastVoltageV
         val oilTemp = parsePid0105Temp(obdQueue.responseFor("oil")) ?: lastOilTempC
 
+        // Odczyt DPF / EGT / ciśnienia różnicowego ze sklejaniem ramek wieloramkowych ISO-TP
+        val dpfBatchRaw = sendCommandAndRead("22327532763277", 360L)
+        val egtDidRaw = sendCommandAndRead("22303B", 280L)
+        val intrDidRaw = sendCommandAndRead("223047", 280L)
+        val m01DiffRaw = sendCommandAndRead("017A", 340L)
+        val m01TempRaw = sendCommandAndRead("017C", 340L)
+
+        val isoPayloads = linkedMapOf<String, MutableList<ByteArray>>()
+        listOf(dpfBatchRaw, egtDidRaw, intrDidRaw, m01DiffRaw, m01TempRaw).forEach { raw ->
+            InsigniaIsoTpDecoder.extractPayloads(raw).forEach { (key, list) ->
+                isoPayloads.getOrPut(key) { mutableListOf() }.addAll(list)
+            }
+        }
+
+        isoPayloads["223275"]?.lastOrNull()?.let { b ->
+            InsigniaIsoTpDecoder.decodeSample("223275", b)?.let { lastSootPercent = it.value.toInt() }
+        }
+        isoPayloads["223277"]?.lastOrNull()?.let { b ->
+            InsigniaIsoTpDecoder.decodeSample("223277", b)?.let { lastDpfDistanceKm = it.value.toInt() }
+        }
+        isoPayloads["223276"]?.lastOrNull()?.let { b ->
+            InsigniaIsoTpDecoder.decodeSample("223276", b)?.let { lastDpfSinceReplaceKm = it.value.toInt() }
+        }
+        isoPayloads["223047"]?.lastOrNull()?.let { b ->
+            InsigniaIsoTpDecoder.decodeSample("223047", b)?.let { lastDpfInterruptCount = it.value.toInt() }
+        }
+        isoPayloads["22303B"]?.lastOrNull()?.let { b ->
+            InsigniaIsoTpDecoder.decodeSample("22303B", b)?.let { lastEgtC = it.value.toInt() }
+        }
+        isoPayloads["017C"]?.lastOrNull()?.let { b ->
+            InsigniaIsoTpDecoder.decodeSample("017C", b)?.let {
+                if (lastEgtC == null) lastEgtC = it.value.toInt()
+            }
+        }
+        isoPayloads["017A"]?.lastOrNull()?.let { b ->
+            InsigniaIsoTpDecoder.decodeSample("017A", b)?.let {
+                lastDpfDiffPressureKpaDouble = it.value
+                lastDpfDiffKpa = it.value.toInt()
+            }
+        }
+
         val didPairs = mutableListOf(
             "221154" to obdQueue.responseFor("did_1154"),
             "221155" to obdQueue.responseFor("did_1155"),
@@ -2108,7 +2181,6 @@ class MainActivity : AppCompatActivity() {
             didPairs.add(didHex to obdQueue.responseFor(key))
         }
 
-        // Nie podstawiamy surowego bajtu z 221155 jako % DPF dopóki nie potwierdzimy wzoru z logiem/CSV
         val sootPct: Int? = lastSootPercent
         val egtC: Int? = lastEgtC
         val diffKpa: Int? = lastDpfDiffKpa
@@ -2424,7 +2496,10 @@ class MainActivity : AppCompatActivity() {
         invokeViewMethod(v<View>("dpfBigBar"), "setPercent", sootPct ?: 0)
         v<TextView>("tvDpfDistanceValue")?.text = lastDpfDistanceKm?.let { "$it km" } ?: "— km"
         v<TextView>("tvDpfTempValue")?.text = egtC?.let { "$it °C" } ?: "— °C"
-        v<TextView>("tvDpfDiffValue")?.text = diffKpa?.let { "$it kPa" } ?: "— kPa"
+        v<TextView>("tvDpfDiffValue")?.text =
+            lastDpfDiffPressureKpaDouble?.let { "${"%.1f".format(it).replace('.', ',')} kPa" }
+                ?: diffKpa?.let { "$it kPa" }
+                ?: "— kPa"
         updateDpfUi()
 
         v<TextView>("tvRailPressure")?.text =
