@@ -1939,6 +1939,17 @@ class MainActivity : AppCompatActivity() {
             regenProgress = regenProg
         )
 
+        tileEditor?.updateExtraLiveValues(
+            mapOf(
+                "extra_egt" to (egtC?.let { "$it °C" } ?: "— °C"),
+                "extra_dpf" to (sootPct?.let { "$it%" } ?: "— %"),
+                "extra_rail" to (railBar?.let { "${it.toInt()} bar" } ?: "— bar"),
+                "extra_fuel_inst" to (v<TextView>("tvInstantFuel100")?.text?.toString()?.let { "$it l/100km" } ?: "— l/100km"),
+                "extra_egr" to (egrPct?.let { "${it.toInt()}%" } ?: "— %"),
+                "extra_maf" to (mafGs?.let { "${"%.1f".format(it).replace('.', ',')} g/s" } ?: "— g/s")
+            )
+        )
+
         checkSafetyAlerts(coolantC = coolantC, oilC = oilC, egtC = egtC, voltage = voltage, nowMs = nowMs)
     }
 
