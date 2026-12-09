@@ -2,8 +2,13 @@ package com.insignia.diag
 
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.text.TextUtils
+import android.view.Gravity
+import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -20,6 +25,48 @@ import java.util.Locale
 
 object DpfDiscoveryDialog {
 
+    private fun stylePillButton(
+        button: Button,
+        fillHex: String,
+        strokeHex: String,
+        textColor: Int,
+        density: Float
+    ) {
+        button.backgroundTintList = null
+        button.isAllCaps = true
+        button.maxLines = 2
+        button.ellipsize = TextUtils.TruncateAt.END
+        button.gravity = Gravity.CENTER
+        button.setTextColor(textColor)
+        button.textSize = 11.5f
+        button.setTypeface(button.typeface, Typeface.BOLD)
+        button.minHeight = (44f * density).toInt()
+        val pxH = (8f * density).toInt()
+        val pxV = (8f * density).toInt()
+        button.setPadding(pxH, pxV, pxH, pxV)
+        button.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 10f * density
+            setColor(Color.parseColor(fillHex))
+            setStroke((1.5f * density).toInt().coerceAtLeast(1), Color.parseColor(strokeHex))
+        }
+    }
+
+    private fun styleBox(
+        view: View,
+        fillHex: String,
+        strokeHex: String,
+        density: Float,
+        radiusDp: Float = 14f
+    ) {
+        view.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = radiusDp * density
+            setColor(Color.parseColor(fillHex))
+            setStroke((1.5f * density).toInt().coerceAtLeast(1), Color.parseColor(strokeHex))
+        }
+    }
+
     fun show(
         context: Context,
         scope: CoroutineScope,
@@ -29,75 +76,83 @@ object DpfDiscoveryDialog {
         onLog: (String) -> Unit
     ) {
         val dark = isDarkTheme()
-        val bgColor = Color.parseColor(if (dark) "#0F172A" else "#F8FAFC")
-        val cardColor = Color.parseColor(if (dark) "#1E293B" else "#FFFFFF")
-        val textColor = Color.parseColor(if (dark) "#F8FAFC" else "#0F172A")
+        val bgHex = if (dark) "#0B0F17" else "#F3F4F6"
+        val cardHex = if (dark) "#131A2A" else "#FFFFFF"
+        val strokeHex = if (dark) "#475569" else "#94A3B8"
+        val textColor = Color.parseColor(if (dark) "#F9FAFB" else "#111827")
         val subColor = Color.parseColor(if (dark) "#CBD5E1" else "#475569")
-        val accentColor = Color.parseColor(if (dark) "#38BDF8" else "#2563EB")
+        val accentHex = if (dark) "#2563EB" else "#2563EB"
+        val accentStrokeHex = if (dark) "#60A5FA" else "#1D4ED8"
+        val secondaryFillHex = if (dark) "#1E293B" else "#F1F5F9"
+        val secondaryStrokeHex = if (dark) "#64748B" else "#94A3B8"
 
         val density = context.resources.displayMetrics.density
         val pad = (14f * density).toInt()
 
+        val previewScanner = DpfDiscoveryScanner(sendRawCommand)
+        val totalCandidateBatches = previewScanner.buildCandidateBatches().size
+
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(bgColor)
+            setBackgroundColor(Color.parseColor(bgHex))
             setPadding(pad, pad, pad, pad)
+        }
+
+        val headerBox = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding((12f * density).toInt(), (10f * density).toInt(), (12f * density).toInt(), (10f * density).toInt())
+            styleBox(this, cardHex, strokeHex, density, 14f)
         }
 
         val tvStatus = TextView(context).apply {
             text = if (isConnected()) {
-                "Gotowy do skanowania DPF/EGT (AT SH 7E0)"
+                "Gotowy do skanowania DPF / EGT (AT SH 7E0)"
             } else {
-                "Brak połączenia ELM327 — połącz BT przed startem"
+                "Tryb diagnostyczny (brak ELM327) — można podejrzeć listę lub testować"
             }
             setTextColor(textColor)
             setTypeface(typeface, Typeface.BOLD)
-            textSize = 14f
+            textSize = 13.5f
         }
-        root.addView(tvStatus)
+        headerBox.addView(tvStatus)
 
         val tvProgress = TextView(context).apply {
-            text = "Postęp: 0 / 0 paczek · Trafienia: 0"
+            text = "Postęp: 0 / $totalCandidateBatches paczek · Trafienia: 0"
             setTextColor(subColor)
             textSize = 12f
             setPadding(0, (6f * density).toInt(), 0, (6f * density).toInt())
         }
-        root.addView(tvProgress)
+        headerBox.addView(tvProgress)
 
         val progressBar = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
-            max = 100
+            max = totalCandidateBatches.coerceAtLeast(1)
             progress = 0
-            progressTintList = android.content.res.ColorStateList.valueOf(accentColor)
+            progressTintList = ColorStateList.valueOf(Color.parseColor(if (dark) "#38BDF8" else "#2563EB"))
         }
-        root.addView(progressBar)
+        headerBox.addView(progressBar)
+        root.addView(headerBox)
 
         val btnRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
+            weightSum = 3f
             setPadding(0, (10f * density).toInt(), 0, (10f * density).toInt())
         }
 
         val btnStartStop = Button(context).apply {
             text = "▶ Start skan"
-            setTextColor(Color.WHITE)
-            backgroundTintList = android.content.res.ColorStateList.valueOf(accentColor)
+            stylePillButton(this, accentHex, accentStrokeHex, Color.WHITE, density)
         }
 
         val btnSaveTxt = Button(context).apply {
-            text = "💾 Zapisz .txt"
+            text = "💾 Zapisz"
             isEnabled = false
-            setTextColor(textColor)
-            backgroundTintList = android.content.res.ColorStateList.valueOf(
-                Color.parseColor(if (dark) "#334155" else "#E2E8F0")
-            )
+            stylePillButton(this, secondaryFillHex, secondaryStrokeHex, textColor, density)
         }
 
         val btnShareTxt = Button(context).apply {
-            text = "📤 Udostępnij"
+            text = "📤 Wyślij"
             isEnabled = false
-            setTextColor(textColor)
-            backgroundTintList = android.content.res.ColorStateList.valueOf(
-                Color.parseColor(if (dark) "#334155" else "#E2E8F0")
-            )
+            stylePillButton(this, secondaryFillHex, secondaryStrokeHex, textColor, density)
         }
 
         btnRow.addView(btnStartStop, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -111,12 +166,13 @@ object DpfDiscoveryDialog {
 
         val hitsBox = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(cardColor)
-            setPadding((10f * density).toInt(), (10f * density).toInt(), (10f * density).toInt(), (10f * density).toInt())
+            setPadding((12f * density).toInt(), (10f * density).toInt(), (12f * density).toInt(), (10f * density).toInt())
+            styleBox(this, cardHex, strokeHex, density, 14f)
         }
 
         val tvHits = TextView(context).apply {
-            text = "Tutaj pojawią się wykryte paczki DID (62... / 7E8...)"
+            text = "Kolejka paczek Mode 22 gotowa ($totalCandidateBatches paczek).\n" +
+                "Po podłączeniu ELM327 kliknij „▶ START SKAN”, aby odpytać ECU."
             setTextColor(textColor)
             typeface = Typeface.MONOSPACE
             textSize = 11.5f
@@ -126,7 +182,7 @@ object DpfDiscoveryDialog {
         val scroll = ScrollView(context).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                (260f * density).toInt()
+                (240f * density).toInt()
             )
             addView(hitsBox)
         }
@@ -189,15 +245,21 @@ object DpfDiscoveryDialog {
             }
 
             if (!isConnected()) {
-                tvStatus.text = "Brak połączenia ELM327!"
-                onLog("Nie można uruchomić skanera DPF — brak połączenia ELM327.")
+                tvStatus.text = "Brak ELM327 — podłącz BT, aby wysłać komendy do ECU"
+                tvHits.text = previewScanner.buildCandidateBatches()
+                    .take(18)
+                    .joinToString("  ·  ") + "\n\n(Podgląd pierwszych 18 z $totalCandidateBatches paczek)"
+                onLog("Skaner DID DPF otwarty bez ELM327 — wyświetlono podgląd paczek.")
                 return@setOnClickListener
             }
 
             hits.clear()
             lastSavedFile = null
             btnSaveTxt.isEnabled = false
+            stylePillButton(btnSaveTxt, secondaryFillHex, secondaryStrokeHex, textColor, density)
             btnShareTxt.isEnabled = false
+            stylePillButton(btnShareTxt, secondaryFillHex, secondaryStrokeHex, textColor, density)
+
             btnStartStop.text = "⏹ Stop"
             tvHits.text = "Skanowanie w toku..."
 
@@ -223,19 +285,29 @@ object DpfDiscoveryDialog {
                 tvStatus.text = "Zakończono (${found.size} trafień)"
                 if (found.isNotEmpty()) {
                     btnSaveTxt.isEnabled = true
+                    stylePillButton(btnSaveTxt, accentHex, accentStrokeHex, Color.WHITE, density)
                     btnShareTxt.isEnabled = true
+                    stylePillButton(btnShareTxt, secondaryFillHex, secondaryStrokeHex, textColor, density)
                     saveReportToFile()
                 }
                 onLog("Skaner DPF zakończony: ${found.size} trafień.")
             }
         }
 
-        AlertDialog.Builder(context)
+        val dialog = AlertDialog.Builder(context)
             .setTitle("Skaner DID — DPF / EGT (A20DTH)")
             .setView(root)
             .setNegativeButton("Zamknij") { _, _ ->
                 scanJob?.cancel()
             }
-            .show()
+            .create()
+
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.let { negBtn ->
+                stylePillButton(negBtn, secondaryFillHex, secondaryStrokeHex, textColor, density)
+            }
+        }
+
+        dialog.show()
     }
 }
