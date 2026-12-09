@@ -5,7 +5,11 @@ import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothSocket
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.UUID
@@ -17,8 +21,15 @@ class Elm327Manager(private val bluetoothAdapter: BluetoothAdapter?) {
         private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
     }
 
+    private val ioMutex = Mutex()
+
+    @Volatile
     private var socket: BluetoothSocket? = null
+
+    @Volatile
     private var inputStream: InputStream? = null
+
+    @Volatile
     private var outputStream: OutputStream? = null
 
     fun isConnected(): Boolean = socket?.isConnected == true
@@ -37,74 +48,110 @@ class Elm327Manager(private val bluetoothAdapter: BluetoothAdapter?) {
 
     @SuppressLint("MissingPermission")
     suspend fun connect(device: BluetoothDevice): Result<String> = withContext(Dispatchers.IO) {
-        disconnect()
-        return@withContext try {
-            bluetoothAdapter?.cancelDiscovery()
-            val tmpSocket = device.createRfcommSocketToServiceRecord(SPP_UUID)
-            tmpSocket.connect()
-            socket = tmpSocket
-            inputStream = tmpSocket.inputStream
-            outputStream = tmpSocket.outputStream
-            Result.success("Połączono z ${device.name ?: device.address}")
-        } catch (e: Exception) {
-            disconnect()
-            Result.failure(e)
+        ioMutex.withLock {
+            closeSocketInternal()
+            try {
+                bluetoothAdapter?.cancelDiscovery()
+                val tmpSocket = device.createRfcommSocketToServiceRecord(SPP_UUID)
+                tmpSocket.connect()
+                socket = tmpSocket
+                inputStream = tmpSocket.inputStream
+                outputStream = tmpSocket.outputStream
+                Result.success("Połączono z ${device.name ?: device.address}")
+            } catch (e: Exception) {
+                closeSocketInternal()
+                Result.failure(e)
+            }
         }
     }
 
     suspend fun sendCommand(command: String, timeoutMs: Long = 2500L): Result<String> =
         withContext(Dispatchers.IO) {
-            val out = outputStream
-            val inp = inputStream
-            if (socket?.isConnected != true || out == null || inp == null) {
-                return@withContext Result.failure(IllegalStateException("Brak aktywnego połączenia z V-LINK"))
-            }
+            ioMutex.withLock {
+                val activeSocket = socket
+                val out = outputStream
+                val inp = inputStream
 
-            return@withContext try {
-                // Wyczyść ewentualne zaległe bajty w buforze
-                while (inp.available() > 0) {
-                    inp.read()
+                if (activeSocket?.isConnected != true || out == null || inp == null) {
+                    return@withLock Result.failure(
+                        IllegalStateException("Brak aktywnego połączenia z V-LINK")
+                    )
                 }
 
-                val cmd = command.trim() + "\r"
-                out.write(cmd.toByteArray(Charsets.US_ASCII))
-                out.flush()
+                try {
+                    // Opróżnij wyłącznie już gotowe, zaległe bajty przed wysłaniem komendy
+                    drainStaleBytes(inp)
 
-                val sb = StringBuilder()
-                val startTime = System.currentTimeMillis()
-                val buffer = ByteArray(256)
+                    val cmd = command.trim() + "\r"
+                    out.write(cmd.toByteArray(Charsets.US_ASCII))
+                    out.flush()
 
-                while (System.currentTimeMillis() - startTime < timeoutMs) {
-                    if (inp.available() > 0) {
-                        val read = inp.read(buffer)
-                        if (read > 0) {
-                            val chunk = String(buffer, 0, read, Charsets.US_ASCII)
-                            sb.append(chunk)
-                            // ELM327 kończy odpowiedź znakiem zachęty '>'
-                            if (chunk.contains('>')) {
-                                break
+                    val sb = StringBuilder()
+                    val deadline = System.currentTimeMillis() + timeoutMs
+                    val buffer = ByteArray(256)
+
+                    while (System.currentTimeMillis() < deadline) {
+                        val available = inp.available()
+                        if (available > 0) {
+                            val toRead = minOf(available, buffer.size)
+                            val read = inp.read(buffer, 0, toRead)
+                            if (read == -1) {
+                                closeSocketInternal()
+                                return@withLock Result.failure(
+                                    IOException("Zakończono strumień Bluetooth (EOF)")
+                                )
                             }
+                            if (read > 0) {
+                                val chunk = String(buffer, 0, read, Charsets.US_ASCII)
+                                sb.append(chunk)
+                                // ELM327 kończy odpowiedź znakiem zachęty '>'
+                                if (chunk.contains('>')) {
+                                    break
+                                }
+                            }
+                        } else {
+                            delay(20L)
                         }
-                    } else {
-                        Thread.sleep(25)
                     }
+
+                    val cleaned = sb.toString()
+                        .replace(">", "")
+                        .replace("\r", "\n")
+                        .lines()
+                        .map { it.trim() }
+                        .filter { it.isNotEmpty() }
+                        .joinToString("\n")
+
+                    Result.success(if (cleaned.isEmpty()) "(brak odpowiedzi)" else cleaned)
+                } catch (e: IOException) {
+                    closeSocketInternal()
+                    Result.failure(e)
+                } catch (e: Exception) {
+                    Result.failure(e)
                 }
-
-                val cleaned = sb.toString()
-                    .replace(">", "")
-                    .replace("\r", "\n")
-                    .lines()
-                    .map { it.trim() }
-                    .filter { it.isNotEmpty() }
-                    .joinToString("\n")
-
-                Result.success(if (cleaned.isEmpty()) "(brak odpowiedzi)" else cleaned)
-            } catch (e: Exception) {
-                Result.failure(e)
             }
         }
 
-    fun disconnect() {
+    suspend fun disconnect() {
+        withContext(Dispatchers.IO) {
+            ioMutex.withLock {
+                closeSocketInternal()
+            }
+        }
+    }
+
+    private fun drainStaleBytes(inp: InputStream) {
+        val scratch = ByteArray(128)
+        var maxReads = 16
+        while (maxReads-- > 0) {
+            val available = inp.available()
+            if (available <= 0) break
+            val read = inp.read(scratch, 0, minOf(available, scratch.size))
+            if (read <= 0) break
+        }
+    }
+
+    private fun closeSocketInternal() {
         try {
             inputStream?.close()
         } catch (_: Exception) {
