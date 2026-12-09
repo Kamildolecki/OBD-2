@@ -154,7 +154,7 @@ object DpfDiscoveryDialog {
         strokeHex: String,
         textColor: Int,
         density: Float,
-        textSp: Float = 11.5f
+        textSp: Float = 10.5f
     ) {
         button.backgroundTintList = null
         button.isAllCaps = true
@@ -164,9 +164,9 @@ object DpfDiscoveryDialog {
         button.setTextColor(textColor)
         button.textSize = textSp
         button.setTypeface(button.typeface, Typeface.BOLD)
-        button.minHeight = (42f * density).toInt()
-        val pxH = (7f * density).toInt()
-        val pxV = (7f * density).toInt()
+        button.minHeight = (40f * density).toInt()
+        val pxH = (6f * density).toInt()
+        val pxV = (6f * density).toInt()
         button.setPadding(pxH, pxV, pxH, pxV)
         button.background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
@@ -189,6 +189,30 @@ object DpfDiscoveryDialog {
             setColor(Color.parseColor(fillHex))
             setStroke((1.5f * density).toInt().coerceAtLeast(1), Color.parseColor(strokeHex))
         }
+    }
+
+    private fun csvEscape(value: String): String {
+        val sanitized = value.replace("\r", " ").replace("\n", " ")
+        val escaped = sanitized.replace("\"", "\"\"")
+        return "\"$escaped\""
+    }
+
+    private fun extractHexBytes(raw: String): String {
+        val clean = raw.uppercase(Locale.US).replace(Regex("[^0-9A-F]"), "")
+        if (clean.length < 2) return ""
+        val bytes = ArrayList<String>(clean.length / 2)
+        for (i in 0 until clean.length - 1 step 2) {
+            bytes.add(clean.substring(i, i + 2))
+        }
+        return bytes.joinToString(" ")
+    }
+
+    private fun extractFirstU16(raw: String): String {
+        val clean = raw.uppercase(Locale.US).replace(Regex("[^0-9A-F]"), "")
+        if (clean.length < 8) return ""
+        val b0 = clean.substring(4, 6).toIntOrNull(16) ?: return ""
+        val b1 = clean.substring(6, 8).toIntOrNull(16) ?: return ""
+        return ((b0 * 256) + b1).toString()
     }
 
     fun show(
@@ -277,10 +301,11 @@ object DpfDiscoveryDialog {
         headerBox.addView(progressBar)
         root.addView(headerBox)
 
-        val btnRow = LinearLayout(context).apply {
+        // Pierwszy rząd akcji: Start skan | Zapisz TXT | Eksport CSV
+        val btnRowTop = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             weightSum = 3f
-            setPadding(0, (10f * density).toInt(), 0, (10f * density).toInt())
+            setPadding(0, (10f * density).toInt(), 0, (6f * density).toInt())
         }
 
         val btnStartStop = Button(context).apply {
@@ -289,23 +314,45 @@ object DpfDiscoveryDialog {
         }
 
         val btnSaveTxt = Button(context).apply {
-            text = "💾 Zapisz"
+            text = "💾 TXT"
             stylePillButton(this, secondaryFillHex, secondaryStrokeHex, textColor, density)
         }
 
-        val btnShareTxt = Button(context).apply {
-            text = "📤 Wyślij"
+        val btnExportCsv = Button(context).apply {
+            text = "📊 CSV"
             stylePillButton(this, secondaryFillHex, secondaryStrokeHex, textColor, density)
         }
 
-        btnRow.addView(btnStartStop, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        btnRow.addView(btnSaveTxt, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-            leftMargin = (6f * density).toInt()
-        })
-        btnRow.addView(btnShareTxt, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-            leftMargin = (6f * density).toInt()
-        })
-        root.addView(btnRow)
+        btnRowTop.addView(btnStartStop, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        btnRowTop.addView(
+            btnSaveTxt,
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                leftMargin = (6f * density).toInt()
+            }
+        )
+        btnRowTop.addView(
+            btnExportCsv,
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                leftMargin = (6f * density).toInt()
+            }
+        )
+        root.addView(btnRowTop)
+
+        // Drugi rząd akcji: Udostępnij ostatni plik (TXT lub CSV)
+        val btnRowBottom = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 0, 0, (10f * density).toInt())
+        }
+
+        val btnShareFile = Button(context).apply {
+            text = "📤 Udostępnij ostatni raport"
+            stylePillButton(this, secondaryFillHex, secondaryStrokeHex, textColor, density)
+        }
+        btnRowBottom.addView(
+            btnShareFile,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        )
+        root.addView(btnRowBottom)
 
         val hitsBox = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -323,14 +370,16 @@ object DpfDiscoveryDialog {
         val scroll = ScrollView(context).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                (250f * density).toInt()
+                (230f * density).toInt()
             )
             addView(hitsBox)
         }
         root.addView(scroll)
 
         val hits = mutableListOf<UniversalDidHit>()
-        var lastSavedFile: File? = null
+        var lastSavedTxtFile: File? = null
+        var lastSavedCsvFile: File? = null
+        var lastSharePayloadText: String? = null
         var scanJob: Job? = null
 
         fun refreshProfileButtons() {
@@ -398,12 +447,63 @@ object DpfDiscoveryDialog {
             }
         }
 
-        fun saveReportToFile(): File {
+        fun buildCsvText(): String {
+            val ts = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date())
+            return buildString {
+                appendLine("timestamp,profile,command,label,raw_response,hex_bytes,u16")
+                if (hits.isEmpty()) {
+                    queueItems.forEach { (cmd, label) ->
+                        appendLine(
+                            listOf(
+                                csvEscape(ts),
+                                csvEscape(selectedProfile.shortLabel),
+                                csvEscape(cmd),
+                                csvEscape(label),
+                                csvEscape("PREVIEW_NO_HIT"),
+                                csvEscape(""),
+                                csvEscape("")
+                            ).joinToString(",")
+                        )
+                    }
+                } else {
+                    hits.forEach { hit ->
+                        val hexBytes = extractHexBytes(hit.rawResponse)
+                        val u16 = extractFirstU16(hit.rawResponse)
+                        appendLine(
+                            listOf(
+                                csvEscape(ts),
+                                csvEscape(selectedProfile.shortLabel),
+                                csvEscape(hit.command),
+                                csvEscape(hit.label),
+                                csvEscape(hit.rawResponse),
+                                csvEscape(hexBytes),
+                                csvEscape(u16)
+                            ).joinToString(",")
+                        )
+                    }
+                }
+            }
+        }
+
+        fun saveTxtToFile(): File {
             val dir = context.getExternalFilesDir(null) ?: context.filesDir
             val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
             val outFile = File(dir, "a20dth_scan_${selectedProfile.name.lowercase(Locale.US)}_$stamp.txt")
-            outFile.writeText(buildReportText(), Charsets.UTF_8)
-            lastSavedFile = outFile
+            val content = buildReportText()
+            outFile.writeText(content, Charsets.UTF_8)
+            lastSavedTxtFile = outFile
+            lastSharePayloadText = content
+            return outFile
+        }
+
+        fun saveCsvToFile(): File {
+            val dir = context.getExternalFilesDir(null) ?: context.filesDir
+            val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val outFile = File(dir, "a20dth_scan_${selectedProfile.name.lowercase(Locale.US)}_$stamp.csv")
+            val content = buildCsvText()
+            outFile.writeText(content, Charsets.UTF_8)
+            lastSavedCsvFile = outFile
+            lastSharePayloadText = content
             return outFile
         }
 
@@ -419,17 +519,27 @@ object DpfDiscoveryDialog {
         btnProfEng.setOnClickListener { selectProfile(ScanProfile.ENGINE) }
 
         btnSaveTxt.setOnClickListener {
-            val file = saveReportToFile()
-            tvStatus.text = "Zapisano plik: ${file.name}"
-            onLog("Zapisano raport skanera A20DTH: ${file.absolutePath}")
+            val file = saveTxtToFile()
+            tvStatus.text = "Zapisano TXT: ${file.name}"
+            onLog("Zapisano raport TXT: ${file.absolutePath}")
         }
 
-        btnShareTxt.setOnClickListener {
-            val file = lastSavedFile ?: saveReportToFile()
+        btnExportCsv.setOnClickListener {
+            val file = saveCsvToFile()
+            tvStatus.text = "Wyeksportowano CSV: ${file.name}"
+            onLog("Wyeksportowano raport CSV: ${file.absolutePath}")
+        }
+
+        btnShareFile.setOnClickListener {
+            val payload = lastSharePayloadText ?: run {
+                val txt = saveTxtToFile()
+                txt.readText(Charsets.UTF_8)
+            }
+            val title = lastSavedCsvFile?.name ?: lastSavedTxtFile?.name ?: "A20DTH_scan"
             val intent = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
-                putExtra(Intent.EXTRA_SUBJECT, "A20DTH Scan (${selectedProfile.shortLabel}) — ${file.name}")
-                putExtra(Intent.EXTRA_TEXT, buildReportText())
+                putExtra(Intent.EXTRA_SUBJECT, "A20DTH Scan (${selectedProfile.shortLabel}) — $title")
+                putExtra(Intent.EXTRA_TEXT, payload)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             runCatching {
@@ -453,7 +563,9 @@ object DpfDiscoveryDialog {
             }
 
             hits.clear()
-            lastSavedFile = null
+            lastSavedTxtFile = null
+            lastSavedCsvFile = null
+            lastSharePayloadText = null
             btnStartStop.text = "⏹ Stop"
             tvHits.text = "Skanowanie (${selectedProfile.shortLabel}) w toku..."
 
@@ -476,9 +588,10 @@ object DpfDiscoveryDialog {
 
                 btnStartStop.text = "▶ Start skan"
                 if (found.isNotEmpty()) {
-                    val saved = saveReportToFile()
-                    tvStatus.text = "Zakończono: ${found.size} trafień · Zapisano ${saved.name}"
-                    onLog("Skaner A20DTH zakończony: ${found.size} trafień, zapisano ${saved.name}.")
+                    val txtFile = saveTxtToFile()
+                    val csvFile = saveCsvToFile()
+                    tvStatus.text = "Gotowe (${found.size} trafień) · TXT + CSV zapisane"
+                    onLog("Skaner A20DTH zakończony: ${found.size} trafień, zapisano ${txtFile.name} oraz ${csvFile.name}.")
                 } else {
                     tvStatus.text = "Zakończono: brak odpowiedzi z ECU (0 trafień)"
                     onLog("Skaner A20DTH zakończony: 0 trafień.")
