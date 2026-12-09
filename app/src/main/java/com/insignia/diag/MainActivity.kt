@@ -988,7 +988,7 @@ class MainActivity : AppCompatActivity() {
                 val resp = sendCommandAndRead(did, 260L)
                 val clean = resp.uppercase(Locale.US).replace(Regex("[^0-9A-F]"), "")
                 if (clean.contains("62") && !clean.startsWith("7F")) {
-                    hits.add("$did -> ${resp.replace("\n", " ")}")
+                    hits.add("$did -> ${formatFullRawBytes(resp)}")
                 }
                 Thread.sleep(45L)
             }
@@ -1005,19 +1005,47 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun parseMode22FirstByte(raw: String, didHex: String): Int? {
+    private fun extractHexBytesList(raw: String): List<Int> {
+        val cleanHex = raw.uppercase(Locale.US).replace(Regex("[^0-9A-F]"), "")
+        if (cleanHex.length < 2) return emptyList()
+        val bytes = ArrayList<Int>(cleanHex.length / 2)
+        for (i in 0 until cleanHex.length - 1 step 2) {
+            val byteVal = cleanHex.substring(i, i + 2).toIntOrNull(16) ?: break
+            bytes.add(byteVal)
+        }
+        return bytes
+    }
+
+    private fun formatFullRawBytes(raw: String): String {
+        val compact = raw.replace("\n", " ").replace("\r", " ").trim()
+        val bytes = extractHexBytesList(compact)
+        if (bytes.isEmpty()) return "RAW=[$compact]"
+        val hexSpaced = bytes.joinToString(" ") { String.format(Locale.US, "%02X", it) }
+        val decList = bytes.joinToString(",") { it.toString() }
+        return "RAW=[$hexSpaced] (${bytes.size}B dec=[$decList])"
+    }
+
+    private fun parseMode22PayloadBytes(raw: String, didHex: String): List<Int> {
         val cleanHex = raw.uppercase(Locale.US).replace(Regex("[^0-9A-F]"), "")
         val needle = ("62" + didHex).uppercase(Locale.US)
         val idx = cleanHex.indexOf(needle)
-        if (idx < 0) return null
-        val start = idx + needle.length
-        if (start + 2 > cleanHex.length) return null
-        return cleanHex.substring(start, start + 2).toIntOrNull(16)
+        if (idx < 0) return emptyList()
+        val payloadHex = cleanHex.substring(idx + needle.length)
+        val out = ArrayList<Int>()
+        for (i in 0 until payloadHex.length - 1 step 2) {
+            val v = payloadHex.substring(i, i + 2).toIntOrNull(16) ?: break
+            out.add(v)
+        }
+        return out
+    }
+
+    private fun parseMode22FirstByte(raw: String, didHex: String): Int? {
+        return parseMode22PayloadBytes(raw, didHex).firstOrNull()
     }
 
     private fun logDidChanges(pairs: List<Pair<String, String>>) {
         for ((did, raw) in pairs) {
-            val compact = raw.replace("\n", " ").trim()
+            val compact = raw.replace("\n", " ").replace("\r", " ").trim()
             if (compact.isBlank() || compact == "NO DATA" || compact == "NO_CONN" || compact.startsWith("7F")) {
                 continue
             }
@@ -1025,9 +1053,17 @@ class MainActivity : AppCompatActivity() {
             if (prev != compact) {
                 lastActiveDidRaw[did] = compact
                 val didCode = did.removePrefix("22")
-                val b0 = parseMode22FirstByte(compact, didCode)
-                val b0Info = b0?.let { " (B0=0x${String.format(Locale.US, "%02X", it)} / $it)" } ?: ""
-                appendLog("DID $did -> $compact$b0Info")
+                val payload = parseMode22PayloadBytes(compact, didCode)
+                val payloadInfo = if (payload.isNotEmpty()) {
+                    val pHex = payload.joinToString(" ") { String.format(Locale.US, "%02X", it) }
+                    val pDec = payload.joinToString(",") { it.toString() }
+                    val u16 = if (payload.size >= 2) (payload[0] * 256) + payload[1] else null
+                    val u16Part = u16?.let { " u16=$it" } ?: ""
+                    " | DATA=[$pHex] (dec=[$pDec]$u16Part)"
+                } else {
+                    ""
+                }
+                appendLog("DID $did -> ${formatFullRawBytes(compact)}$payloadInfo")
             }
         }
     }
@@ -1943,7 +1979,7 @@ class MainActivity : AppCompatActivity() {
         val resetResp = sendCommandAndRead("AT Z", 750L)
         Thread.sleep(300L)
         uiScope.launch(Dispatchers.Main) {
-            appendLog("AT INIT AT Z -> $resetResp")
+            appendLog("AT INIT AT Z -> ${formatFullRawBytes(resetResp)}")
         }
 
         val baseCmds = listOf(
@@ -1968,7 +2004,7 @@ class MainActivity : AppCompatActivity() {
                 protocolOk = true
             }
             uiScope.launch(Dispatchers.Main) {
-                appendLog("AT INIT $cmd -> $resp")
+                appendLog("AT INIT $cmd -> ${formatFullRawBytes(resp)}")
             }
             Thread.sleep(70L)
         }
@@ -2042,17 +2078,10 @@ class MainActivity : AppCompatActivity() {
             "223220" to raw3220
         )
 
-        val b1155 = parseMode22FirstByte(raw1155, "1155")
-        val b1154 = parseMode22FirstByte(raw1154, "1154")
-        val b1152 = parseMode22FirstByte(raw1152, "1152")
-
-        val sootPct = when {
-            b1155 != null && b1155 in 0..100 -> b1155
-            b1154 != null && b1154 in 0..100 -> b1154
-            else -> lastSootPercent
-        }
-        val egtC = lastEgtC
-        val diffKpa = b1152 ?: lastDpfDiffKpa
+        // Nie podstawiamy surowego bajtu z 221155 jako % DPF dopóki nie potwierdzimy wzoru z logiem/CSV
+        val sootPct: Int? = lastSootPercent
+        val egtC: Int? = lastEgtC
+        val diffKpa: Int? = lastDpfDiffKpa
 
         if (voltage != null && voltage > 7.0) {
             minCrankVoltageV = minOf(minCrankVoltageV ?: voltage, voltage)
