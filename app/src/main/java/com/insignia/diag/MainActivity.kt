@@ -502,6 +502,9 @@ class MainActivity : AppCompatActivity() {
             v<View>("layoutOilSectionContent")?.let {
                 DiagUiHelpers.setPanelVisibilityAnimated(it, isOilSectionExpanded)
             }
+            if (isOilSectionExpanded) {
+                styleOilIntervalBar(isDarkThemeActive())
+            }
         }
 
         v<View>("cardOilDetail")?.setOnClickListener {
@@ -732,6 +735,29 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun styleOilIntervalBar(dark: Boolean) {
+        val bar = v<ProgressBar>("progressOilLife") ?: return
+        val density = resources.displayMetrics.density
+        val targetHeightPx = (28f * density).toInt().coerceAtLeast(24)
+        val lp = bar.layoutParams
+        if (lp != null && lp.height != targetHeightPx) {
+            lp.height = targetHeightPx
+            bar.layoutParams = lp
+        }
+
+        val trackBg = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 10f * density
+            setColor(Color.parseColor(if (dark) "#1E293B" else "#E2E8F0"))
+            setStroke((1.5f * density).toInt().coerceAtLeast(1), Color.parseColor(if (dark) "#475569" else "#94A3B8"))
+        }
+        val fillColor = Color.parseColor(if (dark) "#38BDF8" else "#0284C7")
+        bar.progressBackgroundTintList = ColorStateList.valueOf(Color.parseColor(if (dark) "#1E293B" else "#E2E8F0"))
+        bar.progressTintList = ColorStateList.valueOf(fillColor)
+        bar.background = trackBg
+        bar.requestLayout()
+    }
+
     private fun styleBrightGreenSeekBar(seekBar: SeekBar?, dark: Boolean) {
         if (seekBar == null) return
         val brightGreen = ColorStateList.valueOf(Color.parseColor(if (dark) "#4ADE80" else "#22C55E"))
@@ -772,6 +798,125 @@ class MainActivity : AppCompatActivity() {
             tabView.setTextColor(titleColor)
         } else if (tabView is ViewGroup) {
             tintChildren(tabView, isFirstTitle = true)
+        }
+    }
+
+    private fun tintSectionBannerText(bannerView: View?, titleColorHex: String, arrowColorHex: String) {
+        if (bannerView == null) return
+        val titleColor = Color.parseColor(titleColorHex)
+        val arrowColor = Color.parseColor(arrowColorHex)
+
+        fun walk(group: ViewGroup) {
+            for (i in 0 until group.childCount) {
+                val child = group.getChildAt(i)
+                when (child) {
+                    is TextView -> {
+                        val txt = child.text?.toString()?.trim().orEmpty()
+                        val isArrow = txt == "▼" || txt == "▲"
+                        child.setTextColor(if (isArrow) arrowColor else titleColor)
+                    }
+                    is ViewGroup -> walk(child)
+                }
+            }
+        }
+
+        if (bannerView is TextView) {
+            bannerView.setTextColor(titleColor)
+        } else if (bannerView is ViewGroup) {
+            walk(bannerView)
+        }
+    }
+
+    private fun applyDarkThemeTextFix(dark: Boolean) {
+        if (!dark) return
+        val brightText = Color.parseColor("#F8FAFC")
+        val mutedBright = Color.parseColor("#CBD5E1")
+
+        listOf(
+            "btnToggleDpfSection",
+            "btnToggleTripSection",
+            "btnToggleOilSection",
+            "btnToggleModulesSection",
+            "btnToggleChartsSection",
+            "btnToggleLogsSection"
+        ).forEach { id ->
+            tintSectionBannerText(
+                bannerView = v<View>(id),
+                titleColorHex = "#F8FAFC",
+                arrowColorHex = "#E2E8F0"
+            )
+        }
+
+        listOf(
+            "tvTurboValue",
+            "tvVoltageValue",
+            "tvFuelTankValue",
+            "tvIntakeTempValue",
+            "tvInstantFuel100",
+            "tvTripAvgFuel",
+            "tvLastTripFuel",
+            "tvDpfDistanceValue",
+            "tvDpfTempValue",
+            "tvDpfDiffValue",
+            "tvOilLifePercent",
+            "tvOilDetailValue",
+            "tvRailPressure",
+            "tvEgrAndIat",
+            "tvMinCrankVoltage",
+            "tvElmPerfStats"
+        ).forEach { id ->
+            v<TextView>(id)?.setTextColor(brightText)
+        }
+
+        listOf(
+            "tvOilLifeStatus",
+            "tvDpfStateSubtitle",
+            "tvSelectedChartStats",
+            "tvSelectedChartMinMax"
+        ).forEach { id ->
+            v<TextView>(id)?.setTextColor(mutedBright)
+        }
+
+        v<TextView>("tvSelectedBtDevice")?.apply {
+            setTextColor(brightText)
+            applyTintedRoundedSurface(
+                target = this,
+                fillHex = "#0F172A",
+                strokeHex = "#475569",
+                radiusDp = 10f,
+                strokeWidthDp = 1.2f
+            )
+        }
+        v<TextView>("tvDayNightBadge")?.apply {
+            setTextColor(Color.parseColor("#FDE047"))
+            applyTintedRoundedSurface(
+                target = this,
+                fillHex = "#0F172A",
+                strokeHex = "#475569",
+                radiusDp = 10f,
+                strokeWidthDp = 1.2f
+            )
+        }
+
+        listOf(
+            "btnSaveTrip",
+            "btnResetTrip",
+            "btnToggleTripHistory",
+            "btnScanDtc",
+            "btnClearDtc"
+        ).forEach { id ->
+            v<View>(id)?.let { btnView ->
+                applyTintedRoundedSurface(
+                    target = btnView,
+                    fillHex = "#1E293B",
+                    strokeHex = "#64748B",
+                    radiusDp = 10f,
+                    strokeWidthDp = 1.2f
+                )
+                if (btnView is TextView) {
+                    btnView.setTextColor(brightText)
+                }
+            }
         }
     }
 
@@ -1129,6 +1274,7 @@ class MainActivity : AppCompatActivity() {
         v<SeekBar>("seekPollInterval")?.let { DiagUiHelpers.styleModernSeekBar(it, accent, dark) }
         v<SeekBar>("seekMafFactor")?.let { DiagUiHelpers.styleModernSeekBar(it, accent, dark) }
         styleBrightGreenSeekBar(v<SeekBar>("seekSoundVolume"), dark)
+        styleOilIntervalBar(dark)
 
         v<TextView>("tvAlertCoolantValue")?.text = "$alertCoolantC °C"
         v<TextView>("tvAlertOilValue")?.text = "$alertOilC °C"
@@ -1152,6 +1298,7 @@ class MainActivity : AppCompatActivity() {
         updateDiagnosticsSubTabUi()
         updateChartChipStyles()
         refreshSelectedChartView()
+        applyDarkThemeTextFix(dark)
 
         dpfController.updateStatsUi()
         tripController.updateTripUi()
