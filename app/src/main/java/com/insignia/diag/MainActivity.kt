@@ -2,8 +2,6 @@ package com.insignia.diag
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.app.NotificationChannel
-import android.app.NotificationManager
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.bluetooth.BluetoothDevice
@@ -13,31 +11,18 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
-import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.LinearGradient
-import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.Shader
 import android.graphics.Typeface
-import android.graphics.drawable.ClipDrawable
 import android.graphics.drawable.ColorDrawable
-import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.LayerDrawable
-import android.media.AudioManager
-import android.media.ToneGenerator
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.Environment
 import android.os.SystemClock
-import android.util.AttributeSet
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
-import android.view.animation.DecelerateInterpolator
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -47,19 +32,15 @@ import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.insignia.diag.databinding.ActivityMainBinding
-import java.io.File
 import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
-import kotlin.math.cos
-import kotlin.math.sin
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -69,123 +50,16 @@ import org.json.JSONObject
 
 class MainActivity : AppCompatActivity() {
 
-    private enum class ThemeMode {
-        LIGHT, DARK, AUTO
-    }
-
-    private enum class SoundEvent {
-        BT_CONNECTED,
-        BT_DISCONNECTED,
-        DPF_REGEN_START,
-        HIGH_THRESHOLD,
-        TRIP_SAVED
-    }
-
-    private enum class ChartMetric(val label: String, val unit: String, val accentHex: String) {
-        SPEED("Prędkość", "km/h", "#3B82F6"),
-        FUEL_100("Spalanie", "l/100", "#10B981"),
-        FUEL_H("Spalanie/h", "l/h", "#F97316"),
-        EGT("EGT", "°C", "#EF4444"),
-        DPF("DPF", "%", "#0284C7"),
-        BOOST("Doładowanie", "bar", "#06B6D4"),
-        RAIL("Rail", "bar", "#F59E0B"),
-        VOLTAGE("Napięcie", "V", "#8B5CF6"),
-        MAF("MAF", "g/s", "#14B8A6")
-    }
-
-    private enum class MainTileId(
-        val key: String,
-        val defaultTitle: String,
-        val defaultHint: String,
-        val defaultVisible: Boolean
-    ) {
-        RPM("rpm", "Obroty silnika", "OBR./MIN ×1000: 0,0", true),
-        SPEED("speed", "Prędkość", "KM/H", true),
-        COOLANT("coolant", "🌡️ PŁYN CHŁODNICZY", "Norma pracy: 85–95 °C", true),
-        BOOST("boost", "💨 DOŁADOWANIE TURBO", "MAP: — kPa · baro: —", true),
-        VOLTAGE("voltage", "🔋 NAPIĘCIE / ALTERNATOR", "Akumulator / ładowanie", true),
-        OIL_TEMP("oil_temp", "🛢️ TEMP. OLEJU", "Optymalna: 90–108 °C", true),
-        FUEL_TANK("fuel_tank", "⛽ PALIWO W BAKU", "Zbiornik 70 l · PID 012F", true),
-        IAT("iat", "🌬️ TEMP. W DOLOCIE", "Czujnik IAT · PID 010F", true),
-        RAIL("rail", "⛽ CIŚNIENIE RAIL", "Listwa CR · PID 0123", false),
-        EGR("egr", "♻️ ZAWÓR EGR", "Otwarcie · PID 012C", false),
-        MAF("maf", "🌪️ PRZEPŁYW MAF", "Przepływomierz · PID 0110", false)
-    }
-
-    private enum class SectionGroupId(
-        val key: String,
-        val defaultTitle: String,
-        val defaultExpanded: Boolean,
-        val defaultVisible: Boolean
-    ) {
-        FUEL_TRIP("fuel_trip", "⛽ Paliwo i komputer podróży", true, true),
-        OIL("oil", "🛢️ Olej", false, true),
-        DPF("dpf", "🫧 Filtr DPF", true, true),
-        CHARTS("charts", "📈 Wykresy i statystyki na żywo", true, true),
-        DIAG("diag", "🛠️ Diagnostyka A20DTH & DTC", false, true)
-    }
-
-    private data class VehicleModuleSpec(
-        val id: String,
-        val name: String,
-        val txHeader: String,
-        val rxHeader: String,
-        val probeCmd: String
-    )
-
-    private data class ModuleScanResult(
-        val spec: VehicleModuleSpec,
-        val connected: Boolean,
-        val rttMs: Long?,
-        val dtcCodes: List<String>,
-        val detailNote: String
-    )
-
-    private data class SavedTrip(
-        val timestamp: String,
-        val distanceKm: Double,
-        val fuelLiters: Double,
-        val avgL100: Double,
-        val durationSec: Long
-    )
-
-    private data class DpfRegenRecord(
-        val startTimestamp: String,
-        val endTimestamp: String,
-        val durationSec: Long,
-        val sootStart: Int?,
-        val sootEnd: Int?,
-        val maxEgtC: Int?,
-        val regenDistanceKm: Int?,
-        val statusNote: String
-    )
-
     companion object {
-        private const val CHANNEL_LIVE_ID = "insignia_live_status_channel"
-        private const val CHANNEL_TRIP_ID = "insignia_trip_channel"
-        private const val CHANNEL_DPF_ID = "insignia_dpf_channel"
-        private const val NOTIF_ID_LIVE_STATUS = 1001
-        private const val NOTIF_ID_DPF_REGEN = 2001
         private const val OIL_INTERVAL_MAX_KM = 30_000.0
         private const val INSIGNIA_TANK_LITERS = 70.0
-        private var nextTripNotifId = 3000
-
-        private val VEHICLE_MODULES: List<VehicleModuleSpec> = listOf(
-            VehicleModuleSpec("ECM", "Silnik (ECM / ECU)", "7E0", "7E8", "010C"),
-            VehicleModuleSpec("TCM", "Skrzynia biegów (TCM)", "7E1", "7E9", "0100"),
-            VehicleModuleSpec("ABS", "ABS / ESP / Hamulce", "760", "768", "0100"),
-            VehicleModuleSpec("BCM", "Nadwozie (BCM)", "740", "748", "0100"),
-            VehicleModuleSpec("IPC", "Zegary (IPC)", "720", "728", "0100"),
-            VehicleModuleSpec("SDM", "Poduszki / Airbag (SDM)", "750", "758", "0100"),
-            VehicleModuleSpec("HVAC", "Klimatyzacja (HVAC)", "746", "74E", "0100"),
-            VehicleModuleSpec("EPS", "Wspomaganie (EPS)", "730", "738", "0100"),
-            VehicleModuleSpec("AWD", "Napęd 4x4 / Haldex", "762", "76A", "0100"),
-            VehicleModuleSpec("SAS", "Czujnik kąta skrętu (SAS)", "764", "76C", "0100")
-        )
     }
 
     private lateinit var binding: ActivityMainBinding
     private lateinit var elmManager: Elm327Manager
+    private lateinit var soundController: DiagSoundController
+    private lateinit var notifierAndExport: DiagNotificationsAndExport
+
     private var selectedDevice: BluetoothDevice? = null
     private var lastSavedDeviceAddress: String? = null
     private var lastSavedDeviceName: String? = null
@@ -195,6 +69,7 @@ class MainActivity : AppCompatActivity() {
     private var themeWatcherJob: Job? = null
     private var reconnectWatchdogJob: Job? = null
     private var clockJob: Job? = null
+
     private var isDpfCheckRunning = false
     private var isModuleScanRunning = false
     private var isSettingsExpanded = false
@@ -208,9 +83,6 @@ class MainActivity : AppCompatActivity() {
     private var isThemeTabExpanded = false
     private var isSoundTabExpanded = false
     private var themeMode: ThemeMode = ThemeMode.AUTO
-
-    private var soundsEnabled: Boolean = true
-    private var soundVolumePercent: Int = 85
     private var isUpdatingVolumeUi: Boolean = false
 
     private var alertSootThreshold: Int = 85
@@ -227,8 +99,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var interfaceRttChartView: TelemetryChartView
     private lateinit var interfaceStabilityChartView: TelemetryChartView
 
-    private val toneLock = Any()
-    private var toneGenerator: ToneGenerator? = null
     private var wasRegenActive: Boolean = false
     private var regenStartSootPercent: Int? = null
     private var regenStartTimeMs: Long? = null
@@ -514,6 +384,16 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
+        soundController = DiagSoundController(
+            context = this,
+            prefs = prefs,
+            scope = lifecycleScope
+        )
+        notifierAndExport = DiagNotificationsAndExport(
+            context = this,
+            onLog = { appendLog(it) }
+        )
+
         binding.tvAppTitle.text = "Insignia Diag"
         binding.tvDpfStatusHint.visibility = View.GONE
         binding.cardDpfWarning.visibility = View.GONE
@@ -533,7 +413,7 @@ class MainActivity : AppCompatActivity() {
         enhanceSettingsWithCalibrationAndThresholds()
         applyBiggerTypographyAndIcons()
 
-        createNotificationChannels()
+        notifierAndExport.createNotificationChannels()
         requestNotificationsPermissionIfNeeded()
 
         val bluetoothManager = getSystemService(BluetoothManager::class.java)
@@ -541,9 +421,9 @@ class MainActivity : AppCompatActivity() {
 
         loadSavedDevice()
         loadThemeMode()
-        loadSoundSettings()
+        soundController.loadSettings()
         loadCalibrationAndThresholds()
-        rebuildToneGenerator()
+        soundController.rebuildToneGenerator()
 
         binding.gaugeRpm.configure(min = 0f, max = 5000f, activeHex = "#111827", dangerZone = true)
         binding.gaugeSpeed.configure(min = 0f, max = 240f, activeHex = "#2563EB", dangerZone = false)
@@ -576,50 +456,47 @@ class MainActivity : AppCompatActivity() {
 
         binding.btnToggleSettings.setOnClickListener {
             isSettingsExpanded = !isSettingsExpanded
-            setPanelVisibilityAnimated(binding.layoutSettingsPanel, isSettingsExpanded)
+            DiagUiHelpers.setPanelVisibilityAnimated(binding.layoutSettingsPanel, isSettingsExpanded)
             binding.btnToggleSettings.text =
                 if (isSettingsExpanded) "⚙️ Ustawienia ▲" else "⚙️ Ustawienia ▼"
         }
 
         binding.btnToggleBtTab.setOnClickListener {
             isBtTabExpanded = !isBtTabExpanded
-            setPanelVisibilityAnimated(binding.layoutBtOptions, isBtTabExpanded)
+            DiagUiHelpers.setPanelVisibilityAnimated(binding.layoutBtOptions, isBtTabExpanded)
             binding.tvBtTabArrow.text = if (isBtTabExpanded) "▲" else "▼"
         }
 
         binding.btnToggleThemeTab.setOnClickListener {
             isThemeTabExpanded = !isThemeTabExpanded
-            setPanelVisibilityAnimated(binding.layoutThemeOptions, isThemeTabExpanded)
+            DiagUiHelpers.setPanelVisibilityAnimated(binding.layoutThemeOptions, isThemeTabExpanded)
             binding.tvThemeTabArrow.text = if (isThemeTabExpanded) "▲" else "▼"
         }
 
         binding.btnToggleSoundTab.setOnClickListener {
             isSoundTabExpanded = !isSoundTabExpanded
-            setPanelVisibilityAnimated(binding.layoutSoundOptions, isSoundTabExpanded)
+            DiagUiHelpers.setPanelVisibilityAnimated(binding.layoutSoundOptions, isSoundTabExpanded)
             binding.tvSoundTabArrow.text = if (isSoundTabExpanded) "▲" else "▼"
         }
 
         binding.btnSoundMute.setOnClickListener {
-            setSoundEnabledState(enabled = false, playFeedback = false)
+            soundController.setEnabledState(enabled = false, ensureVolumeIfEnabling = false)
+            updateSoundUi()
             appendLog("Dźwięk wyciszony.")
         }
 
         binding.btnSoundUnmute.setOnClickListener {
-            if (soundVolumePercent <= 0) {
-                soundVolumePercent = 75
-            }
-            setSoundEnabledState(enabled = true, playFeedback = true)
-            appendLog("Dźwięk włączony (${soundVolumePercent}%).")
+            soundController.setEnabledState(enabled = true, ensureVolumeIfEnabling = true)
+            updateSoundUi()
+            soundController.play(SoundEvent.BT_CONNECTED)
+            appendLog("Dźwięk włączony (${soundController.soundVolumePercent}%).")
         }
 
         binding.seekBarSoundVolume.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                 if (isUpdatingVolumeUi) return
-                soundVolumePercent = progress.coerceIn(0, 100)
                 if (fromUser) {
-                    soundsEnabled = soundVolumePercent > 0
-                    rebuildToneGenerator()
-                    saveSoundSettings()
+                    soundController.setVolumePercent(progress, updateEnabledFromVolume = true)
                     updateSoundUi()
                 }
             }
@@ -627,9 +504,9 @@ class MainActivity : AppCompatActivity() {
             override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
 
             override fun onStopTrackingTouch(seekBar: SeekBar?) {
-                if (soundsEnabled && soundVolumePercent > 0) {
-                    playSound(SoundEvent.TRIP_SAVED)
-                    appendLog("Głośność dźwięków: ${soundVolumePercent}%.")
+                if (soundController.soundsEnabled && soundController.soundVolumePercent > 0) {
+                    soundController.play(SoundEvent.TRIP_SAVED)
+                    appendLog("Głośność dźwięków: ${soundController.soundVolumePercent}%.")
                 } else {
                     appendLog("Dźwięk wyciszony.")
                 }
@@ -670,12 +547,12 @@ class MainActivity : AppCompatActivity() {
                 activeRegenDistanceKm = null
                 lastNotifiedRegenProgress = -1
                 lastRegenProgress = null
-                cancelDpfNotification()
+                notifierAndExport.cancelDpfNotification()
                 highThresholdAlerted = false
                 updateConnectionUi()
                 updateLiveConnectionNotification()
                 updateHomeWidgets()
-                playSound(SoundEvent.BT_DISCONNECTED)
+                soundController.play(SoundEvent.BT_DISCONNECTED)
                 appendLog("Rozłączono.")
             }
         }
@@ -734,7 +611,7 @@ class MainActivity : AppCompatActivity() {
 
         binding.btnToggleTripHistory.setOnClickListener {
             isTripHistoryExpanded = !isTripHistoryExpanded
-            setPanelVisibilityAnimated(binding.layoutTripHistoryContainer, isTripHistoryExpanded)
+            DiagUiHelpers.setPanelVisibilityAnimated(binding.layoutTripHistoryContainer, isTripHistoryExpanded)
             binding.tvTripHistoryToggleLabel.text =
                 if (isTripHistoryExpanded) "Ukryj ▲" else "Pokaż ▼ (${tripHistory.size})"
         }
@@ -766,10 +643,7 @@ class MainActivity : AppCompatActivity() {
         themeWatcherJob?.cancel()
         reconnectWatchdogJob?.cancel()
         clockJob?.cancel()
-        synchronized(toneLock) {
-            toneGenerator?.release()
-            toneGenerator = null
-        }
+        soundController.release()
         super.onDestroy()
     }
 
@@ -832,12 +706,12 @@ class MainActivity : AppCompatActivity() {
 
         val arrow = if (isLogExpanded) "▲" else "▼"
         logGroupToggleBtn.text = "📜 Logi OBD $arrow"
-        styleRoundedCard(logGroupToggleBtn, fillColor = fill, strokeColor = stroke, radiusDp = 14f)
+        DiagUiHelpers.styleRoundedCard(logGroupToggleBtn, fillColor = fill, strokeColor = stroke, radiusDp = 14f)
         logGroupToggleBtn.backgroundTintList = null
         logGroupToggleBtn.setTextColor(primary)
 
         if (animated) {
-            setPanelVisibilityAnimated(binding.tvLog, isLogExpanded)
+            DiagUiHelpers.setPanelVisibilityAnimated(binding.tvLog, isLogExpanded)
         } else {
             binding.tvLog.visibility = if (isLogExpanded) View.VISIBLE else View.GONE
         }
@@ -888,25 +762,20 @@ class MainActivity : AppCompatActivity() {
             fuelTripBody.addView(v)
         }
 
-        val oilBody = oilGroupPanel
-        val dpfBody = dpfGroupContent
-        val chartsBody = chartGroupPanel
-        val diagBody = diagGroupPanel
-
         sectionHeaderViews[SectionGroupId.FUEL_TRIP] = fuelTripGroupToggleBtn
         sectionBodyViews[SectionGroupId.FUEL_TRIP] = fuelTripBody
 
         sectionHeaderViews[SectionGroupId.OIL] = oilGroupToggleBtn
-        sectionBodyViews[SectionGroupId.OIL] = oilBody
+        sectionBodyViews[SectionGroupId.OIL] = oilGroupPanel
 
         sectionHeaderViews[SectionGroupId.DPF] = dpfGroupToggleBtn
-        sectionBodyViews[SectionGroupId.DPF] = dpfBody
+        sectionBodyViews[SectionGroupId.DPF] = dpfGroupContent
 
         sectionHeaderViews[SectionGroupId.CHARTS] = chartGroupToggleBtn
-        sectionBodyViews[SectionGroupId.CHARTS] = chartsBody
+        sectionBodyViews[SectionGroupId.CHARTS] = chartGroupPanel
 
         sectionHeaderViews[SectionGroupId.DIAG] = diagGroupToggleBtn
-        sectionBodyViews[SectionGroupId.DIAG] = diagBody
+        sectionBodyViews[SectionGroupId.DIAG] = diagGroupPanel
 
         SectionGroupId.entries.forEach { gid ->
             val hdr = sectionHeaderViews[gid]
@@ -1009,7 +878,7 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad, pad, pad)
         }
-        styleRoundedCard(box, fillColor = dialogBg, strokeColor = dialogStroke, radiusDp = 20f)
+        DiagUiHelpers.styleRoundedCard(box, fillColor = dialogBg, strokeColor = dialogStroke, radiusDp = 20f)
 
         val titleTv = TextView(this).apply {
             text = "🧩 Grupa: ${getEffectiveSectionTitle(groupId)}"
@@ -1054,7 +923,7 @@ class MainActivity : AppCompatActivity() {
                     onClick()
                 }
             }
-            styleRoundedCard(
+            DiagUiHelpers.styleRoundedCard(
                 btn,
                 fillColor = accentBg ?: rowBg,
                 strokeColor = accentBg ?: rowStroke,
@@ -1113,7 +982,7 @@ class MainActivity : AppCompatActivity() {
             ).apply { topMargin = (2 * density).toInt() }
             setOnClickListener { dialogRef?.dismiss() }
         }
-        styleRoundedCard(
+        DiagUiHelpers.styleRoundedCard(
             closeBtn,
             fillColor = Color.parseColor(if (dark) "#1E293B" else "#F1F5F9"),
             strokeColor = rowStroke,
@@ -1141,7 +1010,7 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad, pad, pad)
         }
-        styleRoundedCard(box, fillColor = dialogBg, strokeColor = dialogStroke, radiusDp = 20f)
+        DiagUiHelpers.styleRoundedCard(box, fillColor = dialogBg, strokeColor = dialogStroke, radiusDp = 20f)
 
         val titleTv = TextView(this).apply {
             text = "⇄ Zamień „${getEffectiveSectionTitle(sourceGroup)}” z:"
@@ -1186,7 +1055,7 @@ class MainActivity : AppCompatActivity() {
                     dialogRef?.dismiss()
                 }
             }
-            styleRoundedCard(btn, fillColor = rowBg, strokeColor = rowStroke, radiusDp = 12f)
+            DiagUiHelpers.styleRoundedCard(btn, fillColor = rowBg, strokeColor = rowStroke, radiusDp = 12f)
             box.addView(btn)
         }
 
@@ -1208,7 +1077,7 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad, pad, pad)
         }
-        styleRoundedCard(box, fillColor = dialogBg, strokeColor = dialogStroke, radiusDp = 20f)
+        DiagUiHelpers.styleRoundedCard(box, fillColor = dialogBg, strokeColor = dialogStroke, radiusDp = 20f)
 
         val titleTv = TextView(this).apply {
             text = "✏️ Edycja nazwy grupy"
@@ -1240,7 +1109,7 @@ class MainActivity : AppCompatActivity() {
                 bottomMargin = (14 * density).toInt()
             }
         }
-        styleRoundedCard(et, fillColor = inputBg, strokeColor = inputStroke, radiusDp = 12f)
+        DiagUiHelpers.styleRoundedCard(et, fillColor = inputBg, strokeColor = inputStroke, radiusDp = 12f)
         box.addView(lbl)
         box.addView(et)
 
@@ -1265,7 +1134,7 @@ class MainActivity : AppCompatActivity() {
                 dialogRef?.dismiss()
             }
         }
-        styleRoundedCard(
+        DiagUiHelpers.styleRoundedCard(
             resetBtn,
             fillColor = Color.parseColor(if (dark) "#263248" else "#E2E8F0"),
             strokeColor = inputStroke,
@@ -1294,7 +1163,7 @@ class MainActivity : AppCompatActivity() {
                 dialogRef?.dismiss()
             }
         }
-        styleRoundedCard(
+        DiagUiHelpers.styleRoundedCard(
             saveBtn,
             fillColor = Color.parseColor("#2563EB"),
             strokeColor = Color.parseColor("#1D4ED8"),
@@ -1325,7 +1194,7 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad, pad, pad)
         }
-        styleRoundedCard(box, fillColor = dialogBg, strokeColor = dialogStroke, radiusDp = 20f)
+        DiagUiHelpers.styleRoundedCard(box, fillColor = dialogBg, strokeColor = dialogStroke, radiusDp = 20f)
 
         val titleTv = TextView(this).apply {
             text = "➕ Dodaj grupę na ekran"
@@ -1369,7 +1238,7 @@ class MainActivity : AppCompatActivity() {
                     dialogRef?.dismiss()
                 }
             }
-            styleRoundedCard(btn, fillColor = rowBg, strokeColor = rowStroke, radiusDp = 12f)
+            DiagUiHelpers.styleRoundedCard(btn, fillColor = rowBg, strokeColor = rowStroke, radiusDp = 12f)
             box.addView(btn)
         }
 
@@ -1691,7 +1560,7 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad, pad, pad)
         }
-        styleRoundedCard(box, fillColor = dialogBg, strokeColor = dialogStroke, radiusDp = 20f)
+        DiagUiHelpers.styleRoundedCard(box, fillColor = dialogBg, strokeColor = dialogStroke, radiusDp = 20f)
 
         val titleTv = TextView(this).apply {
             text = "🧩 Kafelek: ${getEffectiveTileTitle(tileId)}"
@@ -1736,7 +1605,7 @@ class MainActivity : AppCompatActivity() {
                     onClick()
                 }
             }
-            styleRoundedCard(
+            DiagUiHelpers.styleRoundedCard(
                 btn,
                 fillColor = accentBg ?: rowBg,
                 strokeColor = accentBg ?: rowStroke,
@@ -1798,7 +1667,7 @@ class MainActivity : AppCompatActivity() {
             ).apply { topMargin = (2 * density).toInt() }
             setOnClickListener { dialogRef?.dismiss() }
         }
-        styleRoundedCard(
+        DiagUiHelpers.styleRoundedCard(
             closeBtn,
             fillColor = Color.parseColor(if (dark) "#1E293B" else "#F1F5F9"),
             strokeColor = rowStroke,
@@ -1827,7 +1696,7 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad, pad, pad)
         }
-        styleRoundedCard(box, fillColor = dialogBg, strokeColor = dialogStroke, radiusDp = 20f)
+        DiagUiHelpers.styleRoundedCard(box, fillColor = dialogBg, strokeColor = dialogStroke, radiusDp = 20f)
 
         val titleTv = TextView(this).apply {
             text = "⇄ Zamień „${getEffectiveTileTitle(sourceTile)}” z:"
@@ -1872,7 +1741,7 @@ class MainActivity : AppCompatActivity() {
                     dialogRef?.dismiss()
                 }
             }
-            styleRoundedCard(btn, fillColor = rowBg, strokeColor = rowStroke, radiusDp = 12f)
+            DiagUiHelpers.styleRoundedCard(btn, fillColor = rowBg, strokeColor = rowStroke, radiusDp = 12f)
             box.addView(btn)
         }
 
@@ -1895,7 +1764,7 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad, pad, pad)
         }
-        styleRoundedCard(box, fillColor = dialogBg, strokeColor = dialogStroke, radiusDp = 20f)
+        DiagUiHelpers.styleRoundedCard(box, fillColor = dialogBg, strokeColor = dialogStroke, radiusDp = 20f)
 
         val titleTv = TextView(this).apply {
             text = "✏️ Edycja kafelka"
@@ -1927,7 +1796,7 @@ class MainActivity : AppCompatActivity() {
                 bottomMargin = (10 * density).toInt()
             }
         }
-        styleRoundedCard(etTitle, fillColor = inputBg, strokeColor = inputStroke, radiusDp = 12f)
+        DiagUiHelpers.styleRoundedCard(etTitle, fillColor = inputBg, strokeColor = inputStroke, radiusDp = 12f)
 
         val lblHint = TextView(this).apply {
             text = "Opis / norma pod wartością"
@@ -1947,7 +1816,7 @@ class MainActivity : AppCompatActivity() {
                 bottomMargin = (14 * density).toInt()
             }
         }
-        styleRoundedCard(etHint, fillColor = inputBg, strokeColor = inputStroke, radiusDp = 12f)
+        DiagUiHelpers.styleRoundedCard(etHint, fillColor = inputBg, strokeColor = inputStroke, radiusDp = 12f)
 
         box.addView(lblTitle)
         box.addView(etTitle)
@@ -1980,7 +1849,7 @@ class MainActivity : AppCompatActivity() {
                 dialogRef?.dismiss()
             }
         }
-        styleRoundedCard(
+        DiagUiHelpers.styleRoundedCard(
             resetBtn,
             fillColor = Color.parseColor(if (dark) "#263248" else "#E2E8F0"),
             strokeColor = inputStroke,
@@ -2017,7 +1886,7 @@ class MainActivity : AppCompatActivity() {
                 dialogRef?.dismiss()
             }
         }
-        styleRoundedCard(
+        DiagUiHelpers.styleRoundedCard(
             saveBtn,
             fillColor = Color.parseColor("#2563EB"),
             strokeColor = Color.parseColor("#1D4ED8"),
@@ -2049,7 +1918,7 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad, pad, pad)
         }
-        styleRoundedCard(box, fillColor = dialogBg, strokeColor = dialogStroke, radiusDp = 20f)
+        DiagUiHelpers.styleRoundedCard(box, fillColor = dialogBg, strokeColor = dialogStroke, radiusDp = 20f)
 
         val titleTv = TextView(this).apply {
             text = "➕ Dodaj kafelek do sekcji głównej"
@@ -2088,7 +1957,7 @@ class MainActivity : AppCompatActivity() {
                     dialogRef?.dismiss()
                 }
             }
-            styleRoundedCard(row, fillColor = rowBg, strokeColor = rowStroke, radiusDp = 12f)
+            DiagUiHelpers.styleRoundedCard(row, fillColor = rowBg, strokeColor = rowStroke, radiusDp = 12f)
 
             val tTv = TextView(this).apply {
                 text = getEffectiveTileTitle(newTile)
@@ -2174,57 +2043,20 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun coolantColorForTemp(tempC: Int?, dark: Boolean): Int {
-        if (tempC == null) {
-            return Color.parseColor(if (dark) "#F9FAFB" else "#111827")
-        }
-        val warmThreshold = (alertCoolantThreshold - 5).coerceAtLeast(90)
-        return when {
-            tempC >= alertCoolantThreshold -> Color.parseColor(if (dark) "#F87171" else "#DC2626")
-            tempC >= warmThreshold -> Color.parseColor(if (dark) "#FB923C" else "#EA580C")
-            tempC >= 75 -> Color.parseColor(if (dark) "#4ADE80" else "#15803D")
-            else -> Color.parseColor(if (dark) "#60A5FA" else "#2563EB")
-        }
-    }
-
-    private fun oilColorForTemp(tempC: Int?, dark: Boolean): Int {
-        if (tempC == null) {
-            return Color.parseColor(if (dark) "#F9FAFB" else "#111827")
-        }
-        val warmThreshold = alertOilThreshold.coerceAtMost(125)
-        return when {
-            tempC >= warmThreshold -> Color.parseColor(if (dark) "#F87171" else "#DC2626")
-            tempC >= 110 -> Color.parseColor(if (dark) "#FB923C" else "#EA580C")
-            tempC >= 70 -> Color.parseColor(if (dark) "#4ADE80" else "#15803D")
-            else -> Color.parseColor(if (dark) "#60A5FA" else "#2563EB")
-        }
-    }
-
-    private fun applyThermalAccentToCard(card: View, accentColor: Int?, dark: Boolean) {
-        val bgCard = Color.parseColor(if (dark) "#131A2A" else "#FFFFFF")
-        val neutralStroke = Color.parseColor(if (dark) "#263248" else "#E5E7EB")
-        val stroke = if (accentColor != null) {
-            Color.argb(175, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor))
-        } else {
-            neutralStroke
-        }
-        styleRoundedCard(card, fillColor = bgCard, strokeColor = stroke)
-    }
-
     private fun refreshThermalIndicatorsUi() {
         val dark = resolveDarkTheme()
-        val coolantCol = coolantColorForTemp(lastCoolantC, dark)
-        val oilCol = oilColorForTemp(lastOilTempC, dark)
+        val coolantCol = DiagUiHelpers.coolantColorForTemp(lastCoolantC, alertCoolantThreshold, dark)
+        val oilCol = DiagUiHelpers.oilColorForTemp(lastOilTempC, alertOilThreshold, dark)
 
         binding.tvCoolantValue.setTextColor(coolantCol)
-        applyThermalAccentToCard(
+        DiagUiHelpers.applyThermalAccentToCard(
             card = binding.cardCoolant,
             accentColor = if (lastCoolantC != null) coolantCol else null,
             dark = dark
         )
 
         binding.tvOilTempValue.setTextColor(oilCol)
-        applyThermalAccentToCard(
+        DiagUiHelpers.applyThermalAccentToCard(
             card = binding.cardOilTemp,
             accentColor = if (lastOilTempC != null) oilCol else null,
             dark = dark
@@ -2247,7 +2079,7 @@ class MainActivity : AppCompatActivity() {
             } else {
                 Color.parseColor(if (dark) "#263248" else "#E5E7EB")
             }
-            styleRoundedCard(oilTempBox, fillColor = subCardBg, strokeColor = stroke, radiusDp = 12f)
+            DiagUiHelpers.styleRoundedCard(oilTempBox, fillColor = subCardBg, strokeColor = stroke, radiusDp = 12f)
         }
     }
 
@@ -2441,11 +2273,11 @@ class MainActivity : AppCompatActivity() {
         val chartStroke = Color.parseColor(if (dark) "#334155" else "#93C5FD")
 
         chartGroupToggleBtn.text = formatSectionHeaderText(SectionGroupId.CHARTS)
-        styleRoundedCard(chartGroupToggleBtn, fillColor = chartFill, strokeColor = chartStroke, radiusDp = 14f)
+        DiagUiHelpers.styleRoundedCard(chartGroupToggleBtn, fillColor = chartFill, strokeColor = chartStroke, radiusDp = 14f)
         chartGroupToggleBtn.backgroundTintList = null
         chartGroupToggleBtn.setTextColor(primary)
 
-        styleRoundedCard(
+        DiagUiHelpers.styleRoundedCard(
             chartGroupPanel,
             fillColor = Color.parseColor(if (dark) "#131A2A" else "#FFFFFF"),
             strokeColor = chartStroke,
@@ -2453,7 +2285,7 @@ class MainActivity : AppCompatActivity() {
         )
 
         if (animated) {
-            setPanelVisibilityAnimated(chartGroupPanel, isChartGroupExpanded)
+            DiagUiHelpers.setPanelVisibilityAnimated(chartGroupPanel, isChartGroupExpanded)
         } else {
             chartGroupPanel.visibility = if (isChartGroupExpanded) View.VISIBLE else View.GONE
         }
@@ -2473,7 +2305,7 @@ class MainActivity : AppCompatActivity() {
         chartMetricButtons.forEach { (m, btn) ->
             val selected = m == metric
             val mColor = Color.parseColor(m.accentHex)
-            styleRoundedCard(
+            DiagUiHelpers.styleRoundedCard(
                 btn,
                 fillColor = if (selected) mColor else inactiveBg,
                 strokeColor = if (selected) mColor else inactiveStroke,
@@ -2604,10 +2436,10 @@ class MainActivity : AppCompatActivity() {
         val cardStroke = Color.parseColor(if (dark) "#0369A1" else "#0284C7")
         val btnBg = Color.parseColor(if (dark) "#0284C7" else "#0369A1")
 
-        styleRoundedCard(tvDpfStatsSummary, fillColor = cardBg, strokeColor = cardStroke, radiusDp = 12f)
+        DiagUiHelpers.styleRoundedCard(tvDpfStatsSummary, fillColor = cardBg, strokeColor = cardStroke, radiusDp = 12f)
         tvDpfStatsSummary.setTextColor(primary)
 
-        styleRoundedCard(btnShowDpfRegenHistory, fillColor = btnBg, strokeColor = cardStroke, radiusDp = 12f)
+        DiagUiHelpers.styleRoundedCard(btnShowDpfRegenHistory, fillColor = btnBg, strokeColor = cardStroke, radiusDp = 12f)
         btnShowDpfRegenHistory.backgroundTintList = null
         btnShowDpfRegenHistory.setTextColor(Color.WHITE)
 
@@ -2622,7 +2454,7 @@ class MainActivity : AppCompatActivity() {
 
         val lastText = if (last != null) {
             val sootRange = "${last.sootStart?.let { "$it%" } ?: "—"}→${last.sootEnd?.let { "$it%" } ?: "—"}"
-            "${last.startTimestamp} ($sootRange, ${formatTripDuration(last.durationSec)})"
+            "${last.startTimestamp} ($sootRange, ${notifierAndExport.formatTripDuration(last.durationSec)})"
         } else {
             "brak zapisów"
         }
@@ -2681,7 +2513,7 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad, pad, pad)
         }
-        styleRoundedCard(root, fillColor = dialogBg, strokeColor = dialogStroke, radiusDp = 20f)
+        DiagUiHelpers.styleRoundedCard(root, fillColor = dialogBg, strokeColor = dialogStroke, radiusDp = 20f)
 
         val titleTv = TextView(this).apply {
             text = "📊 Statystyki wypalań DPF (${dpfRegenHistory.size}/20)"
@@ -2703,7 +2535,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val summaryTv = TextView(this).apply {
-            text = "Średni czas: ${if (dpfRegenHistory.isNotEmpty()) formatTripDuration(avgDurSec) else "—"} · Średni dystans: $avgDist"
+            text = "Średni czas: ${if (dpfRegenHistory.isNotEmpty()) notifierAndExport.formatTripDuration(avgDurSec) else "—"} · Średni dystans: $avgDist"
             textSize = 12.5f
             setTextColor(textSecondary)
             layoutParams = LinearLayout.LayoutParams(
@@ -2723,7 +2555,7 @@ class MainActivity : AppCompatActivity() {
                 setTextColor(textSecondary)
                 setPadding(cardPad, cardPad, cardPad, cardPad)
             }
-            styleRoundedCard(emptyTv, fillColor = rowBg, strokeColor = rowStroke, radiusDp = 12f)
+            DiagUiHelpers.styleRoundedCard(emptyTv, fillColor = rowBg, strokeColor = rowStroke, radiusDp = 12f)
             root.addView(emptyTv)
         } else {
             dpfRegenHistory.forEachIndexed { idx, rec ->
@@ -2732,7 +2564,7 @@ class MainActivity : AppCompatActivity() {
                     val egtInfo = rec.maxEgtC?.let { "$it °C" } ?: "— °C"
                     val distInfo = rec.regenDistanceKm?.let { "$it km" } ?: "— km"
                     text = "#${idx + 1} · ${rec.startTimestamp} → ${rec.endTimestamp} (${rec.statusNote})\n" +
-                        "Sadza: $sootInfo · Czas: ${formatTripDuration(rec.durationSec)} · Max EGT: $egtInfo · Dystans: $distInfo"
+                        "Sadza: $sootInfo · Czas: ${notifierAndExport.formatTripDuration(rec.durationSec)} · Max EGT: $egtInfo · Dystans: $distInfo"
                     textSize = 12.5f
                     setTextColor(textPrimary)
                     setPadding(cardPad, (10 * density).toInt(), cardPad, (10 * density).toInt())
@@ -2741,7 +2573,7 @@ class MainActivity : AppCompatActivity() {
                         ViewGroup.LayoutParams.WRAP_CONTENT
                     ).apply { bottomMargin = (8 * density).toInt() }
                 }
-                styleRoundedCard(itemTv, fillColor = rowBg, strokeColor = rowStroke, radiusDp = 12f)
+                DiagUiHelpers.styleRoundedCard(itemTv, fillColor = rowBg, strokeColor = rowStroke, radiusDp = 12f)
                 root.addView(itemTv)
             }
         }
@@ -2766,9 +2598,9 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                 rightMargin = (6 * density).toInt()
             }
-            setOnClickListener { exportDpfRegenHistoryToFile() }
+            setOnClickListener { notifierAndExport.exportDpfRegenHistoryToFile(dpfRegenHistory) }
         }
-        styleRoundedCard(
+        DiagUiHelpers.styleRoundedCard(
             exportBtn,
             fillColor = Color.parseColor("#2563EB"),
             strokeColor = Color.parseColor("#1D4ED8"),
@@ -2787,7 +2619,7 @@ class MainActivity : AppCompatActivity() {
             }
             setOnClickListener { dialogRef?.dismiss() }
         }
-        styleRoundedCard(
+        DiagUiHelpers.styleRoundedCard(
             closeBtn,
             fillColor = Color.parseColor(if (dark) "#263248" else "#E2E8F0"),
             strokeColor = rowStroke,
@@ -2802,43 +2634,6 @@ class MainActivity : AppCompatActivity() {
         dialogRef = showStyledCardDialog(scroll)
     }
 
-    private fun exportDpfRegenHistoryToFile() {
-        if (dpfRegenHistory.isEmpty()) {
-            appendLog("Brak wypalań DPF do eksportu.")
-            return
-        }
-        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
-        val fileName = "Insignia_DPF_Wypalania_$stamp.txt"
-        val body = buildString {
-            appendLine("Insignia Diag (2.0 CDTi A20DTH) - Historia wypalań DPF")
-            dpfRegenHistory.forEachIndexed { idx, r ->
-                appendLine(
-                    "${idx + 1}. ${r.startTimestamp} -> ${r.endTimestamp} | Sadza: ${r.sootStart ?: "-"}% -> ${r.sootEnd ?: "-"}% | " +
-                        "Czas: ${formatTripDuration(r.durationSec)} | Max EGT: ${r.maxEgtC ?: "-"} C | " +
-                        "Dystans: ${r.regenDistanceKm ?: "-"} km | ${r.statusNote}"
-                )
-            }
-        }
-        try {
-            val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-            if (downloadsDir != null && (downloadsDir.exists() || downloadsDir.mkdirs())) {
-                val outFile = File(downloadsDir, fileName)
-                outFile.writeText(body, Charsets.UTF_8)
-                appendLog("Zapisano historię DPF w Pobrane: $fileName")
-                return
-            }
-        } catch (_: Exception) {
-        }
-        try {
-            val fallbackDir = getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS) ?: filesDir
-            val outFile = File(fallbackDir, fileName)
-            outFile.writeText(body, Charsets.UTF_8)
-            appendLog("Zapisano historię DPF: ${outFile.absolutePath}")
-        } catch (err: Exception) {
-            appendLog("Błąd eksportu historii DPF: ${err.message}")
-        }
-    }
-
     private fun showStyledCardDialog(customView: View, cancelable: Boolean = true): AlertDialog {
         val dialog = AlertDialog.Builder(this)
             .setView(customView)
@@ -2847,88 +2642,6 @@ class MainActivity : AppCompatActivity() {
         dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         dialog.show()
         return dialog
-    }
-
-    private fun styleModernSeekBar(seekBar: SeekBar, accentColor: Int, dark: Boolean) {
-        val density = resources.displayMetrics.density
-        val trackHeight = (8 * density).toInt()
-        val thumbSize = (22 * density).toInt()
-
-        val bgTrack = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = trackHeight / 2f
-            setColor(Color.parseColor(if (dark) "#263248" else "#E2E8F0"))
-            setSize(-1, trackHeight)
-        }
-
-        val progressFill = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = trackHeight / 2f
-            setColor(accentColor)
-            setSize(-1, trackHeight)
-        }
-
-        val clipProgress = ClipDrawable(
-            progressFill,
-            Gravity.START,
-            ClipDrawable.HORIZONTAL
-        )
-
-        val layerDrawable = LayerDrawable(arrayOf(bgTrack, clipProgress)).apply {
-            setId(0, android.R.id.background)
-            setId(1, android.R.id.progress)
-        }
-
-        val thumb = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setSize(thumbSize, thumbSize)
-            setColor(Color.WHITE)
-            setStroke((3 * density).toInt(), accentColor)
-        }
-
-        seekBar.progressDrawable = layerDrawable
-        seekBar.thumb = thumb
-        seekBar.splitTrack = false
-        seekBar.setPadding(
-            (10 * density).toInt(),
-            (8 * density).toInt(),
-            (10 * density).toInt(),
-            (8 * density).toInt()
-        )
-    }
-
-    private fun setPanelVisibilityAnimated(view: View, show: Boolean) {
-        view.animate().cancel()
-        if (show) {
-            if (view.visibility != View.VISIBLE) {
-                view.visibility = View.VISIBLE
-                view.alpha = 0f
-                view.translationY = -12f
-                view.animate()
-                    .alpha(1f)
-                    .translationY(0f)
-                    .setDuration(220L)
-                    .setInterpolator(DecelerateInterpolator())
-                    .start()
-            } else {
-                view.alpha = 1f
-                view.translationY = 0f
-            }
-        } else {
-            if (view.visibility == View.VISIBLE) {
-                view.animate()
-                    .alpha(0f)
-                    .translationY(-8f)
-                    .setDuration(160L)
-                    .setInterpolator(DecelerateInterpolator())
-                    .withEndAction {
-                        view.visibility = View.GONE
-                        view.alpha = 1f
-                        view.translationY = 0f
-                    }
-                    .start()
-            }
-        }
     }
 
     private fun loadCalibrationAndThresholds() {
@@ -3004,7 +2717,7 @@ class MainActivity : AppCompatActivity() {
             ).apply {
                 topMargin = (8 * density).toInt()
             }
-            setOnClickListener { exportTripHistoryToCsv() }
+            setOnClickListener { notifierAndExport.exportTripHistoryToCsv(tripHistory) }
         }
 
         tvThresholdsSummary = TextView(this).apply {
@@ -3180,7 +2893,7 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad, pad, pad)
         }
-        styleRoundedCard(root, fillColor = dialogBg, strokeColor = dialogStroke, radiusDp = 20f)
+        DiagUiHelpers.styleRoundedCard(root, fillColor = dialogBg, strokeColor = dialogStroke, radiusDp = 20f)
 
         val titleTv = TextView(this).apply {
             text = "🚨 Progi ostrzegawcze"
@@ -3226,7 +2939,7 @@ class MainActivity : AppCompatActivity() {
                     ViewGroup.LayoutParams.WRAP_CONTENT
                 ).apply { bottomMargin = (9 * density).toInt() }
             }
-            styleRoundedCard(itemCard, fillColor = subCardBg, strokeColor = subCardStroke, radiusDp = 14f)
+            DiagUiHelpers.styleRoundedCard(itemCard, fillColor = subCardBg, strokeColor = subCardStroke, radiusDp = 14f)
 
             val topRow = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -3249,7 +2962,7 @@ class MainActivity : AppCompatActivity() {
                 setPadding((10 * density).toInt(), (3 * density).toInt(), (10 * density).toInt(), (3 * density).toInt())
             }
             val badgeFill = Color.argb(36, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor))
-            styleRoundedCard(badgeTv, fillColor = badgeFill, strokeColor = accentColor, radiusDp = 10f)
+            DiagUiHelpers.styleRoundedCard(badgeTv, fillColor = badgeFill, strokeColor = accentColor, radiusDp = 10f)
 
             topRow.addView(labelTv)
             topRow.addView(badgeTv)
@@ -3272,7 +2985,7 @@ class MainActivity : AppCompatActivity() {
                     override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
                 })
             }
-            styleModernSeekBar(sb, accentColor = accentColor, dark = dark)
+            DiagUiHelpers.styleModernSeekBar(sb, accentColor = accentColor, dark = dark)
 
             itemCard.addView(topRow)
             itemCard.addView(sb)
@@ -3311,7 +3024,7 @@ class MainActivity : AppCompatActivity() {
             }
             setOnClickListener { dialogRef?.dismiss() }
         }
-        styleRoundedCard(
+        DiagUiHelpers.styleRoundedCard(
             cancelBtn,
             fillColor = Color.parseColor(if (dark) "#263248" else "#E2E8F0"),
             strokeColor = subCardStroke,
@@ -3340,7 +3053,7 @@ class MainActivity : AppCompatActivity() {
                 dialogRef?.dismiss()
             }
         }
-        styleRoundedCard(
+        DiagUiHelpers.styleRoundedCard(
             saveBtn,
             fillColor = Color.parseColor("#2563EB"),
             strokeColor = Color.parseColor("#1D4ED8"),
@@ -3352,42 +3065,6 @@ class MainActivity : AppCompatActivity() {
         root.addView(btnRow)
 
         dialogRef = showStyledCardDialog(root)
-    }
-
-    private fun exportTripHistoryToCsv() {
-        if (tripHistory.isEmpty()) {
-            appendLog("Brak tras w historii do eksportu CSV.")
-            return
-        }
-        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
-        val fileName = "Insignia_Trasy_$stamp.csv"
-        val csvContent = buildString {
-            appendLine("Lp;Data_i_powod;Dystans_km;Spalanie_l_100;Paliwo_l;Czas_sek")
-            tripHistory.forEachIndexed { idx, t ->
-                appendLine(
-                    "${idx + 1};\"${t.timestamp}\";${"%.2f".format(Locale.US, t.distanceKm)};" +
-                        "${"%.2f".format(Locale.US, t.avgL100)};${"%.3f".format(Locale.US, t.fuelLiters)};${t.durationSec}"
-                )
-            }
-        }
-        try {
-            val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-            if (downloadsDir != null && (downloadsDir.exists() || downloadsDir.mkdirs())) {
-                val outFile = File(downloadsDir, fileName)
-                outFile.writeText(csvContent, Charsets.UTF_8)
-                appendLog("Wyeksportowano CSV do Pobrane: $fileName")
-                return
-            }
-        } catch (_: Exception) {
-        }
-        try {
-            val fallbackDir = getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS) ?: filesDir
-            val outFile = File(fallbackDir, fileName)
-            outFile.writeText(csvContent, Charsets.UTF_8)
-            appendLog("Wyeksportowano CSV: ${outFile.absolutePath}")
-        } catch (err: Exception) {
-            appendLog("Błąd eksportu CSV: ${err.message}")
-        }
     }
 
     private fun buildDiagGroupViews() {
@@ -3626,7 +3303,7 @@ class MainActivity : AppCompatActivity() {
         dtcSubPanel.visibility = if (isAllModulesTabSelected) View.GONE else View.VISIBLE
         allModulesSubPanel.visibility = if (isAllModulesTabSelected) View.VISIBLE else View.GONE
 
-        styleRoundedCard(
+        DiagUiHelpers.styleRoundedCard(
             btnTabDtc,
             fillColor = if (!isAllModulesTabSelected) activeCol else inactiveBg,
             strokeColor = if (!isAllModulesTabSelected) activeCol else inactiveStroke,
@@ -3634,7 +3311,7 @@ class MainActivity : AppCompatActivity() {
         )
         btnTabDtc.setTextColor(if (!isAllModulesTabSelected) Color.WHITE else primary)
 
-        styleRoundedCard(
+        DiagUiHelpers.styleRoundedCard(
             btnTabAllModules,
             fillColor = if (isAllModulesTabSelected) activeCol else inactiveBg,
             strokeColor = if (isAllModulesTabSelected) activeCol else inactiveStroke,
@@ -3643,7 +3320,7 @@ class MainActivity : AppCompatActivity() {
         btnTabAllModules.setTextColor(if (isAllModulesTabSelected) Color.WHITE else primary)
 
         if (::btnScanAllModules.isInitialized) {
-            styleRoundedCard(
+            DiagUiHelpers.styleRoundedCard(
                 btnScanAllModules,
                 fillColor = Color.parseColor(if (dark) "#2563EB" else "#1D4ED8"),
                 strokeColor = Color.parseColor("#1E40AF"),
@@ -3717,7 +3394,7 @@ class MainActivity : AppCompatActivity() {
                         showModuleDetailDialog(spec, moduleScanResults[spec.id])
                     }
                 }
-                styleRoundedCard(card, fillColor = bgCol, strokeColor = strokeCol, radiusDp = 12f)
+                DiagUiHelpers.styleRoundedCard(card, fillColor = bgCol, strokeColor = strokeCol, radiusDp = 12f)
 
                 val statusTv = TextView(this).apply {
                     text = when {
@@ -3783,7 +3460,7 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad, pad, pad)
         }
-        styleRoundedCard(box, fillColor = dialogBg, strokeColor = dialogStroke, radiusDp = 20f)
+        DiagUiHelpers.styleRoundedCard(box, fillColor = dialogBg, strokeColor = dialogStroke, radiusDp = 20f)
 
         val titleTv = TextView(this).apply {
             text = "${spec.name} (${spec.txHeader} → ${spec.rxHeader})"
@@ -3864,7 +3541,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
-        styleRoundedCard(
+        DiagUiHelpers.styleRoundedCard(
             scanOneBtn,
             fillColor = Color.parseColor("#2563EB"),
             strokeColor = Color.parseColor("#1D4ED8"),
@@ -3883,7 +3560,7 @@ class MainActivity : AppCompatActivity() {
             }
             setOnClickListener { dialogRef?.dismiss() }
         }
-        styleRoundedCard(
+        DiagUiHelpers.styleRoundedCard(
             closeBtn,
             fillColor = Color.parseColor(if (dark) "#263248" else "#E2E8F0"),
             strokeColor = dialogStroke,
@@ -3956,7 +3633,7 @@ class MainActivity : AppCompatActivity() {
         val probeRes = sendTimedObdCommand(spec.probeCmd)
         probeRes.onSuccess { raw ->
             bestRtt = lastRttMs
-            val cleaned = cleanLine(raw)
+            val cleaned = ObdParsers.cleanLine(raw)
             val hasHex = Regex("[0-9A-F]{2}").containsMatchIn(cleaned.uppercase())
             if (hasHex &&
                 !cleaned.contains("NO DATA", true) &&
@@ -3972,7 +3649,7 @@ class MainActivity : AppCompatActivity() {
             for (modeCmd in listOf("03", "07")) {
                 val dtcRes = sendTimedObdCommand(modeCmd)
                 dtcRes.onSuccess { rawDtc ->
-                    dtcs.addAll(parseStandardDtcCodes(rawDtc))
+                    dtcs.addAll(ObdParsers.parseStandardDtcCodes(rawDtc))
                 }
             }
         }
@@ -3990,7 +3667,7 @@ class MainActivity : AppCompatActivity() {
         if (!::diagGroupToggleBtn.isInitialized || !::diagGroupPanel.isInitialized) return
         diagGroupToggleBtn.text = formatSectionHeaderText(SectionGroupId.DIAG)
         if (animated) {
-            setPanelVisibilityAnimated(diagGroupPanel, isDiagGroupExpanded)
+            DiagUiHelpers.setPanelVisibilityAnimated(diagGroupPanel, isDiagGroupExpanded)
         } else {
             diagGroupPanel.visibility = if (isDiagGroupExpanded) View.VISIBLE else View.GONE
         }
@@ -4035,7 +3712,7 @@ class MainActivity : AppCompatActivity() {
             for (modeCmd in listOf("03", "07")) {
                 val res = sendTimedObdCommand(modeCmd)
                 res.onSuccess { raw ->
-                    codes.addAll(parseStandardDtcCodes(raw))
+                    codes.addAll(ObdParsers.parseStandardDtcCodes(raw))
                 }
             }
             val unique = codes.distinct()
@@ -4069,7 +3746,7 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad, pad, pad)
         }
-        styleRoundedCard(rootBox, fillColor = dialogBg, strokeColor = dialogStroke, radiusDp = 20f)
+        DiagUiHelpers.styleRoundedCard(rootBox, fillColor = dialogBg, strokeColor = dialogStroke, radiusDp = 20f)
 
         val headerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -4092,7 +3769,7 @@ class MainActivity : AppCompatActivity() {
             setTextColor(badgeCol)
             setPadding((10 * density).toInt(), (3 * density).toInt(), (10 * density).toInt(), (3 * density).toInt())
             val badgeFill = Color.argb(36, Color.red(badgeCol), Color.green(badgeCol), Color.blue(badgeCol))
-            styleRoundedCard(this, fillColor = badgeFill, strokeColor = badgeCol, radiusDp = 10f)
+            DiagUiHelpers.styleRoundedCard(this, fillColor = badgeFill, strokeColor = badgeCol, radiusDp = 10f)
         }
 
         headerRow.addView(titleTv)
@@ -4127,7 +3804,7 @@ class MainActivity : AppCompatActivity() {
                     ViewGroup.LayoutParams.WRAP_CONTENT
                 ).apply { bottomMargin = (12 * density).toInt() }
             }
-            styleRoundedCard(emptyTv, fillColor = cardBg, strokeColor = cardStroke, radiusDp = 14f)
+            DiagUiHelpers.styleRoundedCard(emptyTv, fillColor = cardBg, strokeColor = cardStroke, radiusDp = 14f)
             rootBox.addView(emptyTv)
         } else {
             codes.forEachIndexed { idx, code ->
@@ -4141,7 +3818,7 @@ class MainActivity : AppCompatActivity() {
                     ).apply { bottomMargin = (8 * density).toInt() }
                     setOnClickListener { openGoogleSearchForDtc(code) }
                 }
-                styleRoundedCard(codeRow, fillColor = cardBg, strokeColor = cardStroke, radiusDp = 14f)
+                DiagUiHelpers.styleRoundedCard(codeRow, fillColor = cardBg, strokeColor = cardStroke, radiusDp = 14f)
 
                 val codeTv = TextView(this).apply {
                     text = "${idx + 1}. $code"
@@ -4159,7 +3836,7 @@ class MainActivity : AppCompatActivity() {
                     setTextColor(gCol)
                     setPadding((10 * density).toInt(), (4 * density).toInt(), (10 * density).toInt(), (4 * density).toInt())
                     val gFill = Color.argb(32, Color.red(gCol), Color.green(gCol), Color.blue(gCol))
-                    styleRoundedCard(this, fillColor = gFill, strokeColor = gCol, radiusDp = 10f)
+                    DiagUiHelpers.styleRoundedCard(this, fillColor = gFill, strokeColor = gCol, radiusDp = 10f)
                 }
 
                 codeRow.addView(codeTv)
@@ -4186,9 +3863,9 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                 rightMargin = (5 * density).toInt()
             }
-            setOnClickListener { saveDtcCodesToFile(codes) }
+            setOnClickListener { notifierAndExport.saveDtcCodesToFile(codes) }
         }
-        styleRoundedCard(
+        DiagUiHelpers.styleRoundedCard(
             btnSaveCodes,
             fillColor = Color.parseColor("#2563EB"),
             strokeColor = Color.parseColor("#1D4ED8"),
@@ -4208,7 +3885,7 @@ class MainActivity : AppCompatActivity() {
             }
             setOnClickListener { confirmClearDtcCodes(parentDialogToDismiss = dialogRef) }
         }
-        styleRoundedCard(
+        DiagUiHelpers.styleRoundedCard(
             btnClearInModal,
             fillColor = Color.parseColor("#DC2626"),
             strokeColor = Color.parseColor("#B91C1C"),
@@ -4227,7 +3904,7 @@ class MainActivity : AppCompatActivity() {
             }
             setOnClickListener { dialogRef?.dismiss() }
         }
-        styleRoundedCard(
+        DiagUiHelpers.styleRoundedCard(
             btnCloseModal,
             fillColor = Color.parseColor(if (dark) "#263248" else "#E2E8F0"),
             strokeColor = cardStroke,
@@ -4254,79 +3931,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun saveDtcCodesToFile(codes: List<String>) {
-        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
-        val humanStamp = SimpleDateFormat("dd.MM.yyyy HH:mm:ss", Locale.getDefault()).format(Date())
-        val fileName = "Insignia_DTC_$stamp.txt"
-        val body = buildString {
-            appendLine("Insignia Diag (2.0 CDTi A20DTH) - Raport kodów DTC")
-            appendLine("Data odczytu: $humanStamp")
-            if (codes.isEmpty()) {
-                appendLine("Brak zapisanych/oczekujących błędów DTC.")
-            } else {
-                appendLine("Liczba błędów: ${codes.size}")
-                codes.forEachIndexed { idx, c ->
-                    appendLine("${idx + 1}. $c")
-                }
-            }
-        }
-        try {
-            val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-            if (downloadsDir != null && (downloadsDir.exists() || downloadsDir.mkdirs())) {
-                val outFile = File(downloadsDir, fileName)
-                outFile.writeText(body, Charsets.UTF_8)
-                appendLog("Zapisano błędy DTC w Pobrane: $fileName")
-                return
-            }
-        } catch (_: Exception) {
-        }
-        try {
-            val fallbackDir = getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS) ?: filesDir
-            val outFile = File(fallbackDir, fileName)
-            outFile.writeText(body, Charsets.UTF_8)
-            appendLog("Zapisano błędy DTC: ${outFile.absolutePath}")
-        } catch (err: Exception) {
-            appendLog("Błąd zapisu błędów DTC: ${err.message}")
-        }
-    }
-
-    private fun parseStandardDtcCodes(raw: String): List<String> {
-        val hexBytes = raw.uppercase()
-            .replace(Regex("[^0-9A-F\\s]"), " ")
-            .split(Regex("\\s+"))
-            .filter { it.length == 2 }
-            .mapNotNull { it.toIntOrNull(16) }
-
-        val found = mutableListOf<String>()
-        var i = 0
-        while (i + 1 < hexBytes.size) {
-            val b1 = hexBytes[i]
-            val b2 = hexBytes[i + 1]
-            if (b1 == 0x43 || b1 == 0x47) {
-                i += 1
-                continue
-            }
-            if (!(b1 == 0x00 && b2 == 0x00)) {
-                val sysChar = when ((b1 and 0xC0) shr 6) {
-                    0 -> 'P'
-                    1 -> 'C'
-                    2 -> 'B'
-                    else -> 'U'
-                }
-                val d1 = (b1 and 0x30) shr 4
-                val d2 = b1 and 0x0F
-                val d3 = (b2 and 0xF0) shr 4
-                val d4 = b2 and 0x0F
-                val code = "$sysChar$d1$d2$d3$d4"
-                if (code.matches(Regex("[PCBU][0-9A-F]{4}"))) {
-                    found.add(code)
-                }
-            }
-            i += 2
-        }
-        return found
-    }
-
     private fun confirmClearDtcCodes(parentDialogToDismiss: AlertDialog?) {
         if (!elmManager.isConnected()) {
             appendLog("Najpierw połącz się z ELM327.")
@@ -4344,7 +3948,7 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad, pad, pad)
         }
-        styleRoundedCard(box, fillColor = dialogBg, strokeColor = dialogStroke, radiusDp = 20f)
+        DiagUiHelpers.styleRoundedCard(box, fillColor = dialogBg, strokeColor = dialogStroke, radiusDp = 20f)
 
         val titleTv = TextView(this).apply {
             text = "🧹 Kasowanie kodów DTC (04)"
@@ -4383,7 +3987,7 @@ class MainActivity : AppCompatActivity() {
             }
             setOnClickListener { confirmDialogRef?.dismiss() }
         }
-        styleRoundedCard(
+        DiagUiHelpers.styleRoundedCard(
             cancelBtn,
             fillColor = Color.parseColor(if (dark) "#263248" else "#E2E8F0"),
             strokeColor = dialogStroke,
@@ -4415,7 +4019,7 @@ class MainActivity : AppCompatActivity() {
                         val verifyCodes = mutableListOf<String>()
                         for (modeCmd in listOf("03", "07")) {
                             sendTimedObdCommand(modeCmd).onSuccess { raw ->
-                                verifyCodes.addAll(parseStandardDtcCodes(raw))
+                                verifyCodes.addAll(ObdParsers.parseStandardDtcCodes(raw))
                             }
                         }
                         val remaining = verifyCodes.distinct()
@@ -4432,7 +4036,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
-        styleRoundedCard(
+        DiagUiHelpers.styleRoundedCard(
             clearBtn,
             fillColor = Color.parseColor("#DC2626"),
             strokeColor = Color.parseColor("#B91C1C"),
@@ -4801,7 +4405,7 @@ class MainActivity : AppCompatActivity() {
         if (!::dpfGroupToggleBtn.isInitialized || !::dpfGroupContent.isInitialized) return
         dpfGroupToggleBtn.text = formatSectionHeaderText(SectionGroupId.DPF)
         if (animated) {
-            setPanelVisibilityAnimated(dpfGroupContent, isDpfGroupExpanded)
+            DiagUiHelpers.setPanelVisibilityAnimated(dpfGroupContent, isDpfGroupExpanded)
         } else {
             dpfGroupContent.visibility = if (isDpfGroupExpanded) View.VISIBLE else View.GONE
         }
@@ -4813,7 +4417,7 @@ class MainActivity : AppCompatActivity() {
 
         oilGroupToggleBtn.text = formatSectionHeaderText(SectionGroupId.OIL)
         if (animated) {
-            setPanelVisibilityAnimated(oilGroupPanel, isOilGroupExpanded)
+            DiagUiHelpers.setPanelVisibilityAnimated(oilGroupPanel, isOilGroupExpanded)
         } else {
             oilGroupPanel.visibility = if (isOilGroupExpanded) View.VISIBLE else View.GONE
         }
@@ -4856,7 +4460,7 @@ class MainActivity : AppCompatActivity() {
         val fuelTripBody = sectionBodyViews[SectionGroupId.FUEL_TRIP]
         if (fuelTripBody != null) {
             if (animated) {
-                setPanelVisibilityAnimated(fuelTripBody, isFuelTripGroupExpanded)
+                DiagUiHelpers.setPanelVisibilityAnimated(fuelTripBody, isFuelTripGroupExpanded)
             } else {
                 fuelTripBody.visibility = if (isFuelTripGroupExpanded) View.VISIBLE else View.GONE
             }
@@ -4868,51 +4472,12 @@ class MainActivity : AppCompatActivity() {
                 binding.cardLastTrip,
                 binding.cardTripHistory
             ).forEach { card ->
-                if (animated) setPanelVisibilityAnimated(card, isFuelTripGroupExpanded) else card.visibility = vis
+                if (animated) DiagUiHelpers.setPanelVisibilityAnimated(card, isFuelTripGroupExpanded) else card.visibility = vis
             }
         }
 
         if (::fuelTripGroupToggleBtn.isInitialized) {
             fuelTripGroupToggleBtn.text = formatSectionHeaderText(SectionGroupId.FUEL_TRIP)
-        }
-    }
-
-    private fun saveTripToPhoneFile(index: Int, trip: SavedTrip) {
-        val timeFormatted = formatTripDuration(trip.durationSec)
-        val distText = "%.1f km".format(trip.distanceKm).replace('.', ',')
-        val avgText = "%.1f l/100".format(trip.avgL100).replace('.', ',')
-        val fuelText = "%.2f l".format(trip.fuelLiters).replace('.', ',')
-        val safeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
-        val fileName = "Insignia_Trasa_${index + 1}_$safeStamp.txt"
-
-        val content = buildString {
-            appendLine("Insignia Diag (2.0 CDTi A20DTH) - Zapis trasy")
-            appendLine("Pozycja w historii: #${index + 1}")
-            appendLine("Data i powód: ${trip.timestamp}")
-            appendLine("Dystans: $distText")
-            appendLine("Średnie spalanie: $avgText")
-            appendLine("Spalone paliwo: $fuelText")
-            appendLine("Czas trwania: $timeFormatted")
-        }
-
-        try {
-            val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-            if (downloadsDir != null && (downloadsDir.exists() || downloadsDir.mkdirs())) {
-                val outFile = File(downloadsDir, fileName)
-                outFile.writeText(content, Charsets.UTF_8)
-                appendLog("Zapisano na telefonie w Pobrane: $fileName")
-                return
-            }
-        } catch (_: Exception) {
-        }
-
-        try {
-            val fallbackDir = getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS) ?: filesDir
-            val outFile = File(fallbackDir, fileName)
-            outFile.writeText(content, Charsets.UTF_8)
-            appendLog("Zapisano plik trasy: ${outFile.absolutePath}")
-        } catch (err: Exception) {
-            appendLog("Błąd zapisu trasy na telefonie: ${err.message}")
         }
     }
 
@@ -4941,39 +4506,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun createNotificationChannels() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        val manager = getSystemService(NotificationManager::class.java) ?: return
-
-        val liveChannel = NotificationChannel(
-            CHANNEL_LIVE_ID,
-            "Status połączenia i jazdy",
-            NotificationManager.IMPORTANCE_DEFAULT
-        ).apply {
-            description = "Stałe powiadomienie o połączeniu aplikacji z autem podczas jazdy"
-        }
-
-        val tripChannel = NotificationChannel(
-            CHANNEL_TRIP_ID,
-            "Trasy i spalanie",
-            NotificationManager.IMPORTANCE_DEFAULT
-        ).apply {
-            description = "Powiadomienia o przejechanej trasie: kilometry, czas i spalone paliwo"
-        }
-
-        val dpfChannel = NotificationChannel(
-            CHANNEL_DPF_ID,
-            "Regeneracja filtra DPF",
-            NotificationManager.IMPORTANCE_HIGH
-        ).apply {
-            description = "Powiadomienia o zapełnieniu filtra DPF i postępie wypalania"
-        }
-
-        manager.createNotificationChannel(liveChannel)
-        manager.createNotificationChannel(tripChannel)
-        manager.createNotificationChannel(dpfChannel)
-    }
-
     private fun requestNotificationsPermissionIfNeeded() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(
@@ -4986,52 +4518,17 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun canPostNotifications(): Boolean {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            return ContextCompat.checkSelfPermission(
-                this,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) == PackageManager.PERMISSION_GRANTED
-        }
-        return true
-    }
-
-    @SuppressLint("MissingPermission")
     private fun updateLiveConnectionNotification() {
-        if (!canPostNotifications()) return
-        val manager = getSystemService(NotificationManager::class.java) ?: return
-
         val connected = isConnectedNow || elmManager.isConnected()
         val devName = selectedDevice?.name ?: selectedDevice?.address ?: lastSavedDeviceName ?: "ELM327"
-        val speedVal = lastSpeed ?: 0
-        val distText = "%.1f km".format(tripDistanceKm).replace('.', ',')
-        val sootText = lastSootPercent?.let { "DPF $it%" } ?: "DPF —"
-        val regenText = lastRegenProgress?.let { " · Wypalanie $it%" } ?: ""
-
-        val title = if (connected) {
-            "Połączono z autem · $devName"
-        } else {
-            "Aplikacja niepołączona · Oczekiwanie na BT"
-        }
-
-        val text = if (connected) {
-            "Jazda aktywna ($speedVal km/h) · Trasa: $distText · $sootText$regenText"
-        } else {
-            "Dotknij aplikację, aby połączyć z adapterem OBD"
-        }
-
-        val notification = NotificationCompat.Builder(this, CHANNEL_LIVE_ID)
-            .setSmallIcon(R.drawable.ic_launcher_ps_car_fg)
-            .setContentTitle(title)
-            .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            .setOnlyAlertOnce(true)
-            .setOngoing(connected)
-            .setAutoCancel(!connected)
-            .build()
-
-        manager.notify(NOTIF_ID_LIVE_STATUS, notification)
+        notifierAndExport.updateLiveConnectionNotification(
+            connected = connected,
+            deviceLabel = devName,
+            speedKmh = lastSpeed ?: 0,
+            tripDistanceKm = tripDistanceKm,
+            sootPercent = lastSootPercent,
+            regenProgress = lastRegenProgress
+        )
     }
 
     private fun updateHomeWidgets() {
@@ -5054,175 +4551,45 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    private fun formatTripDuration(durationSec: Long): String {
-        val hours = durationSec / 3600L
-        val mins = (durationSec / 60L) % 60L
-        val secs = durationSec % 60L
-        return if (hours > 0) {
-            "%d:%02d:%02d".format(hours, mins, secs)
-        } else {
-            "%02d:%02d".format(mins, secs)
-        }
-    }
-
-    private fun sendTripCompletedNotification(trip: SavedTrip) {
-        if (!canPostNotifications()) return
-        val manager = getSystemService(NotificationManager::class.java) ?: return
-
-        val distText = "%.1f km".format(trip.distanceKm).replace('.', ',')
-        val timeText = formatTripDuration(trip.durationSec)
-        val fuelText = "%.2f l".format(trip.fuelLiters).replace('.', ',')
-        val avgText = "%.1f l/100".format(trip.avgL100).replace('.', ',')
-
-        val body = "Dystans: $distText · Czas: $timeText · Paliwo: $fuelText ($avgText)"
-
-        val notification = NotificationCompat.Builder(this, CHANNEL_TRIP_ID)
-            .setSmallIcon(R.drawable.ic_launcher_ps_car_fg)
-            .setContentTitle("Trasa zakończona · $distText")
-            .setContentText(body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            .setAutoCancel(true)
-            .build()
-
-        val id = nextTripNotifId++
-        if (nextTripNotifId > 3999) nextTripNotifId = 3000
-        manager.notify(id, notification)
-    }
-
-    private fun updateDpfRegenNotification(
-        sootPercent: Int?,
-        regenProgressPercent: Int,
-        egtTempC: Int?
-    ) {
-        if (!canPostNotifications()) return
-        val manager = getSystemService(NotificationManager::class.java) ?: return
-
-        val sootLabel = sootPercent?.let { "$it%" } ?: "—"
-        val progressClamped = regenProgressPercent.coerceIn(0, 100)
-        val egtLabel = egtTempC?.let { " · $it°C" } ?: ""
-
-        val text = "Zapełnienie DPF: $sootLabel · Wypalanie: $progressClamped%$egtLabel"
-
-        val notification = NotificationCompat.Builder(this, CHANNEL_DPF_ID)
-            .setSmallIcon(R.drawable.ic_launcher_ps_car_fg)
-            .setContentTitle("Wypalanie DPF: $progressClamped% (zapełnienie $sootLabel)")
-            .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-            .setProgress(100, progressClamped, false)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setOnlyAlertOnce(true)
-            .setOngoing(true)
-            .build()
-
-        manager.notify(NOTIF_ID_DPF_REGEN, notification)
-    }
-
-    private fun sendDpfRegenFinishedNotification(sootPercent: Int?) {
-        if (!canPostNotifications()) return
-        val manager = getSystemService(NotificationManager::class.java) ?: return
-        manager.cancel(NOTIF_ID_DPF_REGEN)
-
-        val sootLabel = sootPercent?.let { "$it%" } ?: "—"
-        val text = "Wypalanie zakończone (100%) · Aktualne zapełnienie DPF: $sootLabel"
-
-        val notification = NotificationCompat.Builder(this, CHANNEL_DPF_ID)
-            .setSmallIcon(R.drawable.ic_launcher_ps_car_fg)
-            .setContentTitle("Wypalanie DPF zakończone · Zapełnienie $sootLabel")
-            .setContentText(text)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            .setAutoCancel(true)
-            .build()
-
-        manager.notify(NOTIF_ID_DPF_REGEN + 1, notification)
-    }
-
-    private fun cancelDpfNotification() {
-        val manager = getSystemService(NotificationManager::class.java) ?: return
-        manager.cancel(NOTIF_ID_DPF_REGEN)
-    }
-
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         return when (keyCode) {
             KeyEvent.KEYCODE_VOLUME_UP -> {
-                adjustSoundVolumeBy(stepPercent = 10, allowUnmute = true)
+                soundController.adjustVolumeBy(stepPercent = 10, allowUnmute = true)
+                updateSoundUi()
+                logVolumeChange()
                 true
             }
             KeyEvent.KEYCODE_VOLUME_DOWN -> {
-                adjustSoundVolumeBy(stepPercent = -10, allowUnmute = false)
+                soundController.adjustVolumeBy(stepPercent = -10, allowUnmute = false)
+                updateSoundUi()
+                logVolumeChange()
                 true
             }
             else -> super.onKeyDown(keyCode, event)
         }
     }
 
-    private fun adjustSoundVolumeBy(stepPercent: Int, allowUnmute: Boolean) {
-        val next = (soundVolumePercent + stepPercent).coerceIn(0, 100)
-        soundVolumePercent = next
-        if (next <= 0) {
-            soundsEnabled = false
-        } else if (allowUnmute && stepPercent > 0) {
-            soundsEnabled = true
-        }
-        rebuildToneGenerator()
-        saveSoundSettings()
-        updateSoundUi()
-
-        if (soundsEnabled && soundVolumePercent > 0) {
-            playSound(SoundEvent.TRIP_SAVED)
-            appendLog("Głośność: ${soundVolumePercent}%")
+    private fun logVolumeChange() {
+        if (soundController.soundsEnabled && soundController.soundVolumePercent > 0) {
+            soundController.play(SoundEvent.TRIP_SAVED)
+            appendLog("Głośność: ${soundController.soundVolumePercent}%")
         } else {
             appendLog("Dźwięk: wyciszony")
         }
     }
 
-    private fun setSoundEnabledState(enabled: Boolean, playFeedback: Boolean) {
-        soundsEnabled = enabled
-        rebuildToneGenerator()
-        saveSoundSettings()
-        updateSoundUi()
-        if (enabled && playFeedback) {
-            playSound(SoundEvent.BT_CONNECTED)
-        }
-    }
-
-    private fun rebuildToneGenerator() {
-        synchronized(toneLock) {
-            toneGenerator?.release()
-            toneGenerator = null
-            if (!soundsEnabled || soundVolumePercent <= 0) return
-            try {
-                val vol = soundVolumePercent.coerceIn(1, 100)
-                toneGenerator = ToneGenerator(AudioManager.STREAM_NOTIFICATION, vol)
-            } catch (_: Exception) {
-                toneGenerator = null
-            }
-        }
-    }
-
-    private fun loadSoundSettings() {
-        soundsEnabled = prefs.getBoolean("sounds_enabled", true)
-        soundVolumePercent = prefs.getInt("sound_volume_percent", 85).coerceIn(0, 100)
-    }
-
-    private fun saveSoundSettings() {
-        prefs.edit()
-            .putBoolean("sounds_enabled", soundsEnabled)
-            .putInt("sound_volume_percent", soundVolumePercent)
-            .apply()
-    }
-
     private fun updateSoundUi() {
         val dark = resolveDarkTheme()
-        val effectiveActive = soundsEnabled && soundVolumePercent > 0
+        val vol = soundController.soundVolumePercent
+        val effectiveActive = soundController.soundsEnabled && vol > 0
 
         isUpdatingVolumeUi = true
-        binding.seekBarSoundVolume.progress = soundVolumePercent
+        binding.seekBarSoundVolume.progress = vol
         isUpdatingVolumeUi = false
 
-        binding.tvVolumeLabel.text = "Głośność dźwięków: ${soundVolumePercent}%"
+        binding.tvVolumeLabel.text = "Głośność dźwięków: ${vol}%"
         binding.tvSoundTabSummary.text = if (effectiveActive) {
-            "Dźwięk · Głośność: ${soundVolumePercent}%"
+            "Dźwięk · Głośność: ${vol}%"
         } else {
             "Wyciszenie"
         }
@@ -5248,41 +4615,6 @@ class MainActivity : AppCompatActivity() {
         binding.seekBarSoundVolume.alpha = alphaControls
     }
 
-    private fun playSound(event: SoundEvent) {
-        if (!soundsEnabled || soundVolumePercent <= 0) return
-        val tg = synchronized(toneLock) {
-            if (toneGenerator == null) {
-                rebuildToneGenerator()
-            }
-            toneGenerator
-        } ?: return
-
-        lifecycleScope.launch {
-            try {
-                when (event) {
-                    SoundEvent.BT_CONNECTED -> {
-                        tg.startTone(ToneGenerator.TONE_PROP_ACK, 120)
-                    }
-                    SoundEvent.BT_DISCONNECTED -> {
-                        tg.startTone(ToneGenerator.TONE_PROP_NACK, 140)
-                    }
-                    SoundEvent.TRIP_SAVED -> {
-                        tg.startTone(ToneGenerator.TONE_PROP_BEEP, 110)
-                    }
-                    SoundEvent.DPF_REGEN_START -> {
-                        tg.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 220)
-                        delay(280L)
-                        tg.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 220)
-                    }
-                    SoundEvent.HIGH_THRESHOLD -> {
-                        tg.startTone(ToneGenerator.TONE_SUP_ERROR, 260)
-                    }
-                }
-            } catch (_: Exception) {
-            }
-        }
-    }
-
     private fun evaluateThresholdAlerts(sootPercent: Int?, egtTempC: Int?) {
         val coolantOver = (lastCoolantC ?: 0) >= alertCoolantThreshold
         val oilOver = (lastOilTempC ?: 0) >= alertOilThreshold
@@ -5292,7 +4624,7 @@ class MainActivity : AppCompatActivity() {
         val anyHigh = coolantOver || oilOver || egtOver || sootOver
         if (anyHigh && !highThresholdAlerted) {
             highThresholdAlerted = true
-            playSound(SoundEvent.HIGH_THRESHOLD)
+            soundController.play(SoundEvent.HIGH_THRESHOLD)
         } else if (!anyHigh) {
             highThresholdAlerted = false
         }
@@ -5334,26 +4666,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun saveThemeMode() {
         prefs.edit().putString("theme_mode", themeMode.name).apply()
-    }
-
-    private fun styleRoundedCard(
-        view: View,
-        fillColor: Int,
-        strokeColor: Int,
-        radiusDp: Float = 14f,
-        topRadiusDp: Float? = null,
-        bottomRadiusDp: Float? = null
-    ) {
-        val density = resources.displayMetrics.density
-        val t = (topRadiusDp ?: radiusDp) * density
-        val b = (bottomRadiusDp ?: radiusDp) * density
-        val drawable = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadii = floatArrayOf(t, t, t, t, b, b, b, b)
-            setColor(fillColor)
-            setStroke((1f * density).toInt().coerceAtLeast(1), strokeColor)
-        }
-        view.background = drawable
     }
 
     private fun applyThemeNow() {
@@ -5402,11 +4714,11 @@ class MainActivity : AppCompatActivity() {
             binding.cardDpfDiff,
             binding.tvLog
         )
-        cards.forEach { styleRoundedCard(it, fillColor = bgCard, strokeColor = dividerCol) }
+        cards.forEach { DiagUiHelpers.styleRoundedCard(it, fillColor = bgCard, strokeColor = dividerCol) }
 
         if (::cardMainFuelTank.isInitialized) {
             listOf(cardMainFuelTank, cardMainIat, cardMainRail, cardMainEgr, cardMainMaf).forEach {
-                styleRoundedCard(it, fillColor = bgCard, strokeColor = dividerCol)
+                DiagUiHelpers.styleRoundedCard(it, fillColor = bgCard, strokeColor = dividerCol)
             }
             listOf(
                 tvMainFuelTankTitle, tvMainFuelTankHint,
@@ -5418,28 +4730,28 @@ class MainActivity : AppCompatActivity() {
             updateMainExtraCardsUi()
         }
 
-        styleRoundedCard(
+        DiagUiHelpers.styleRoundedCard(
             binding.cardInstantFuel,
             fillColor = bgCard,
             strokeColor = dividerCol,
             topRadiusDp = 14f,
             bottomRadiusDp = 4f
         )
-        styleRoundedCard(
+        DiagUiHelpers.styleRoundedCard(
             binding.cardTripCurrent,
             fillColor = bgCard,
             strokeColor = dividerCol,
             topRadiusDp = 4f,
             bottomRadiusDp = 4f
         )
-        styleRoundedCard(
+        DiagUiHelpers.styleRoundedCard(
             binding.cardLastTrip,
             fillColor = bgCard,
             strokeColor = dividerCol,
             topRadiusDp = 4f,
             bottomRadiusDp = 4f
         )
-        styleRoundedCard(
+        DiagUiHelpers.styleRoundedCard(
             binding.cardTripHistory,
             fillColor = bgCard,
             strokeColor = dividerCol,
@@ -5448,7 +4760,7 @@ class MainActivity : AppCompatActivity() {
         )
 
         if (::fuelTripGroupToggleBtn.isInitialized) {
-            styleRoundedCard(
+            DiagUiHelpers.styleRoundedCard(
                 fuelTripGroupToggleBtn,
                 fillColor = fuelTabFill,
                 strokeColor = fuelTabStroke,
@@ -5459,7 +4771,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         if (::oilGroupToggleBtn.isInitialized) {
-            styleRoundedCard(
+            DiagUiHelpers.styleRoundedCard(
                 oilGroupToggleBtn,
                 fillColor = oilTabFill,
                 strokeColor = oilTabStroke,
@@ -5468,13 +4780,13 @@ class MainActivity : AppCompatActivity() {
             oilGroupToggleBtn.backgroundTintList = null
             oilGroupToggleBtn.setTextColor(textPrimary)
 
-            styleRoundedCard(
+            DiagUiHelpers.styleRoundedCard(
                 oilGroupPanel,
                 fillColor = bgCard,
                 strokeColor = oilTabStroke,
                 radiusDp = 14f
             )
-            styleRoundedCard(
+            DiagUiHelpers.styleRoundedCard(
                 oilTempBox,
                 fillColor = bgSubCard,
                 strokeColor = dividerCol,
@@ -5489,7 +4801,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         if (::dpfGroupToggleBtn.isInitialized) {
-            styleRoundedCard(
+            DiagUiHelpers.styleRoundedCard(
                 dpfGroupToggleBtn,
                 fillColor = dpfTabFill,
                 strokeColor = dpfTabStroke,
@@ -5500,7 +4812,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         if (::diagGroupToggleBtn.isInitialized) {
-            styleRoundedCard(
+            DiagUiHelpers.styleRoundedCard(
                 diagGroupToggleBtn,
                 fillColor = diagTabFill,
                 strokeColor = diagTabStroke,
@@ -5509,7 +4821,7 @@ class MainActivity : AppCompatActivity() {
             diagGroupToggleBtn.backgroundTintList = null
             diagGroupToggleBtn.setTextColor(textPrimary)
 
-            styleRoundedCard(
+            DiagUiHelpers.styleRoundedCard(
                 diagGroupPanel,
                 fillColor = bgCard,
                 strokeColor = diagTabStroke,
@@ -5517,7 +4829,7 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
-        styleRoundedCard(
+        DiagUiHelpers.styleRoundedCard(
             binding.layoutSettingsPanel,
             fillColor = bgSettingsPanel,
             strokeColor = strokeSettingsPanel
@@ -5526,9 +4838,9 @@ class MainActivity : AppCompatActivity() {
         if (::tvFuelFactorLabel.isInitialized) {
             tvFuelFactorLabel.setTextColor(textPrimary)
             tvThresholdsSummary.setTextColor(textMedium)
-            styleModernSeekBar(seekBarFuelFactor, Color.parseColor("#10B981"), dark)
+            DiagUiHelpers.styleModernSeekBar(seekBarFuelFactor, Color.parseColor("#10B981"), dark)
         }
-        styleModernSeekBar(binding.seekBarSoundVolume, Color.parseColor("#3B82F6"), dark)
+        DiagUiHelpers.styleModernSeekBar(binding.seekBarSoundVolume, Color.parseColor("#3B82F6"), dark)
 
         binding.settingsDivider.setBackgroundColor(settingsDividerCol)
         binding.soundDivider.setBackgroundColor(settingsDividerCol)
@@ -5660,7 +4972,7 @@ class MainActivity : AppCompatActivity() {
         if (::tvCornerClock.isInitialized) {
             tvCornerClock.text = formatCurrentClock()
             tvCornerClock.setTextColor(Color.parseColor(if (dark) "#93C5FD" else "#1D4ED8"))
-            styleRoundedCard(
+            DiagUiHelpers.styleRoundedCard(
                 tvCornerClock,
                 fillColor = Color.parseColor(if (dark) "#1E293B" else "#EFF6FF"),
                 strokeColor = Color.parseColor(if (dark) "#3B82F6" else "#93C5FD"),
@@ -5787,7 +5099,7 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad, pad, pad)
         }
-        styleRoundedCard(box, fillColor = dialogBg, strokeColor = dialogStroke, radiusDp = 20f)
+        DiagUiHelpers.styleRoundedCard(box, fillColor = dialogBg, strokeColor = dialogStroke, radiusDp = 20f)
 
         val titleTv = TextView(this).apply {
             text = "🗂️ Wyczyścić historię tras?"
@@ -5826,7 +5138,7 @@ class MainActivity : AppCompatActivity() {
             }
             setOnClickListener { dialogRef?.dismiss() }
         }
-        styleRoundedCard(
+        DiagUiHelpers.styleRoundedCard(
             cancelBtn,
             fillColor = Color.parseColor(if (dark) "#263248" else "#E2E8F0"),
             strokeColor = dialogStroke,
@@ -5852,7 +5164,7 @@ class MainActivity : AppCompatActivity() {
                 dialogRef?.dismiss()
             }
         }
-        styleRoundedCard(
+        DiagUiHelpers.styleRoundedCard(
             clearBtn,
             fillColor = Color.parseColor("#DC2626"),
             strokeColor = Color.parseColor("#B91C1C"),
@@ -5965,7 +5277,7 @@ class MainActivity : AppCompatActivity() {
                 updateConnectionUi()
                 updateLiveConnectionNotification()
                 updateHomeWidgets()
-                playSound(SoundEvent.BT_CONNECTED)
+                soundController.play(SoundEvent.BT_CONNECTED)
                 appendLog("Połączono z $label. Uruchamiam automatyczny odczyt (2.0 CDTi A20DTH)...")
                 startAutoRefresh()
             }.onFailure { err ->
@@ -5990,7 +5302,7 @@ class MainActivity : AppCompatActivity() {
                     updateConnectionUi()
                     updateLiveConnectionNotification()
                     updateHomeWidgets()
-                    playSound(SoundEvent.BT_DISCONNECTED)
+                    soundController.play(SoundEvent.BT_DISCONNECTED)
                     appendLog("Rozłączono z ELM327 — zatrzymano odczyt.")
                     break
                 }
@@ -6152,7 +5464,7 @@ class MainActivity : AppCompatActivity() {
     private suspend fun fetchFuelTankLevelNow() {
         val res = sendTimedObdCommand("012F")
         res.onSuccess { raw ->
-            val bytes = parsePidBytes(raw, expectedService = 0x41, expectedPid = 0x2F, minDataBytes = 1)
+            val bytes = ObdParsers.parsePidBytes(raw, expectedService = 0x41, expectedPid = 0x2F, minDataBytes = 1)
             if (bytes != null) {
                 lastFuelLevelPercent = ((bytes[0] * 100.0) / 255.0).toInt().coerceIn(0, 100)
                 updateMainExtraCardsUi()
@@ -6163,7 +5475,7 @@ class MainActivity : AppCompatActivity() {
     private suspend fun fetchDiagSensorsNow() {
         val railRes = sendTimedObdCommand("0123")
         railRes.onSuccess { raw ->
-            val bytes = parsePidBytes(raw, expectedService = 0x41, expectedPid = 0x23, minDataBytes = 2)
+            val bytes = ObdParsers.parsePidBytes(raw, expectedService = 0x41, expectedPid = 0x23, minDataBytes = 2)
             if (bytes != null) {
                 val railKpa = ((bytes[0] * 256) + bytes[1]) * 10
                 val railBar = (railKpa / 100.0).toInt()
@@ -6174,7 +5486,7 @@ class MainActivity : AppCompatActivity() {
 
         val egrRes = sendTimedObdCommand("012C")
         egrRes.onSuccess { raw ->
-            val bytes = parsePidBytes(raw, expectedService = 0x41, expectedPid = 0x2C, minDataBytes = 1)
+            val bytes = ObdParsers.parsePidBytes(raw, expectedService = 0x41, expectedPid = 0x2C, minDataBytes = 1)
             if (bytes != null) {
                 lastEgrPercent = ((bytes[0] * 100.0) / 255.0).toInt().coerceIn(0, 100)
             }
@@ -6182,7 +5494,7 @@ class MainActivity : AppCompatActivity() {
 
         val iatRes = sendTimedObdCommand("010F")
         iatRes.onSuccess { raw ->
-            val bytes = parsePidBytes(raw, expectedService = 0x41, expectedPid = 0x0F, minDataBytes = 1)
+            val bytes = ObdParsers.parsePidBytes(raw, expectedService = 0x41, expectedPid = 0x0F, minDataBytes = 1)
             if (bytes != null) {
                 lastIatTempC = bytes[0] - 40
             }
@@ -6325,14 +5637,14 @@ class MainActivity : AppCompatActivity() {
         }
         recordTripToHistory("zapis ręczny")
         resetCurrentTrip()
-        playSound(SoundEvent.TRIP_SAVED)
+        soundController.play(SoundEvent.TRIP_SAVED)
         appendLog("Zapisano trasę w historii (ostatnie 20).")
     }
 
     private fun finalizeCurrentTripIfNeeded(reason: String) {
         if (tripDistanceKm >= 0.1 || tripFuelLiters >= 0.02 || tripElapsedSec >= 15L) {
             recordTripToHistory(reason)
-            playSound(SoundEvent.TRIP_SAVED)
+            soundController.play(SoundEvent.TRIP_SAVED)
             appendLog("Automatycznie zapisano trasę ($reason).")
         }
         resetCurrentTrip()
@@ -6359,7 +5671,7 @@ class MainActivity : AppCompatActivity() {
         persistTripHistory()
         renderTripHistory()
         updateTripUi()
-        sendTripCompletedNotification(trip)
+        notifierAndExport.sendTripCompletedNotification(trip)
     }
 
     private fun resetCurrentTrip() {
@@ -6425,7 +5737,7 @@ class MainActivity : AppCompatActivity() {
                 setTextColor(secondaryCol)
                 setPadding(16, 14, 16, 14)
             }
-            styleRoundedCard(emptyTv, fillColor = cardBg, strokeColor = cardStroke, radiusDp = 10f)
+            DiagUiHelpers.styleRoundedCard(emptyTv, fillColor = cardBg, strokeColor = cardStroke, radiusDp = 10f)
             listContainer.addView(emptyTv)
             return
         }
@@ -6451,7 +5763,7 @@ class MainActivity : AppCompatActivity() {
                     bottomMargin = (6 * density).toInt()
                 }
             }
-            styleRoundedCard(rowBox, fillColor = cardBg, strokeColor = cardStroke, radiusDp = 10f)
+            DiagUiHelpers.styleRoundedCard(rowBox, fillColor = cardBg, strokeColor = cardStroke, radiusDp = 10f)
 
             val infoBox = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -6493,10 +5805,10 @@ class MainActivity : AppCompatActivity() {
                     (7 * density).toInt()
                 )
                 setOnClickListener {
-                    saveTripToPhoneFile(index = index, trip = item)
+                    notifierAndExport.saveTripToPhoneFile(index = index, trip = item)
                 }
             }
-            styleRoundedCard(
+            DiagUiHelpers.styleRoundedCard(
                 savePhoneBtn,
                 fillColor = saveBtnFill,
                 strokeColor = saveBtnFill,
@@ -6621,7 +5933,7 @@ class MainActivity : AppCompatActivity() {
     private suspend fun readRpmInternal(): Double? {
         val result = sendTimedObdCommand("010C")
         val raw = result.getOrNull() ?: return null
-        val bytes = parsePidBytes(raw, expectedService = 0x41, expectedPid = 0x0C, minDataBytes = 2)
+        val bytes = ObdParsers.parsePidBytes(raw, expectedService = 0x41, expectedPid = 0x0C, minDataBytes = 2)
             ?: return null
         return ((bytes[0] * 256) + bytes[1]) / 4.0
     }
@@ -6629,7 +5941,7 @@ class MainActivity : AppCompatActivity() {
     private suspend fun readSpeedInternal(): Int? {
         val result = sendTimedObdCommand("010D")
         val raw = result.getOrNull() ?: return null
-        val bytes = parsePidBytes(raw, expectedService = 0x41, expectedPid = 0x0D, minDataBytes = 1)
+        val bytes = ObdParsers.parsePidBytes(raw, expectedService = 0x41, expectedPid = 0x0D, minDataBytes = 1)
             ?: return null
         return bytes[0]
     }
@@ -6637,7 +5949,7 @@ class MainActivity : AppCompatActivity() {
     private suspend fun readCoolantTempInternal(): Int? {
         val result = sendTimedObdCommand("0105")
         val raw = result.getOrNull() ?: return null
-        val bytes = parsePidBytes(raw, expectedService = 0x41, expectedPid = 0x05, minDataBytes = 1)
+        val bytes = ObdParsers.parsePidBytes(raw, expectedService = 0x41, expectedPid = 0x05, minDataBytes = 1)
             ?: return null
         return bytes[0] - 40
     }
@@ -6646,7 +5958,7 @@ class MainActivity : AppCompatActivity() {
         val stdRes = sendTimedObdCommand("015C")
         val stdRaw = stdRes.getOrNull()
         if (stdRaw != null) {
-            val bytes = parsePidBytes(stdRaw, expectedService = 0x41, expectedPid = 0x5C, minDataBytes = 1)
+            val bytes = ObdParsers.parsePidBytes(stdRaw, expectedService = 0x41, expectedPid = 0x5C, minDataBytes = 1)
             if (bytes != null) {
                 val temp = bytes[0] - 40
                 if (temp in -30..180) {
@@ -6662,7 +5974,7 @@ class MainActivity : AppCompatActivity() {
             val gmRaw = gmRes.getOrNull() ?: continue
             val didHigh = cmd.substring(2, 4).toInt(16)
             val didLow = cmd.substring(4, 6).toInt(16)
-            val data = parseDidBytes(gmRaw, expectedDidHigh = didHigh, expectedDidLow = didLow, minDataBytes = 1)
+            val data = ObdParsers.parseDidBytes(gmRaw, expectedDidHigh = didHigh, expectedDidLow = didLow, minDataBytes = 1)
             if (data != null) {
                 val temp = data[0] - 40
                 if (temp in -30..180) {
@@ -6691,7 +6003,7 @@ class MainActivity : AppCompatActivity() {
     private suspend fun readBoostAndBaroInternal(): Pair<Int, Int>? {
         val mapRes = sendTimedObdCommand("010B")
         val mapRaw = mapRes.getOrNull() ?: return null
-        val mapBytes = parsePidBytes(mapRaw, expectedService = 0x41, expectedPid = 0x0B, minDataBytes = 1)
+        val mapBytes = ObdParsers.parsePidBytes(mapRaw, expectedService = 0x41, expectedPid = 0x0B, minDataBytes = 1)
             ?: return null
         val mapKpa = mapBytes[0]
 
@@ -6699,7 +6011,7 @@ class MainActivity : AppCompatActivity() {
         val baroRes = sendTimedObdCommand("0133")
         val baroRaw = baroRes.getOrNull()
         if (baroRaw != null) {
-            val baroBytes = parsePidBytes(baroRaw, expectedService = 0x41, expectedPid = 0x33, minDataBytes = 1)
+            val baroBytes = ObdParsers.parsePidBytes(baroRaw, expectedService = 0x41, expectedPid = 0x33, minDataBytes = 1)
             if (baroBytes != null && baroBytes[0] in 70..115) {
                 baroKpa = baroBytes[0]
             }
@@ -6720,7 +6032,7 @@ class MainActivity : AppCompatActivity() {
 
         val pidRes = sendTimedObdCommand("0142")
         val pidRaw = pidRes.getOrNull() ?: return null
-        val bytes = parsePidBytes(pidRaw, expectedService = 0x41, expectedPid = 0x42, minDataBytes = 2)
+        val bytes = ObdParsers.parsePidBytes(pidRaw, expectedService = 0x41, expectedPid = 0x42, minDataBytes = 2)
             ?: return null
         val volts = ((bytes[0] * 256) + bytes[1]) / 1000.0
         return if (volts in 6.0..20.0) volts else null
@@ -6729,7 +6041,7 @@ class MainActivity : AppCompatActivity() {
     private suspend fun readMafInternal(): Double? {
         val res = sendTimedObdCommand("0110")
         val raw = res.getOrNull() ?: return null
-        val bytes = parsePidBytes(raw, expectedService = 0x41, expectedPid = 0x10, minDataBytes = 2)
+        val bytes = ObdParsers.parsePidBytes(raw, expectedService = 0x41, expectedPid = 0x10, minDataBytes = 2)
             ?: return null
         val maf = ((bytes[0] * 256) + bytes[1]) / 100.0
         return if (maf in 0.0..655.35) maf else null
@@ -6761,7 +6073,7 @@ class MainActivity : AppCompatActivity() {
             for (cmd in sootCommands) {
                 val res = sendTimedObdCommand(cmd)
                 val raw = res.getOrNull() ?: continue
-                val parsed = parseSootFromResponse(cmd, raw)
+                val parsed = ObdParsers.parseSootFromResponse(cmd, raw)
                 if (parsed != null) {
                     sootPercent = parsed
                     break
@@ -6772,60 +6084,60 @@ class MainActivity : AppCompatActivity() {
             for (cmd in regenCommands) {
                 val res = sendTimedObdCommand(cmd)
                 val raw = res.getOrNull() ?: continue
-                val parsed = parseRegenStatusFromResponse(cmd, raw)
+                val parsed = ObdParsers.parseRegenStatusFromResponse(cmd, raw)
                 if (parsed != null) {
                     regenStatusByte = parsed
                     break
                 }
             }
 
-            val distCommands = listOf("223278", "2220F6", "221152")
+            val distCommands = listOf("223279", "223278", "2220F6")
             for (cmd in distCommands) {
                 val res = sendTimedObdCommand(cmd)
                 val raw = res.getOrNull() ?: continue
-                val parsed = parseRegenDistanceFromResponse(cmd, raw)
+                val parsed = ObdParsers.parseRegenDistanceFromResponse(cmd, raw)
                 if (parsed != null) {
                     regenDistanceKm = parsed
                     break
                 }
             }
 
-            val egtCommands = listOf("223279", "0178", "0179")
+            val egtCommands = listOf("22327B", "22327A", "2220F8", "0178", "0179")
             for (cmd in egtCommands) {
                 val res = sendTimedObdCommand(cmd)
                 val raw = res.getOrNull() ?: continue
-                val parsed = parseEgtFromResponse(cmd, raw)
+                val parsed = ObdParsers.parseEgtFromResponse(cmd, raw)
                 if (parsed != null) {
                     egtTempC = parsed
                     break
                 }
             }
 
-            val diffCommands = listOf("22327A", "017A")
+            val diffCommands = listOf("22327D", "22327C", "2220FA", "017A")
             for (cmd in diffCommands) {
                 val res = sendTimedObdCommand(cmd)
                 val raw = res.getOrNull() ?: continue
-                val parsed = parseDiffPressureFromResponse(cmd, raw)
+                val parsed = ObdParsers.parseDiffPressureFromResponse(cmd, raw)
                 if (parsed != null) {
                     diffPressureKpa = parsed
                     break
                 }
             }
 
-            val oilLifeCommands = listOf("22119E", "221922", "22202B", "221153")
+            val oilLifeCommands = listOf("221149", "22114A", "222014", "222018")
             for (cmd in oilLifeCommands) {
                 val res = sendTimedObdCommand(cmd)
                 val raw = res.getOrNull() ?: continue
-                val parsed = parseOilLifeFromResponse(cmd, raw)
+                val parsed = ObdParsers.parseOilLifeFromResponse(cmd, raw)
                 if (parsed != null) {
                     val (remPct, usedPct) = parsed
-                    val prevSample = pendingOilRemainingSample
-                    if (prevSample == null || abs(remPct - prevSample) <= 3) {
+                    if (pendingOilRemainingSample == remPct) {
                         ecuOilRemainingPercent = remPct
                         ecuOilUsedPercent = usedPct
                         ecuOilDidSource = cmd
+                    } else {
+                        pendingOilRemainingSample = remPct
                     }
-                    pendingOilRemainingSample = remPct
                     break
                 }
             }
@@ -6838,16 +6150,9 @@ class MainActivity : AppCompatActivity() {
                 diffPressureKpa = diffPressureKpa
             )
             updateOilGroupUi(animated = false)
-            evaluateThresholdAlerts(sootPercent = sootPercent, egtTempC = egtTempC)
 
-            if (logErrors &&
-                sootPercent == null &&
-                regenStatusByte == null &&
-                regenDistanceKm == null &&
-                egtTempC == null &&
-                diffPressureKpa == null
-            ) {
-                appendLog("Sterownik nie odpowiedział na DID-y DPF — sprawdź zapłon lub adapter ELM327.")
+            if (logErrors && sootPercent == null && egtTempC == null && diffPressureKpa == null) {
+                appendLog("Brak odpowiedzi DPF z ECU (sprawdź zapłon i połączenie).")
             }
         } finally {
             isDpfCheckRunning = false
@@ -6861,80 +6166,87 @@ class MainActivity : AppCompatActivity() {
         egtTempC: Int?,
         diffPressureKpa: Int?
     ) {
-        val safePercent = (sootPercent ?: 0).coerceIn(0, 100)
         val dark = resolveDarkTheme()
-        lastSootPercent = sootPercent
+        val nowMs = System.currentTimeMillis()
+        if (sootPercent != null) {
+            lastSootPercent = sootPercent
+        }
         if (regenDistanceKm != null) {
             lastRegenDistanceKm = regenDistanceKm
         }
         if (diffPressureKpa != null) {
             lastDiffPressureKpa = diffPressureKpa
         }
+        val effectiveSoot = sootPercent ?: lastSootPercent
+        val effectiveDiff = diffPressureKpa ?: lastDiffPressureKpa
 
-        setDpfBarPercentSafe(safePercent, threshold = alertSootThreshold)
-
-        val percentColor = when {
-            sootPercent == null -> Color.parseColor(if (dark) "#9CA3AF" else "#6B7280")
-            sootPercent >= alertSootThreshold -> Color.parseColor("#DC2626")
-            sootPercent >= 70 -> Color.parseColor("#EA580C")
-            sootPercent >= 45 -> Color.parseColor("#D97706")
-            else -> Color.parseColor("#16A34A")
+        if (effectiveSoot != null) {
+            setDpfSootPercentSafe("$effectiveSoot%", Color.parseColor(if (dark) "#F9FAFB" else "#111827"))
+            setDpfBarPercentSafe(effectiveSoot, threshold = alertSootThreshold)
+            pushChartSample(ChartMetric.DPF, effectiveSoot.toFloat())
+        } else {
+            setDpfSootPercentSafe("—%", Color.parseColor(if (dark) "#9CA3AF" else "#6B7280"))
+            setDpfBarPercentSafe(0, threshold = alertSootThreshold)
         }
 
-        setDpfSootPercentSafe(
-            text = if (sootPercent != null) "$sootPercent%" else "—%",
-            color = percentColor
-        )
-        binding.cardDpfWarning.visibility = View.GONE
-
-        val egtHigh = (egtTempC ?: 0) >= 540
-        val regenActive = (statusByte != null && statusByte != 0) || egtHigh
-        val nowMs = System.currentTimeMillis()
+        val regenActive = when {
+            statusByte != null -> statusByte != 0
+            egtTempC != null && egtTempC >= 520 -> true
+            else -> false
+        }
 
         if (regenActive) {
             if (!wasRegenActive) {
                 wasRegenActive = true
-                regenStartSootPercent = sootPercent
+                regenStartSootPercent = effectiveSoot
                 regenStartTimeMs = nowMs
                 activeRegenStartTimestamp = SimpleDateFormat("dd.MM HH:mm", Locale.getDefault()).format(Date(nowMs))
                 activeRegenMaxEgtC = egtTempC
                 activeRegenDistanceKm = regenDistanceKm ?: lastRegenDistanceKm
                 lastNotifiedRegenProgress = -1
-                playSound(SoundEvent.DPF_REGEN_START)
-                appendLog("Wykryto aktywną regenerację DPF — kontynuuj jazdę do zakończenia!")
+                soundController.play(SoundEvent.DPF_REGEN_START)
+                appendLog("Rozpoczęto regenerację DPF (${effectiveSoot?.let { "$it%" } ?: "—"}). Nie gaś silnika!")
             } else {
                 if (egtTempC != null) {
-                    activeRegenMaxEgtC = maxOf(activeRegenMaxEgtC ?: egtTempC, egtTempC)
+                    activeRegenMaxEgtC = activeRegenMaxEgtC?.let { maxOf(it, egtTempC) } ?: egtTempC
                 }
                 if (regenDistanceKm != null) {
                     activeRegenDistanceKm = regenDistanceKm
                 }
             }
 
-            val progressPercent = computeRegenProgressPercent(
-                currentSoot = sootPercent,
-                startSoot = regenStartSootPercent,
-                startTimeMs = regenStartTimeMs
-            )
-            lastRegenProgress = progressPercent
+            val startSoot = (regenStartSootPercent ?: effectiveSoot ?: 80).coerceAtLeast(15)
+            val currentSoot = (effectiveSoot ?: startSoot).coerceAtMost(startSoot)
+            val progressPct = if (startSoot > 10) {
+                (((startSoot - currentSoot).toDouble() / (startSoot - 10).toDouble()) * 100.0)
+                    .toInt()
+                    .coerceIn(1, 99)
+            } else {
+                50
+            }
+            lastRegenProgress = progressPct
 
-            setRegenStatusSafe("AKTYWNA · $progressPercent%", Color.parseColor("#EA580C"))
+            setRegenStatusSafe("AKTYWNE · $progressPct%", Color.parseColor(if (dark) "#FDBA74" else "#9A3412"))
+            binding.tvRegenHint.text = "Trwa dopalanie sadzy ($progressPct%) — nie wyłączaj zapłonu"
 
-            if (progressPercent != lastNotifiedRegenProgress) {
-                lastNotifiedRegenProgress = progressPercent
-                updateDpfRegenNotification(
-                    sootPercent = sootPercent,
-                    regenProgressPercent = progressPercent,
+            val shouldNotify = progressPct >= 100 ||
+                lastNotifiedRegenProgress < 0 ||
+                (progressPct - lastNotifiedRegenProgress) >= 5
+            if (shouldNotify) {
+                lastNotifiedRegenProgress = progressPct
+                notifierAndExport.updateDpfRegenNotification(
+                    sootPercent = effectiveSoot,
+                    regenProgressPercent = progressPct,
                     egtTempC = egtTempC
                 )
             }
         } else {
             if (wasRegenActive) {
                 recordCompletedDpfRegen(
-                    endSootPercent = sootPercent,
+                    endSootPercent = effectiveSoot,
                     egtTempC = egtTempC,
                     nowMs = nowMs,
-                    statusNote = "Zakończono 100%"
+                    statusNote = "Zakończono"
                 )
                 wasRegenActive = false
                 regenStartSootPercent = null
@@ -6944,457 +6256,52 @@ class MainActivity : AppCompatActivity() {
                 activeRegenDistanceKm = null
                 lastNotifiedRegenProgress = -1
                 lastRegenProgress = null
-                sendDpfRegenFinishedNotification(sootPercent)
-                appendLog("Wypalanie DPF zakończone (100%).")
-            }
-
-            lastRegenProgress = null
-
-            if (statusByte != null || sootPercent != null || egtTempC != null) {
-                setRegenStatusSafe("Nieaktywna", Color.parseColor("#16A34A"))
+                notifierAndExport.sendDpfRegenFinishedNotification(sootPercent = effectiveSoot)
+                appendLog("Wypalanie DPF zakończone (${effectiveSoot?.let { "$it%" } ?: "—"}). Powiadomienie wysłane.")
             } else {
-                setRegenStatusSafe("—", Color.parseColor(if (dark) "#9CA3AF" else "#6B7280"))
+                lastRegenProgress = null
+                notifierAndExport.cancelDpfNotification()
             }
+            setRegenStatusSafe("Nieaktywne", Color.parseColor(if (dark) "#4ADE80" else "#166534"))
+            binding.tvRegenHint.text = "Tryb normalny (aktywacja automatyczna)"
         }
 
-        binding.tvDpfDistanceValue.text = if (regenDistanceKm != null) "$regenDistanceKm km" else "— km"
-        binding.tvDpfTempValue.text = if (egtTempC != null) "$egtTempC °C" else "— °C"
+        val distToShow = regenDistanceKm ?: lastRegenDistanceKm
+        binding.tvDpfDistanceValue.text = if (distToShow != null) "$distToShow km" else "— km"
+
         if (egtTempC != null) {
+            binding.tvDpfTempValue.text = "$egtTempC °C"
             pushChartSample(ChartMetric.EGT, egtTempC.toFloat())
-        }
-        if (sootPercent != null) {
-            pushChartSample(ChartMetric.DPF, sootPercent.toFloat())
-        }
-        binding.tvDpfDiffValue.text = if (diffPressureKpa != null) "$diffPressureKpa kPa" else "— kPa"
-        updateDpfStatsUi()
-    }
-
-    private fun computeRegenProgressPercent(
-        currentSoot: Int?,
-        startSoot: Int?,
-        startTimeMs: Long?
-    ): Int {
-        if (currentSoot != null) {
-            val baseStart = (startSoot ?: maxOf(currentSoot + 10, 80)).coerceIn(25, 100)
-            val targetEnd = 18
-            if (currentSoot <= targetEnd) return 100
-            if (baseStart > targetEnd && currentSoot < baseStart) {
-                val pctBySoot = (((baseStart - currentSoot).toDouble() / (baseStart - targetEnd).toDouble()) * 100.0).toInt()
-                return pctBySoot.coerceIn(5, 99)
-            }
-        }
-
-        if (startTimeMs != null) {
-            val elapsedSec = ((System.currentTimeMillis() - startTimeMs) / 1000L).coerceAtLeast(0L)
-            val pctByTime = ((elapsedSec.toDouble() / 720.0) * 100.0).toInt()
-            return pctByTime.coerceIn(1, 95)
-        }
-
-        return 10
-    }
-
-    private fun parseSootFromResponse(command: String, raw: String): Int? {
-        if (command == "017C") {
-            val bytes = parsePidBytes(raw, expectedService = 0x41, expectedPid = 0x7C, minDataBytes = 2)
-                ?: return null
-            val value = ((bytes[0] * 256) + bytes[1]) / 10
-            return value.coerceIn(0, 100)
-        }
-        val didHigh = command.substring(2, 4).toInt(16)
-        val didLow = command.substring(4, 6).toInt(16)
-        val data = parseDidBytes(raw, expectedDidHigh = didHigh, expectedDidLow = didLow, minDataBytes = 1)
-            ?: return null
-
-        val value = if (data.size >= 2 && data[0] in 0..3) {
-            ((data[0] * 256) + data[1]) / 10
         } else {
-            data[0]
+            binding.tvDpfTempValue.text = "— °C"
         }
-        return if (value in 0..120) value.coerceIn(0, 100) else null
-    }
 
-    private fun parseRegenStatusFromResponse(command: String, raw: String): Int? {
-        val didHigh = command.substring(2, 4).toInt(16)
-        val didLow = command.substring(4, 6).toInt(16)
-        val data = parseDidBytes(raw, expectedDidHigh = didHigh, expectedDidLow = didLow, minDataBytes = 1)
-            ?: return null
-        return data[0]
-    }
-
-    private fun parseRegenDistanceFromResponse(command: String, raw: String): Int? {
-        val didHigh = command.substring(2, 4).toInt(16)
-        val didLow = command.substring(4, 6).toInt(16)
-        val data = parseDidBytes(raw, expectedDidHigh = didHigh, expectedDidLow = didLow, minDataBytes = 2)
-            ?: return null
-        val dist = if (data.size >= 3) {
-            (data[0] * 65536) + (data[1] * 256) + data[2]
+        if (effectiveDiff != null) {
+            binding.tvDpfDiffValue.text = "$effectiveDiff kPa"
         } else {
-            (data[0] * 256) + data[1]
-        }
-        return if (dist in 0..20_000) dist else null
-    }
-
-    private fun parseEgtFromResponse(command: String, raw: String): Int? {
-        if (command == "0178" || command == "0179") {
-            val pid = command.substring(2, 4).toInt(16)
-            val bytes = parsePidBytes(raw, expectedService = 0x41, expectedPid = pid, minDataBytes = 3)
-                ?: return null
-            val tempC = (((bytes[1] * 256) + bytes[2]) / 10) - 40
-            return if (tempC in -40..1000) tempC else null
+            binding.tvDpfDiffValue.text = "— kPa"
         }
 
-        val didHigh = command.substring(2, 4).toInt(16)
-        val didLow = command.substring(4, 6).toInt(16)
-        val data = parseDidBytes(raw, expectedDidHigh = didHigh, expectedDidLow = didLow, minDataBytes = 1)
-            ?: return null
-
-        val tempC = if (data.size >= 2) {
-            val raw16 = (data[0] * 256) + data[1]
-            if (raw16 > 1000) (raw16 / 10) - 40 else raw16 - 40
-        } else {
-            (data[0] * 5) - 40
-        }
-        return if (tempC in -40..1000) tempC else null
-    }
-
-    private fun parseDiffPressureFromResponse(command: String, raw: String): Int? {
-        if (command == "017A") {
-            val bytes = parsePidBytes(raw, expectedService = 0x41, expectedPid = 0x7A, minDataBytes = 3)
-                ?: return null
-            val rawPa = (bytes[1] * 256) + bytes[2]
-            val kpa = rawPa / 100
-            return if (kpa in 0..250) kpa else null
-        }
-
-        val didHigh = command.substring(2, 4).toInt(16)
-        val didLow = command.substring(4, 6).toInt(16)
-        val data = parseDidBytes(raw, expectedDidHigh = didHigh, expectedDidLow = didLow, minDataBytes = 1)
-            ?: return null
-
-        val kpa = if (data.size >= 2) {
-            val v = (data[0] * 256) + data[1]
-            if (v > 250) v / 10 else v
-        } else {
-            data[0]
-        }
-        return if (kpa in 0..250) kpa else null
-    }
-
-    private fun parseOilLifeFromResponse(command: String, raw: String): Pair<Int, Int>? {
-        val didHigh = command.substring(2, 4).toInt(16)
-        val didLow = command.substring(4, 6).toInt(16)
-        val data = parseDidBytes(raw, expectedDidHigh = didHigh, expectedDidLow = didLow, minDataBytes = 1)
-            ?: return null
-
-        val rawVal = data[0]
-        if (rawVal !in 0..100) return null
-
-        val remainingPercent = rawVal.coerceIn(0, 100)
-        val usedPercent = (100 - remainingPercent).coerceIn(0, 100)
-        return remainingPercent to usedPercent
-    }
-
-    private fun parsePidBytes(
-        raw: String,
-        expectedService: Int,
-        expectedPid: Int,
-        minDataBytes: Int
-    ): List<Int>? {
-        val bytes = extractHexBytes(raw)
-        for (i in 0 until bytes.size - (1 + minDataBytes)) {
-            if (bytes[i] == expectedService && bytes[i + 1] == expectedPid) {
-                return bytes.subList(i + 2, bytes.size)
-            }
-        }
-        return null
-    }
-
-    private fun parseDidBytes(
-        raw: String,
-        expectedDidHigh: Int,
-        expectedDidLow: Int,
-        minDataBytes: Int
-    ): List<Int>? {
-        val bytes = extractHexBytes(raw)
-        for (i in 0 until bytes.size - (2 + minDataBytes)) {
-            if (bytes[i] == 0x62 &&
-                bytes[i + 1] == expectedDidHigh &&
-                bytes[i + 2] == expectedDidLow
-            ) {
-                return bytes.subList(i + 3, bytes.size)
-            }
-        }
-        return null
-    }
-
-    private fun extractHexBytes(raw: String): List<Int> {
-        return raw
-            .replace("\r", " ")
-            .replace("\n", " ")
-            .replace(">", " ")
-            .split(Regex("\\s+"))
-            .mapNotNull { token ->
-                val cleaned = token.trim()
-                if (cleaned.length == 2 && cleaned.all { it.isDigit() || it.uppercaseChar() in 'A'..'F' }) {
-                    cleaned.toInt(16)
-                } else {
-                    null
-                }
-            }
-    }
-
-    private fun cleanLine(raw: String): String {
-        return raw
-            .replace("\r", " ")
-            .replace("\n", " ")
-            .replace(">", "")
-            .replace(Regex("\\s+"), " ")
-            .trim()
+        evaluateThresholdAlerts(sootPercent = effectiveSoot, egtTempC = egtTempC)
     }
 
     private fun appendLog(message: String) {
         val now = SystemClock.elapsedRealtime()
-        if (message == lastLogMessage && (now - lastLogTimeMs) < 3_000L) {
+        if (message == lastLogMessage && (now - lastLogTimeMs) < 2500L) {
             return
         }
         lastLogMessage = message
         lastLogTimeMs = now
 
         val stamp = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
-        val line = "[$stamp] $message"
-        val current = binding.tvLog.text?.toString().orEmpty()
-        val lines = current.lines().filter { it.isNotBlank() }.takeLast(45)
-        binding.tvLog.text = (lines + line).joinToString("\n")
-    }
-}
-
-class TelemetryChartView @JvmOverloads constructor(
-    context: Context,
-    attrs: AttributeSet? = null,
-    defStyleAttr: Int = 0
-) : View(context, attrs, defStyleAttr) {
-
-    private var seriesPoints: List<Float> = emptyList()
-    private var unitLabel: String = ""
-    private var accentColor: Int = Color.parseColor("#3B82F6")
-    private var isDark: Boolean = true
-
-    private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-    }
-    private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 2f
-    }
-    private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 1.5f
-    }
-    private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 4.5f
-        strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
-    }
-    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-    }
-    private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-    }
-    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = 26f
-        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-    }
-
-    private val linePath = Path()
-    private val fillPath = Path()
-
-    fun setSeries(points: List<Float>, unit: String, lineColor: Int, darkTheme: Boolean) {
-        seriesPoints = points
-        unitLabel = unit
-        accentColor = lineColor
-        isDark = darkTheme
-        invalidate()
-    }
-
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
-        val w = width.toFloat()
-        val h = height.toFloat()
-        if (w <= 0f || h <= 0f) return
-
-        val density = resources.displayMetrics.density
-        val radius = 12f * density
-        val padLeft = 10f * density
-        val padRight = 10f * density
-        val padTop = 14f * density
-        val padBottom = 16f * density
-
-        bgPaint.color = Color.parseColor(if (isDark) "#0B1220" else "#F8FAFC")
-        borderPaint.color = Color.parseColor(if (isDark) "#263248" else "#E2E8F0")
-        gridPaint.color = Color.parseColor(if (isDark) "#1E293B" else "#E2E8F0")
-        textPaint.color = Color.parseColor(if (isDark) "#94A3B8" else "#64748B")
-        textPaint.textSize = 10.5f * density
-
-        canvas.drawRoundRect(0f, 0f, w, h, radius, radius, bgPaint)
-        canvas.drawRoundRect(1f, 1f, w - 1f, h - 1f, radius, radius, borderPaint)
-
-        val chartW = (w - padLeft - padRight).coerceAtLeast(1f)
-        val chartH = (h - padTop - padBottom).coerceAtLeast(1f)
-
-        for (i in 0..3) {
-            val gy = padTop + (chartH * i / 3f)
-            canvas.drawLine(padLeft, gy, w - padRight, gy, gridPaint)
-        }
-
-        if (seriesPoints.isEmpty()) {
-            val msg = "Oczekiwanie na próbki..."
-            val tw = textPaint.measureText(msg)
-            canvas.drawText(msg, (w - tw) / 2f, (h + textPaint.textSize) / 2f, textPaint)
-            return
-        }
-
-        val minRaw = seriesPoints.minOrNull() ?: 0f
-        val maxRaw = seriesPoints.maxOrNull() ?: 1f
-        val span = (maxRaw - minRaw).let { if (it < 0.001f) 1f else it }
-        val minVal = minRaw - span * 0.08f
-        val maxVal = maxRaw + span * 0.08f
-        val range = (maxVal - minVal).coerceAtLeast(0.001f)
-
-        linePaint.color = accentColor
-        dotPaint.color = accentColor
-
-        linePath.reset()
-        fillPath.reset()
-
-        val count = seriesPoints.size
-        var lastX = padLeft
-        var lastY = padTop + chartH
-
-        seriesPoints.forEachIndexed { idx, value ->
-            val x = if (count == 1) {
-                padLeft + chartW / 2f
-            } else {
-                padLeft + (idx.toFloat() / (count - 1).toFloat()) * chartW
-            }
-            val norm = ((value - minVal) / range).coerceIn(0f, 1f)
-            val y = padTop + chartH * (1f - norm)
-
-            if (idx == 0) {
-                linePath.moveTo(x, y)
-                fillPath.moveTo(x, padTop + chartH)
-                fillPath.lineTo(x, y)
-            } else {
-                linePath.lineTo(x, y)
-                fillPath.lineTo(x, y)
-            }
-            lastX = x
-            lastY = y
-        }
-
-        if (count >= 2) {
-            fillPath.lineTo(lastX, padTop + chartH)
-            fillPath.close()
-            fillPaint.shader = LinearGradient(
-                0f,
-                padTop,
-                0f,
-                padTop + chartH,
-                Color.argb(95, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)),
-                Color.argb(5, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)),
-                Shader.TileMode.CLAMP
-            )
-            canvas.drawPath(fillPath, fillPaint)
-            canvas.drawPath(linePath, linePaint)
-        }
-
-        canvas.drawCircle(lastX, lastY, 4.2f * density, dotPaint)
-
-        val fmtMax = formatAxisValue(maxRaw)
-        val fmtMin = formatAxisValue(minRaw)
-        canvas.drawText(fmtMax, padLeft + 4f * density, padTop + 10f * density, textPaint)
-        canvas.drawText(fmtMin, padLeft + 4f * density, padTop + chartH - 3f * density, textPaint)
-    }
-
-    private fun formatAxisValue(v: Float): String {
-        val num = when (unitLabel) {
-            "bar", "V", "l/100", "l/h", "g/s" -> String.format(Locale.getDefault(), "%.1f", v).replace('.', ',')
-            else -> v.toInt().toString()
-        }
-        return if (unitLabel.isNotEmpty()) "$num $unitLabel" else num
-    }
-}
-
-class TelemetryBackdropView @JvmOverloads constructor(
-    context: Context,
-    attrs: AttributeSet? = null,
-    defStyleAttr: Int = 0
-) : View(context, attrs, defStyleAttr) {
-
-    private var isDark: Boolean = true
-    private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 1.2f
-    }
-    private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-    }
-
-    fun setTheme(dark: Boolean) {
-        isDark = dark
-        invalidate()
-    }
-
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
-        val w = width.toFloat()
-        val h = height.toFloat()
-        if (w <= 0f || h <= 0f) return
-
-        bgPaint.shader = LinearGradient(
-            0f,
-            0f,
-            0f,
-            h,
-            if (isDark) intArrayOf(
-                Color.parseColor("#080D1A"),
-                Color.parseColor("#0D1526"),
-                Color.parseColor("#090F1E")
-            ) else intArrayOf(
-                Color.parseColor("#F1F5F9"),
-                Color.parseColor("#E2E8F0"),
-                Color.parseColor("#F8FAFC")
-            ),
-            null,
-            Shader.TileMode.CLAMP
-        )
-        canvas.drawRect(0f, 0f, w, h, bgPaint)
-
-        val step = 36f * resources.displayMetrics.density
-        gridPaint.color = if (isDark) {
-            Color.argb(24, 96, 165, 250)
+        val current = binding.tvLog.text.toString()
+        val next = if (current == "Logi OBD:" || current.isBlank()) {
+            "Logi OBD:\n[$stamp] $message"
         } else {
-            Color.argb(28, 37, 99, 235)
+            val lines = current.lines()
+            val trimmed = if (lines.size > 120) lines.takeLast(120).joinToString("\n") else current
+            "$trimmed\n[$stamp] $message"
         }
-
-        var x = 0f
-        while (x < w) {
-            canvas.drawLine(x, 0f, x, h, gridPaint)
-            x += step
-        }
-        var y = 0f
-        while (y < h) {
-            canvas.drawLine(0f, y, w, y, gridPaint)
-            y += step
-        }
-
-        glowPaint.color = if (isDark) {
-            Color.argb(28, 37, 99, 235)
-        } else {
-            Color.argb(22, 59, 130, 246)
-        }
-        canvas.drawCircle(w * 0.85f, h * 0.12f, w * 0.45f, glowPaint)
+        binding.tvLog.text = next
     }
 }
