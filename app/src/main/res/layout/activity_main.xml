@@ -176,9 +176,7 @@
                         android:textStyle="bold" />
                 </LinearLayout>
 
-                <!-- ========================================================= -->
-                <!-- PODGRUPA 1 (WSUWANA): MOTYW APLIKACJI                       -->
-                <!-- ========================================================= -->
+                <!-- PODGRUPA 1 (WSUWANA): MOTYW APLIKACJI -->
                 <LinearLayout
                     android:id="@+id/btnToggleThemeGroup"
                     android:layout_width="match_parent"
@@ -264,9 +262,7 @@
                     </LinearLayout>
                 </LinearLayout>
 
-                <!-- ========================================================= -->
-                <!-- PODGRUPA 2 (WSUWANA): DŹWIĘK                                -->
-                <!-- ========================================================= -->
+                <!-- PODGRUPA 2 (WSUWANA): DŹWIĘK -->
                 <LinearLayout
                     android:id="@+id/btnToggleSoundGroup"
                     android:layout_width="match_parent"
@@ -379,9 +375,7 @@
                         android:progress="100" />
                 </LinearLayout>
 
-                <!-- ========================================================= -->
-                <!-- PODGRUPA 3 (WSUWANA): OBD, SPALANIE I PROGI ALERTÓW        -->
-                <!-- ========================================================= -->
+                <!-- PODGRUPA 3 (WSUWANA): OBD, SPALANIE I PROGI ALERTÓW -->
                 <LinearLayout
                     android:id="@+id/btnToggleObdAlertsGroup"
                     android:layout_width="match_parent"
@@ -422,7 +416,6 @@
                     android:orientation="vertical"
                     android:visibility="gone">
 
-                    <!-- Interwał odpytywania -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -453,7 +446,6 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp" />
 
-                    <!-- Korekta spalania MAF -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -485,7 +477,6 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp" />
 
-                    <!-- Progi ostrzegawcze -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -593,7 +584,7 @@
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- Wiersz 1: Obroty silnika + Prędkość (zegary półokrągłe) -->
+            <!-- Wiersz 1: Obroty silnika + Prędkość (czysty styl zegarów jak na referencji) -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -609,21 +600,22 @@
                     android:background="@drawable/bg_card_rounded"
                     android:gravity="center_horizontal"
                     android:orientation="vertical"
-                    android:padding="14dp">
+                    android:paddingHorizontal="14dp"
+                    android:paddingVertical="16dp">
 
                     <com.insignia.diag.ArcGaugeView
                         android:id="@+id/gaugeRpm"
-                        android:layout_width="134dp"
-                        android:layout_height="78dp" />
+                        android:layout_width="136dp"
+                        android:layout_height="72dp" />
 
                     <TextView
                         android:id="@+id/tvRpmValue"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
+                        android:layout_marginTop="6dp"
                         android:text="—"
-                        android:textColor="#111827"
-                        android:textSize="30sp"
+                        android:textColor="#0F172A"
+                        android:textSize="34sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -631,8 +623,9 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
+                        android:letterSpacing="0.04"
                         android:text="OBR./MIN ×1000: 0,0"
-                        android:textColor="#6B7280"
+                        android:textColor="#64748B"
                         android:textSize="11sp"
                         android:textStyle="bold" />
 
@@ -640,10 +633,10 @@
                         android:id="@+id/tvRpmLabel"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:text="⚙️ Obroty silnika"
-                        android:textColor="#111827"
-                        android:textSize="13sp"
+                        android:layout_marginTop="3dp"
+                        android:text="Obroty silnika"
+                        android:textColor="#0F172A"
+                        android:textSize="14sp"
                         android:textStyle="bold" />
                 </LinearLayout>
 
@@ -656,21 +649,22 @@
                     android:background="@drawable/bg_card_rounded"
                     android:gravity="center_horizontal"
                     android:orientation="vertical"
-                    android:padding="14dp">
+                    android:paddingHorizontal="14dp"
+                    android:paddingVertical="16dp">
 
                     <com.insignia.diag.ArcGaugeView
                         android:id="@+id/gaugeSpeed"
-                        android:layout_width="134dp"
-                        android:layout_height="78dp" />
+                        android:layout_width="136dp"
+                        android:layout_height="72dp" />
 
                     <TextView
                         android:id="@+id/tvSpeedValue"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
+                        android:layout_marginTop="6dp"
                         android:text="—"
-                        android:textColor="#111827"
-                        android:textSize="30sp"
+                        android:textColor="#0F172A"
+                        android:textSize="34sp"
                         android:textStyle="bold" />
 
                     <LinearLayout
@@ -684,8 +678,9 @@
                             android:id="@+id/tvSpeedUnit"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
+                            android:letterSpacing="0.04"
                             android:text="KM/H"
-                            android:textColor="#6B7280"
+                            android:textColor="#64748B"
                             android:textSize="11sp"
                             android:textStyle="bold" />
 
@@ -695,8 +690,8 @@
                             android:layout_height="wrap_content"
                             android:layout_marginStart="6dp"
                             android:background="#DBEAFE"
-                            android:paddingHorizontal="7dp"
-                            android:paddingVertical="2dp"
+                            android:paddingHorizontal="6dp"
+                            android:paddingVertical="1dp"
                             android:text="BIEG —"
                             android:textColor="#1D4ED8"
                             android:textSize="10sp"
@@ -707,10 +702,10 @@
                         android:id="@+id/tvSpeedLabel"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:text="🏁 Prędkość"
-                        android:textColor="#111827"
-                        android:textSize="13sp"
+                        android:layout_marginTop="3dp"
+                        android:text="Prędkość"
+                        android:textColor="#0F172A"
+                        android:textSize="14sp"
                         android:textStyle="bold" />
                 </LinearLayout>
             </LinearLayout>
@@ -730,32 +725,50 @@
                     android:layout_weight="1"
                     android:background="@drawable/bg_card_rounded"
                     android:orientation="vertical"
-                    android:padding="14dp">
+                    android:paddingHorizontal="16dp"
+                    android:paddingVertical="14dp">
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="🌡️ PŁYN CHŁODNICZY"
-                        android:textColor="#6B7280"
-                        android:textSize="12sp"
+                        android:letterSpacing="0.04"
+                        android:text="PŁYN CHŁODNICZY"
+                        android:textColor="#64748B"
+                        android:textSize="11sp"
                         android:textStyle="bold" />
 
-                    <TextView
-                        android:id="@+id/tvCoolantValue"
+                    <LinearLayout
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="6dp"
-                        android:text="— °C"
-                        android:textColor="#2563EB"
-                        android:textSize="27sp"
-                        android:textStyle="bold" />
+                        android:gravity="baseline"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/tvCoolantValue"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="—"
+                            android:textColor="#0F172A"
+                            android:textSize="28sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="4dp"
+                            android:text="°C"
+                            android:textColor="#64748B"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
+                        android:layout_marginTop="6dp"
                         android:text="Norma pracy: 85–95 °C"
-                        android:textColor="#6B7280"
+                        android:textColor="#64748B"
                         android:textSize="12sp" />
                 </LinearLayout>
 
@@ -767,38 +780,56 @@
                     android:layout_weight="1"
                     android:background="@drawable/bg_card_rounded"
                     android:orientation="vertical"
-                    android:padding="14dp">
+                    android:paddingHorizontal="16dp"
+                    android:paddingVertical="14dp">
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="💨 DOŁADOWANIE TURBO"
-                        android:textColor="#6B7280"
-                        android:textSize="12sp"
+                        android:letterSpacing="0.04"
+                        android:text="DOŁADOWANIE TURBO"
+                        android:textColor="#64748B"
+                        android:textSize="11sp"
                         android:textStyle="bold" />
 
-                    <TextView
-                        android:id="@+id/tvTurboValue"
+                    <LinearLayout
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="6dp"
-                        android:text="— bar"
-                        android:textColor="#111827"
-                        android:textSize="27sp"
-                        android:textStyle="bold" />
+                        android:gravity="baseline"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/tvTurboValue"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="—"
+                            android:textColor="#0F172A"
+                            android:textSize="28sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="4dp"
+                            android:text="bar"
+                            android:textColor="#64748B"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
 
                     <TextView
                         android:id="@+id/tvMapBaroSub"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
+                        android:layout_marginTop="6dp"
                         android:text="MAP: — kPa · baro: — kPa"
-                        android:textColor="#6B7280"
+                        android:textColor="#64748B"
                         android:textSize="12sp" />
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- Wiersz 3: Napięcie / Alternator + Temp. oleju -->
+            <!-- Wiersz 3: Napięcie / Alternator + Temp. oleju silnikowego -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -813,32 +844,50 @@
                     android:layout_weight="1"
                     android:background="@drawable/bg_card_rounded"
                     android:orientation="vertical"
-                    android:padding="14dp">
+                    android:paddingHorizontal="16dp"
+                    android:paddingVertical="14dp">
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="🔋 NAPIĘCIE / ALTERNATOR"
-                        android:textColor="#6B7280"
-                        android:textSize="12sp"
+                        android:letterSpacing="0.04"
+                        android:text="NAPIĘCIE / ALTERNATOR"
+                        android:textColor="#64748B"
+                        android:textSize="11sp"
                         android:textStyle="bold" />
 
-                    <TextView
-                        android:id="@+id/tvVoltageValue"
+                    <LinearLayout
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="6dp"
-                        android:text="— V"
-                        android:textColor="#111827"
-                        android:textSize="27sp"
-                        android:textStyle="bold" />
+                        android:gravity="baseline"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/tvVoltageValue"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="—"
+                            android:textColor="#0F172A"
+                            android:textSize="28sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="4dp"
+                            android:text="V"
+                            android:textColor="#64748B"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:text="Akumulator / ładowanie"
-                        android:textColor="#6B7280"
+                        android:layout_marginTop="6dp"
+                        android:text="Ładowanie / akumulator"
+                        android:textColor="#64748B"
                         android:textSize="12sp" />
                 </LinearLayout>
 
@@ -850,32 +899,50 @@
                     android:layout_weight="1"
                     android:background="@drawable/bg_card_rounded"
                     android:orientation="vertical"
-                    android:padding="14dp">
+                    android:paddingHorizontal="16dp"
+                    android:paddingVertical="14dp">
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="🛢️ TEMP. OLEJU"
-                        android:textColor="#6B7280"
-                        android:textSize="12sp"
+                        android:letterSpacing="0.04"
+                        android:text="TEMP. OLEJU SILNIKOWEGO"
+                        android:textColor="#64748B"
+                        android:textSize="11sp"
                         android:textStyle="bold" />
 
-                    <TextView
-                        android:id="@+id/tvOilTempValue"
+                    <LinearLayout
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="6dp"
-                        android:text="— °C"
-                        android:textColor="#2563EB"
-                        android:textSize="27sp"
-                        android:textStyle="bold" />
+                        android:gravity="baseline"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/tvOilTempValue"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="—"
+                            android:textColor="#0F172A"
+                            android:textSize="28sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="4dp"
+                            android:text="°C"
+                            android:textColor="#64748B"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:text="Optymalna: 90–108 °C"
-                        android:textColor="#6B7280"
+                        android:layout_marginTop="6dp"
+                        android:text="Jeśli ECU udostępnia (PID 5C)"
+                        android:textColor="#64748B"
                         android:textSize="12sp" />
                 </LinearLayout>
             </LinearLayout>
@@ -895,14 +962,16 @@
                     android:layout_weight="1"
                     android:background="@drawable/bg_card_rounded"
                     android:orientation="vertical"
-                    android:padding="14dp">
+                    android:paddingHorizontal="16dp"
+                    android:paddingVertical="14dp">
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="⛽ PALIWO W BAKU"
-                        android:textColor="#6B7280"
-                        android:textSize="12sp"
+                        android:letterSpacing="0.04"
+                        android:text="PALIWO W BAKU"
+                        android:textColor="#64748B"
+                        android:textSize="11sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -911,16 +980,16 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="6dp"
                         android:text="— l (—%)"
-                        android:textColor="#111827"
-                        android:textSize="22sp"
+                        android:textColor="#0F172A"
+                        android:textSize="24sp"
                         android:textStyle="bold" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:text="Pozostało w baku (70 l)"
-                        android:textColor="#6B7280"
+                        android:layout_marginTop="6dp"
+                        android:text="Zbiornik Insignii: 70 l"
+                        android:textColor="#64748B"
                         android:textSize="12sp" />
                 </LinearLayout>
 
@@ -932,32 +1001,50 @@
                     android:layout_weight="1"
                     android:background="@drawable/bg_card_rounded"
                     android:orientation="vertical"
-                    android:padding="14dp">
+                    android:paddingHorizontal="16dp"
+                    android:paddingVertical="14dp">
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="❄️ TEMP. W DOLOCIE"
-                        android:textColor="#6B7280"
-                        android:textSize="12sp"
+                        android:letterSpacing="0.04"
+                        android:text="TEMP. POWIETRZA DOLOTU"
+                        android:textColor="#64748B"
+                        android:textSize="11sp"
                         android:textStyle="bold" />
 
-                    <TextView
-                        android:id="@+id/tvIntakeTempValue"
+                    <LinearLayout
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="6dp"
-                        android:text="— °C"
-                        android:textColor="#111827"
-                        android:textSize="27sp"
-                        android:textStyle="bold" />
+                        android:gravity="baseline"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/tvIntakeTempValue"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="—"
+                            android:textColor="#0F172A"
+                            android:textSize="28sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="4dp"
+                            android:text="°C"
+                            android:textColor="#64748B"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:text="Powietrze za intercoolerem"
-                        android:textColor="#6B7280"
+                        android:layout_marginTop="6dp"
+                        android:text="Za intercoolerem (PID 0F)"
+                        android:textColor="#64748B"
                         android:textSize="12sp" />
                 </LinearLayout>
             </LinearLayout>
