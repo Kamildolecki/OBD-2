@@ -136,7 +136,7 @@ class MainActivity : AppCompatActivity() {
     private var manualDisconnect = false
 
     @Volatile
-    private var isFullDidTestLoggingEnabled = true
+    private var isFullDidTestLoggingEnabled = false
 
     private var pollJob: Job? = null
     private var reconnectJob: Job? = null
@@ -173,26 +173,26 @@ class MainActivity : AppCompatActivity() {
         ChartMetric.values().forEach { put(it, ArrayDeque()) }
     }
 
-    private var lastCoolantC: Int? = null
-    private var lastOilTempC: Int? = null
-    private var lastOilLifePct: Int? = null
-    private var lastEgtC: Int? = null
-    private var lastVoltageV: Double? = null
-    private var minCrankVoltageV: Double? = null
-    private var lastRpm: Double = 0.0
-    private var lastSpeedKmh: Int = 0
-    private var lastMafGs: Double? = null
-    private var lastMapKpa: Int? = null
-    private var lastBaroKpa: Int? = null
-    private var lastSootPercent: Int? = null
-    private var lastDpfDistanceKm: Int? = null
-    private var lastDpfSinceReplaceKm: Int? = null
-    private var lastDpfDiffKpa: Int? = null
-    private var lastDpfDiffPressureKpaDouble: Double? = null
-    private var lastDpfInterruptCount: Int? = null
-    private var lastRailBar: Double? = null
-    private var lastEgrPct: Double? = null
-    private var lastIntakeTempC: Int? = null
+    @Volatile private var lastCoolantC: Int? = null
+    @Volatile private var lastOilTempC: Int? = null
+    @Volatile private var lastOilLifePct: Int? = null
+    @Volatile private var lastEgtC: Int? = null
+    @Volatile private var lastVoltageV: Double? = null
+    @Volatile private var minCrankVoltageV: Double? = null
+    @Volatile private var lastRpm: Double = 0.0
+    @Volatile private var lastSpeedKmh: Int = 0
+    @Volatile private var lastMafGs: Double? = null
+    @Volatile private var lastMapKpa: Int? = null
+    @Volatile private var lastBaroKpa: Int? = null
+    @Volatile private var lastSootPercent: Int? = null
+    @Volatile private var lastDpfDistanceKm: Int? = null
+    @Volatile private var lastDpfSinceReplaceKm: Int? = null
+    @Volatile private var lastDpfDiffKpa: Int? = null
+    @Volatile private var lastDpfDiffPressureKpaDouble: Double? = null
+    @Volatile private var lastDpfInterruptCount: Int? = null
+    @Volatile private var lastRailBar: Double? = null
+    @Volatile private var lastEgrPct: Double? = null
+    @Volatile private var lastIntakeTempC: Int? = null
 
     private val lastActiveDidRaw = mutableMapOf<String, String>()
     private val extraPolledDidKeys = listOf(
@@ -204,18 +204,18 @@ class MainActivity : AppCompatActivity() {
         "did_3203", "did_3204", "did_3205"
     )
 
-    private var lastElmRttMs: Long? = null
-    private var lastElmUpdateMs: Long? = null
-    private var elmOkCount: Int = 0
-    private var elmErrCount: Int = 0
-    private var detectedDtcCodes: List<String> = emptyList()
+    @Volatile private var lastElmRttMs: Long? = null
+    @Volatile private var lastElmUpdateMs: Long? = null
+    @Volatile private var elmOkCount: Int = 0
+    @Volatile private var elmErrCount: Int = 0
+    @Volatile private var detectedDtcCodes: List<String> = emptyList()
 
-    private var isDpfRegenActive = false
-    private var dpfRegenStartMs: Long? = null
-    private var dpfRegenStartTimestamp: String? = null
-    private var dpfRegenStartSoot: Int? = null
-    private var dpfRegenMaxEgt: Int? = null
-    private var dpfRegenDistanceKm: Int? = null
+    @Volatile private var isDpfRegenActive = false
+    @Volatile private var dpfRegenStartMs: Long? = null
+    @Volatile private var dpfRegenStartTimestamp: String? = null
+    @Volatile private var dpfRegenStartSoot: Int? = null
+    @Volatile private var dpfRegenMaxEgt: Int? = null
+    @Volatile private var dpfRegenDistanceKm: Int? = null
 
     private var lastAlertCoolantMs: Long = 0L
     private var lastAlertOilMs: Long = 0L
@@ -1280,9 +1280,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun buildEngineHealthSnapshot(): DiagEngineHealthHelper.EngineHealthSnapshot {
+        val mapVal = lastMapKpa
+        val baroVal = lastBaroKpa
         val boost = when {
-            lastMapKpa != null && lastBaroKpa != null -> (lastMapKpa!! - lastBaroKpa!!) / 100.0
-            lastMapKpa != null -> (lastMapKpa!! - 101) / 100.0
+            mapVal != null && baroVal != null -> (mapVal - baroVal) / 100.0
+            mapVal != null -> (mapVal - 101) / 100.0
             else -> null
         }
         return DiagEngineHealthHelper.EngineHealthSnapshot(
@@ -1290,8 +1292,8 @@ class MainActivity : AppCompatActivity() {
             rpm = lastRpm,
             speedKmh = lastSpeedKmh,
             boostBar = boost,
-            mapKpa = lastMapKpa,
-            baroKpa = lastBaroKpa,
+            mapKpa = mapVal,
+            baroKpa = baroVal,
             mafGs = lastMafGs,
             intakeTempC = lastIntakeTempC,
             railBar = lastRailBar,
@@ -1338,12 +1340,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun buildDpfSnapshot(): DiagDpfSummaryHelper.DpfSnapshot {
-        val elapsedLabel = if (isDpfRegenActive && dpfRegenStartMs != null) {
-            val sec = ((SystemClock.elapsedRealtime() - dpfRegenStartMs!!) / 1000L).coerceAtLeast(0L)
+        val startMs = dpfRegenStartMs
+        val elapsedLabel = if (isDpfRegenActive && startMs != null) {
+            val sec = ((SystemClock.elapsedRealtime() - startMs) / 1000L).coerceAtLeast(0L)
             notifierAndExport.formatTripDuration(sec)
         } else {
             null
         }
+        val diffKpaForSnapshot = lastDpfDiffPressureKpaDouble?.toInt() ?: lastDpfDiffKpa
         val extraInfo = buildList {
             lastDpfSinceReplaceKm?.let { add("Od wymiany DPF (223276): $it km") }
             lastDpfDiffPressureKpaDouble?.let { add("Różnica ciśnień (017A): ${"%.1f".format(Locale.US, it)} kPa") }
@@ -1353,7 +1357,7 @@ class MainActivity : AppCompatActivity() {
         return DiagDpfSummaryHelper.DpfSnapshot(
             sootPct = lastSootPercent,
             distanceSinceRegenKm = lastDpfDistanceKm,
-            diffPressureKpa = lastDpfDiffKpa,
+            diffPressureKpa = diffKpaForSnapshot,
             egtC = lastEgtC,
             regenActive = isDpfRegenActive,
             activeElapsedLabel = elapsedLabel,
@@ -1636,6 +1640,7 @@ class MainActivity : AppCompatActivity() {
             "tvInstantFuel100",
             "tvTripAvgFuel",
             "tvLastTripFuel",
+            "tvDpfSootValue",
             "tvDpfDistanceValue",
             "tvDpfTempValue",
             "tvDpfDiffValue",
@@ -1784,7 +1789,7 @@ class MainActivity : AppCompatActivity() {
                 ThemeMode.AUTO -> "Auto ($dayNightText)"
                 ThemeMode.LIGHT -> "Jasny"
                 ThemeMode.DARK -> "Ciemny"
-            }} · Auto: dzień 06:00–19:00, noc 19:00–06:00"
+            }} · Auto: dzień 06:00–18:59, noc 19:00–05:59"
 
         listOf(
             "btnThemeLight" to ThemeMode.LIGHT,
@@ -1875,8 +1880,8 @@ class MainActivity : AppCompatActivity() {
     private fun formatMetricValue(metric: ChartMetric, value: Float): String {
         val formatted = when (metric.decimals) {
             0 -> value.toInt().toString()
-            1 -> "%.1f".format(value).replace('.', ',')
-            else -> "%.2f".format(value).replace('.', ',')
+            1 -> "%.1f".format(Locale.US, value).replace('.', ',')
+            else -> "%.2f".format(Locale.US, value).replace('.', ',')
         }
         return "$formatted ${metric.unit}"
     }
@@ -2093,7 +2098,7 @@ class MainActivity : AppCompatActivity() {
         v<TextView>("tvAlertOilValue")?.text = "$alertOilC °C"
         v<TextView>("tvAlertEgtValue")?.text = "$alertEgtC °C"
         v<TextView>("tvAlertVoltageValue")?.text =
-            "${"%.1f".format(alertVoltageMin).replace('.', ',')} V"
+            "${"%.1f".format(Locale.US, alertVoltageMin).replace('.', ',')} V"
 
         v<Button>("btnToggleChartStyle")?.apply {
             text = if (chartStyleMode == 0) "Wykresy: Linia" else "Wykresy: Słupek"
@@ -2299,6 +2304,20 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * Wyciąga bajty payloadu po sekwencji [0x62, hi, lo] z odpowiedzi CAN/ISO-TP,
+     * pomijając ewentualne etykiety ramek typu "0:" / "1:" / "009".
+     */
+    private fun extractPayloadAfter62(raw: String, hiByte: Int, loByte: Int): List<Int> {
+        val bytes = extractHexBytesList(raw)
+        for (i in 0 until bytes.size - 2) {
+            if (bytes[i] == 0x62 && bytes[i + 1] == hiByte && bytes[i + 2] == loByte) {
+                return bytes.subList(i + 3, bytes.size)
+            }
+        }
+        return emptyList()
+    }
+
     private fun pollLiveTelemetryOnce() {
         ensureEngineHeaderActive()
         val rtt = obdQueue.executeCycle()
@@ -2323,56 +2342,52 @@ class MainActivity : AppCompatActivity() {
         val intrDidRaw = sendCommandAndRead("223047", 280L)
         val m01DiffRaw = sendCommandAndRead("017A", 340L)
 
-        val bytesFromRaw: (String) -> List<Int> = { r ->
-            Regex("\\b[0-9A-Fa-f]{2}\\b").findAll(r).mapNotNull { it.value.toIntOrNull(16) }.toList()
-        }
-        val payloadAfter62: (String, Int, Int) -> List<Int> = { r, h, l ->
-            val b = bytesFromRaw(r)
-            var found: List<Int> = emptyList()
-            for (i in 0 until b.size - 2) {
-                if (b[i] == 0x62 && b[i + 1] == h && b[i + 2] == l) {
-                    found = b.subList(i + 3, b.size)
-                    break
-                }
-            }
-            found
-        }
-
-        val p3275 = payloadAfter62(dpfBatchRaw, 0x32, 0x75)
+        var nextSootPct = lastSootPercent
+        val p3275 = extractPayloadAfter62(dpfBatchRaw, 0x32, 0x75)
         if (p3275.isNotEmpty()) {
-            lastSootPercent = p3275.last()
+            nextSootPct = p3275.first().coerceIn(0, 100)
         }
 
-        val p3276 = payloadAfter62(dpfBatchRaw, 0x32, 0x76)
+        var nextSinceReplaceKm = lastDpfSinceReplaceKm
+        val p3276 = extractPayloadAfter62(dpfBatchRaw, 0x32, 0x76)
         if (p3276.size >= 3) {
-            lastDpfSinceReplaceKm = ((p3276[0] and 0xFF) shl 16) or ((p3276[1] and 0xFF) shl 8) or (p3276[2] and 0xFF)
+            nextSinceReplaceKm = ((p3276[0] and 0xFF) shl 16) or
+                ((p3276[1] and 0xFF) shl 8) or
+                (p3276[2] and 0xFF)
         }
 
-        val p3277 = payloadAfter62(dpfBatchRaw, 0x32, 0x77)
+        var nextDistanceKm = lastDpfDistanceKm
+        val p3277 = extractPayloadAfter62(dpfBatchRaw, 0x32, 0x77)
         if (p3277.size >= 3) {
-            lastDpfDistanceKm = ((p3277[0] and 0xFF) shl 16) or ((p3277[1] and 0xFF) shl 8) or (p3277[2] and 0xFF)
+            nextDistanceKm = ((p3277[0] and 0xFF) shl 16) or
+                ((p3277[1] and 0xFF) shl 8) or
+                (p3277[2] and 0xFF)
         }
 
-        val p303B = payloadAfter62(egtDidRaw, 0x30, 0x3B)
+        var nextEgtC = lastEgtC
+        val p303B = extractPayloadAfter62(egtDidRaw, 0x30, 0x3B)
         if (p303B.size >= 2) {
             val rawEgtU16 = ((p303B[0] and 0xFF) shl 8) or (p303B[1] and 0xFF)
-            lastEgtC = (rawEgtU16 * 0.1).toInt()
+            nextEgtC = (rawEgtU16 * 0.1).toInt()
         }
 
-        val p3047 = payloadAfter62(intrDidRaw, 0x30, 0x47)
+        var nextInterruptCount = lastDpfInterruptCount
+        val p3047 = extractPayloadAfter62(intrDidRaw, 0x30, 0x47)
         if (p3047.size >= 2) {
-            lastDpfInterruptCount = ((p3047[0] and 0xFF) shl 8) or (p3047[1] and 0xFF)
+            nextInterruptCount = ((p3047[0] and 0xFF) shl 8) or (p3047[1] and 0xFF)
         }
 
-        val b017A = bytesFromRaw(m01DiffRaw)
+        var nextDiffDouble = lastDpfDiffPressureKpaDouble
+        var nextDiffInt = lastDpfDiffKpa
+        val b017A = extractHexBytesList(m01DiffRaw)
         for (i in 0 until b017A.size - 3) {
             if (b017A[i] == 0x41 && b017A[i + 1] == 0x7A) {
                 val hi = b017A[i + 2].toByte().toInt()
                 val lo = b017A[i + 3] and 0xFF
                 val signedDiff = (hi shl 8) or lo
                 val kpaVal = signedDiff * 0.1
-                lastDpfDiffPressureKpaDouble = kpaVal
-                lastDpfDiffKpa = kpaVal.toInt()
+                nextDiffDouble = kpaVal
+                nextDiffInt = kpaVal.toInt()
                 break
             }
         }
@@ -2393,10 +2408,6 @@ class MainActivity : AppCompatActivity() {
             didPairs.add(didHex to obdQueue.responseFor(key))
         }
 
-        val sootPct: Int? = lastSootPercent
-        val egtC: Int? = lastEgtC
-        val diffKpa: Int? = lastDpfDiffKpa
-
         if (voltage != null && voltage > 7.0) {
             minCrankVoltageV = minOf(minCrankVoltageV ?: voltage, voltage)
         }
@@ -2410,20 +2421,25 @@ class MainActivity : AppCompatActivity() {
         lastIntakeTempC = intakeC
         lastRailBar = railBar
         lastEgrPct = egrPct
-        lastSootPercent = sootPct
-        lastEgtC = egtC
+        lastSootPercent = nextSootPct
+        lastDpfSinceReplaceKm = nextSinceReplaceKm
+        lastDpfDistanceKm = nextDistanceKm
+        lastDpfInterruptCount = nextInterruptCount
+        lastDpfDiffPressureKpaDouble = nextDiffDouble
+        lastDpfDiffKpa = nextDiffInt
+        lastEgtC = nextEgtC
         lastOilTempC = oilTemp
         lastVoltageV = voltage
 
         val nowMs = SystemClock.elapsedRealtime()
-        processDpfRegenState(sootPct = sootPct, egtC = egtC, nowMs = nowMs)
+        processDpfRegenState(sootPct = nextSootPct, egtC = nextEgtC, nowMs = nowMs)
 
         uiScope.launch(Dispatchers.Main) {
             dpfController.updateLiveTelemetry(
-                sootPercent = sootPct,
-                distanceSinceRegenKm = lastDpfDistanceKm,
-                egtTempC = egtC,
-                diffPressureKpa = lastDpfDiffPressureKpaDouble ?: diffKpa?.toDouble(),
+                sootPercent = nextSootPct,
+                distanceSinceRegenKm = nextDistanceKm,
+                egtTempC = nextEgtC,
+                diffPressureKpa = nextDiffDouble ?: nextDiffInt?.toDouble(),
                 regenActive = isDpfRegenActive
             )
             logDidChanges(didPairs)
@@ -2440,9 +2456,11 @@ class MainActivity : AppCompatActivity() {
                 egrPct = egrPct,
                 voltage = voltage,
                 oilC = oilTemp,
-                sootPct = sootPct,
-                diffKpa = diffKpa,
-                egtC = egtC,
+                sootPct = nextSootPct,
+                distanceKm = nextDistanceKm,
+                diffKpaDouble = nextDiffDouble,
+                diffKpa = nextDiffInt,
+                egtC = nextEgtC,
                 nowMs = nowMs
             )
         }
@@ -2619,6 +2637,8 @@ class MainActivity : AppCompatActivity() {
         voltage: Double?,
         oilC: Int?,
         sootPct: Int?,
+        distanceKm: Int?,
+        diffKpaDouble: Double?,
         diffKpa: Int?,
         egtC: Int?,
         nowMs: Long
@@ -2627,7 +2647,7 @@ class MainActivity : AppCompatActivity() {
 
         v<TextView>("tvRpmValue")?.text = rpm.toInt().toString()
         v<TextView>("tvRpmSub")?.text =
-            "OBR./MIN ×1000: ${"%.1f".format(rpm / 1000.0).replace('.', ',')}"
+            "OBR./MIN ×1000: ${"%.1f".format(Locale.US, rpm / 1000.0).replace('.', ',')}"
         updateGaugeVisual(
             gaugeView = v<View>("gaugeRpm"),
             value = rpm.toFloat(),
@@ -2661,12 +2681,12 @@ class MainActivity : AppCompatActivity() {
             else -> null
         }
         v<TextView>("tvTurboValue")?.text =
-            boostBar?.let { "${"%.2f".format(it).replace('.', ',')} bar" } ?: "— bar"
+            boostBar?.let { "${"%.2f".format(Locale.US, it).replace('.', ',')} bar" } ?: "— bar"
         v<TextView>("tvMapBaroSub")?.text =
             "MAP: ${mapKpa?.let { "$it kPa" } ?: "— kPa"} · baro: ${baroKpa?.let { "$it kPa" } ?: "— kPa"}"
 
         v<TextView>("tvVoltageValue")?.text =
-            voltage?.let { "${"%.1f".format(it).replace('.', ',')} V" } ?: "— V"
+            voltage?.let { "${"%.1f".format(Locale.US, it).replace('.', ',')} V" } ?: "— V"
 
         v<TextView>("tvOilTempValue")?.text = oilC?.let { "$it °C" } ?: "— °C"
         v<View>("cardOilTemp")?.let {
@@ -2681,7 +2701,7 @@ class MainActivity : AppCompatActivity() {
         if (fuelPct != null) {
             val liters = (fuelPct / 100.0) * 70.0
             v<TextView>("tvFuelTankValue")?.text =
-                "${"%.1f".format(liters).replace('.', ',')} l (${fuelPct.toInt()}%)"
+                "${"%.1f".format(Locale.US, liters).replace('.', ',')} l (${fuelPct.toInt()}%)"
         } else {
             v<TextView>("tvFuelTankValue")?.text = "— l (—%)"
         }
@@ -2692,12 +2712,14 @@ class MainActivity : AppCompatActivity() {
         tripController.updateFuelUi(rpm = rpm, speedKmh = speedKmh, mafGs = mafGs)
         tripController.updateTripUi()
 
+        // Spójna aktualizacja kafelków DPF z tych samych wartości co dpfController
+        val effectiveDiffInt = diffKpaDouble?.toInt() ?: diffKpa
         v<TextView>("tvDpfSootValue")?.text = sootPct?.let { "$it%" } ?: "— %"
         val dpfAdvice = dpfSummaryHelper.evaluateAssistant(
             DiagDpfSummaryHelper.DpfSnapshot(
                 sootPct = sootPct,
-                distanceSinceRegenKm = lastDpfDistanceKm,
-                diffPressureKpa = diffKpa,
+                distanceSinceRegenKm = distanceKm,
+                diffPressureKpa = effectiveDiffInt,
                 egtC = egtC,
                 regenActive = isDpfRegenActive,
                 activeElapsedLabel = null,
@@ -2716,14 +2738,15 @@ class MainActivity : AppCompatActivity() {
             styleDpfBigBar(dark)
             barView.max = 100
             barView.progress = (sootPct ?: 0).coerceIn(0, 100)
+            barView.invalidate()
         } else {
             invokeViewMethod(barView, "setProgress", (sootPct ?: 0).toFloat())
             invokeViewMethod(barView, "setPercent", sootPct ?: 0)
         }
-        v<TextView>("tvDpfDistanceValue")?.text = lastDpfDistanceKm?.let { "$it km" } ?: "— km"
+        v<TextView>("tvDpfDistanceValue")?.text = distanceKm?.let { "$it km" } ?: "— km"
         v<TextView>("tvDpfTempValue")?.text = egtC?.let { "$it °C" } ?: "— °C"
         v<TextView>("tvDpfDiffValue")?.text =
-            lastDpfDiffPressureKpaDouble?.let { "${"%.1f".format(Locale.US, it).replace('.', ',')} kPa" }
+            diffKpaDouble?.let { "${"%.1f".format(Locale.US, it).replace('.', ',')} kPa" }
                 ?: diffKpa?.let { "$it kPa" }
                 ?: "— kPa"
         updateDpfUi()
@@ -2733,7 +2756,7 @@ class MainActivity : AppCompatActivity() {
         v<TextView>("tvEgrAndIat")?.text =
             "♻️ EGR: ${egrPct?.let { "${it.toInt()}%" } ?: "—%"} · Temp. dolotu (IAT): ${intakeC?.let { "$it °C" } ?: "— °C"}"
         v<TextView>("tvMinCrankVoltage")?.text =
-            "🔋 Min. napięcie rozruchu: ${minCrankVoltageV?.let { "${"%.1f".format(it).replace('.', ',')} V" } ?: "— V"}"
+            "🔋 Min. napięcie rozruchu: ${minCrankVoltageV?.let { "${"%.1f".format(Locale.US, it).replace('.', ',')} V" } ?: "— V"}"
         v<TextView>("tvElmPerfStats")?.text =
             "⚡ ELM327 RTT: ${lastElmRttMs?.let { "$it ms" } ?: "— ms"} · OK: $elmOkCount / Błędy: $elmErrCount"
 
@@ -2762,7 +2785,7 @@ class MainActivity : AppCompatActivity() {
                 "extra_rail" to (railBar?.let { "${it.toInt()} bar" } ?: "— bar"),
                 "extra_fuel_inst" to (v<TextView>("tvInstantFuel100")?.text?.toString()?.let { "$it l/100km" } ?: "— l/100km"),
                 "extra_egr" to (egrPct?.let { "${it.toInt()}%" } ?: "— %"),
-                "extra_maf" to (mafGs?.let { "${"%.1f".format(it).replace('.', ',')} g/s" } ?: "— g/s")
+                "extra_maf" to (mafGs?.let { "${"%.1f".format(Locale.US, it).replace('.', ',')} g/s" } ?: "— g/s")
             )
         )
 
@@ -2950,8 +2973,8 @@ class MainActivity : AppCompatActivity() {
             lastAlertVoltMs = nowMs
             soundController.play(SoundEvent.HIGH_THRESHOLD)
             appendLog(
-                "ALERT: Niskie napięcie ${"%.1f".format(voltage).replace('.', ',')} V " +
-                    "(< ${"%.1f".format(alertVoltageMin).replace('.', ',')} V)."
+                "ALERT: Niskie napięcie ${"%.1f".format(Locale.US, voltage).replace('.', ',')} V " +
+                    "(< ${"%.1f".format(Locale.US, alertVoltageMin).replace('.', ',')} V)."
             )
         }
     }
