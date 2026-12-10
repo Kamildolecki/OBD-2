@@ -444,6 +444,11 @@ class MainActivity : AppCompatActivity() {
             DiagObdQueue.ObdTask("rail", "0123", 260L, DiagObdQueue.Priority.MEDIUM, 3),
             DiagObdQueue.ObdTask("egr", "012C", 260L, DiagObdQueue.Priority.MEDIUM, 3),
 
+            DiagObdQueue.ObdTask("dpf_soot", "223275", 260L, DiagObdQueue.Priority.MEDIUM, 3),
+            DiagObdQueue.ObdTask("dpf_dist_regen", "223277", 260L, DiagObdQueue.Priority.MEDIUM, 3),
+            DiagObdQueue.ObdTask("dpf_egt", "22303B", 260L, DiagObdQueue.Priority.MEDIUM, 3),
+            DiagObdQueue.ObdTask("dpf_diff_017a", "017A", 320L, DiagObdQueue.Priority.MEDIUM, 3),
+
             DiagObdQueue.ObdTask("did_1154", "221154", 260L, DiagObdQueue.Priority.MEDIUM, 2),
             DiagObdQueue.ObdTask("did_1155", "221155", 260L, DiagObdQueue.Priority.MEDIUM, 2),
             DiagObdQueue.ObdTask("did_1130", "221130", 260L, DiagObdQueue.Priority.MEDIUM, 3),
@@ -457,7 +462,9 @@ class MainActivity : AppCompatActivity() {
             DiagObdQueue.ObdTask("did_3201", "223201", 260L, DiagObdQueue.Priority.LOW, 8),
             DiagObdQueue.ObdTask("did_3202", "223202", 260L, DiagObdQueue.Priority.LOW, 8),
             DiagObdQueue.ObdTask("did_3210", "223210", 260L, DiagObdQueue.Priority.LOW, 8),
-            DiagObdQueue.ObdTask("did_3220", "223220", 260L, DiagObdQueue.Priority.LOW, 8)
+            DiagObdQueue.ObdTask("did_3220", "223220", 260L, DiagObdQueue.Priority.LOW, 8),
+            DiagObdQueue.ObdTask("dpf_since_replace", "223276", 260L, DiagObdQueue.Priority.LOW, 10),
+            DiagObdQueue.ObdTask("dpf_interrupted", "223047", 260L, DiagObdQueue.Priority.LOW, 10)
         )
         extraPolledDidKeys.forEach { key ->
             val cmd = "22" + key.removePrefix("did_")
@@ -1457,9 +1464,11 @@ class MainActivity : AppCompatActivity() {
         bar.progressBackgroundTintList = null
         bar.background = null
         bar.progressDrawable = layer
-        val cur = bar.progress
-        bar.progress = 0
+        val cur = bar.progress.coerceIn(0, 100)
+        bar.max = 100
         bar.progress = cur
+        layer.level = cur * 100
+        clipFg.level = cur * 100
         bar.requestLayout()
     }
 
@@ -1499,9 +1508,11 @@ class MainActivity : AppCompatActivity() {
         bar.progressBackgroundTintList = null
         bar.background = null
         bar.progressDrawable = layerDrawable
-        val currentProgress = bar.progress
-        bar.progress = 0
+        val currentProgress = bar.progress.coerceIn(0, 100)
+        bar.max = 100
         bar.progress = currentProgress
+        layerDrawable.level = currentProgress * 100
+        clipProgress.level = currentProgress * 100
         bar.requestLayout()
     }
 
@@ -2304,15 +2315,41 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /**
-     * Wyciąga bajty payloadu po sekwencji [0x62, hi, lo] z odpowiedzi CAN/ISO-TP,
-     * pomijając ewentualne etykiety ramek typu "0:" / "1:" / "009".
-     */
-    private fun extractPayloadAfter62(raw: String, hiByte: Int, loByte: Int): List<Int> {
-        val bytes = extractHexBytesList(raw)
-        for (i in 0 until bytes.size - 2) {
-            if (bytes[i] == 0x62 && bytes[i + 1] == hiByte && bytes[i + 2] == loByte) {
-                return bytes.subList(i + 3, bytes.size)
+    private fun extractIsoTpDataBytes(raw: String, serviceHex: String, pidOrDidHex: String): List<Int> {
+        val lines = raw.replace("\r", "\n").split("\n")
+        val collected = ArrayList<Int>()
+        for (line in lines) {
+            val trimmed = line.trim()
+            if (trimmed.isEmpty()) continue
+            val withoutFramePrefix = trimmed
+                .replace(Regex("^\\s*[0-9A-Fa-f]{1,3}\\s*:\\s*"), "")
+                .replace(Regex("^\\s*[0-9A-Fa-f]{3}(?=\\s+[0-9A-Fa-f]{2})"), "")
+            val hexTokens = Regex("\\b[0-9A-Fa-f]{2}\\b").findAll(withoutFramePrefix)
+                .mapNotNull { it.value.toIntOrNull(16) }
+                .toList()
+            collected.addAll(hexTokens)
+        }
+
+        val svc = serviceHex.uppercase(Locale.US).toInt(16)
+        val targetBytes = mutableListOf<Int>()
+        var i = 0
+        while (i < pidOrDidHex.length - 1) {
+            targetBytes.add(pidOrDidHex.substring(i, i + 2).toInt(16))
+            i += 2
+        }
+
+        for (idx in 0..(collected.size - 1 - targetBytes.size)) {
+            if (collected[idx] == svc) {
+                var match = true
+                for (j in targetBytes.indices) {
+                    if (collected[idx + 1 + j] != targetBytes[j]) {
+                        match = false
+                        break
+                    }
+                }
+                if (match) {
+                    return collected.subList(idx + 1 + targetBytes.size, collected.size)
+                }
             }
         }
         return emptyList()
@@ -2337,19 +2374,21 @@ class MainActivity : AppCompatActivity() {
         val voltage = parseVoltageResponse(obdQueue.responseFor("voltage")) ?: lastVoltageV
         val oilTemp = parsePid0105Temp(obdQueue.responseFor("oil")) ?: lastOilTempC
 
-        val dpfBatchRaw = sendCommandAndRead("22327532763277", 360L)
-        val egtDidRaw = sendCommandAndRead("22303B", 280L)
-        val intrDidRaw = sendCommandAndRead("223047", 280L)
-        val m01DiffRaw = sendCommandAndRead("017A", 340L)
+        val sootRaw = obdQueue.responseFor("dpf_soot")
+        val sinceReplaceRaw = obdQueue.responseFor("dpf_since_replace")
+        val distRegenRaw = obdQueue.responseFor("dpf_dist_regen")
+        val egtDidRaw = obdQueue.responseFor("dpf_egt")
+        val intrDidRaw = obdQueue.responseFor("dpf_interrupted")
+        val m01DiffRaw = obdQueue.responseFor("dpf_diff_017a")
 
         var nextSootPct = lastSootPercent
-        val p3275 = extractPayloadAfter62(dpfBatchRaw, 0x32, 0x75)
+        val p3275 = extractIsoTpDataBytes(sootRaw, "62", "3275")
         if (p3275.isNotEmpty()) {
             nextSootPct = p3275.first().coerceIn(0, 100)
         }
 
         var nextSinceReplaceKm = lastDpfSinceReplaceKm
-        val p3276 = extractPayloadAfter62(dpfBatchRaw, 0x32, 0x76)
+        val p3276 = extractIsoTpDataBytes(sinceReplaceRaw, "62", "3276")
         if (p3276.size >= 3) {
             nextSinceReplaceKm = ((p3276[0] and 0xFF) shl 16) or
                 ((p3276[1] and 0xFF) shl 8) or
@@ -2357,7 +2396,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         var nextDistanceKm = lastDpfDistanceKm
-        val p3277 = extractPayloadAfter62(dpfBatchRaw, 0x32, 0x77)
+        val p3277 = extractIsoTpDataBytes(distRegenRaw, "62", "3277")
         if (p3277.size >= 3) {
             nextDistanceKm = ((p3277[0] and 0xFF) shl 16) or
                 ((p3277[1] and 0xFF) shl 8) or
@@ -2365,34 +2404,37 @@ class MainActivity : AppCompatActivity() {
         }
 
         var nextEgtC = lastEgtC
-        val p303B = extractPayloadAfter62(egtDidRaw, 0x30, 0x3B)
+        val p303B = extractIsoTpDataBytes(egtDidRaw, "62", "303B")
         if (p303B.size >= 2) {
             val rawEgtU16 = ((p303B[0] and 0xFF) shl 8) or (p303B[1] and 0xFF)
             nextEgtC = (rawEgtU16 * 0.1).toInt()
         }
 
         var nextInterruptCount = lastDpfInterruptCount
-        val p3047 = extractPayloadAfter62(intrDidRaw, 0x30, 0x47)
+        val p3047 = extractIsoTpDataBytes(intrDidRaw, "62", "3047")
         if (p3047.size >= 2) {
             nextInterruptCount = ((p3047[0] and 0xFF) shl 8) or (p3047[1] and 0xFF)
         }
 
         var nextDiffDouble = lastDpfDiffPressureKpaDouble
         var nextDiffInt = lastDpfDiffKpa
-        val b017A = extractHexBytesList(m01DiffRaw)
-        for (i in 0 until b017A.size - 3) {
-            if (b017A[i] == 0x41 && b017A[i + 1] == 0x7A) {
-                val hi = b017A[i + 2].toByte().toInt()
-                val lo = b017A[i + 3] and 0xFF
-                val signedDiff = (hi shl 8) or lo
-                val kpaVal = signedDiff * 0.1
-                nextDiffDouble = kpaVal
-                nextDiffInt = kpaVal.toInt()
-                break
-            }
+        val b017A = extractIsoTpDataBytes(m01DiffRaw, "41", "7A")
+        if (b017A.size >= 3) {
+            val hi = b017A[1].toByte().toInt()
+            val lo = b017A[2] and 0xFF
+            val signedDiff = (hi shl 8) or lo
+            val kpaVal = signedDiff * 0.1
+            nextDiffDouble = kpaVal
+            nextDiffInt = kpaVal.toInt()
         }
 
         val didPairs = mutableListOf(
+            "223275" to sootRaw,
+            "223276" to sinceReplaceRaw,
+            "223277" to distRegenRaw,
+            "22303B" to egtDidRaw,
+            "223047" to intrDidRaw,
+            "017A" to m01DiffRaw,
             "221154" to obdQueue.responseFor("did_1154"),
             "221155" to obdQueue.responseFor("did_1155"),
             "221130" to obdQueue.responseFor("did_1130"),
@@ -2712,8 +2754,8 @@ class MainActivity : AppCompatActivity() {
         tripController.updateFuelUi(rpm = rpm, speedKmh = speedKmh, mafGs = mafGs)
         tripController.updateTripUi()
 
-        // Spójna aktualizacja kafelków DPF z tych samych wartości co dpfController
         val effectiveDiffInt = diffKpaDouble?.toInt() ?: diffKpa
+        val clampedSoot = (sootPct ?: 0).coerceIn(0, 100)
         v<TextView>("tvDpfSootValue")?.text = sootPct?.let { "$it%" } ?: "— %"
         val dpfAdvice = dpfSummaryHelper.evaluateAssistant(
             DiagDpfSummaryHelper.DpfSnapshot(
@@ -2737,11 +2779,12 @@ class MainActivity : AppCompatActivity() {
         if (barView is ProgressBar) {
             styleDpfBigBar(dark)
             barView.max = 100
-            barView.progress = (sootPct ?: 0).coerceIn(0, 100)
+            barView.progress = clampedSoot
+            barView.progressDrawable?.mutate()?.level = clampedSoot * 100
             barView.invalidate()
         } else {
-            invokeViewMethod(barView, "setProgress", (sootPct ?: 0).toFloat())
-            invokeViewMethod(barView, "setPercent", sootPct ?: 0)
+            invokeViewMethod(barView, "setProgress", clampedSoot.toFloat())
+            invokeViewMethod(barView, "setPercent", clampedSoot)
         }
         v<TextView>("tvDpfDistanceValue")?.text = distanceKm?.let { "$it km" } ?: "— km"
         v<TextView>("tvDpfTempValue")?.text = egtC?.let { "$it °C" } ?: "— °C"
