@@ -3560,7 +3560,7 @@ class MainActivity : AppCompatActivity() {
         val effectiveVoltageThreshold = if (engineRunning) {
             alertVoltageMin.coerceIn(12.5, 14.5)
         } else {
-            11.6
+            11.5
         }
 
         if (voltage != null &&
@@ -3674,13 +3674,16 @@ class MainActivity : AppCompatActivity() {
                     .joinToString("\n")
                     .ifEmpty { "NO DATA" }
 
-                if (cleaned.contains("STOPPED", ignoreCase = true)) {
+                val isTruncatedEd = cleaned.trim().equals("ED", ignoreCase = true)
+
+                if (cleaned.contains("STOPPED", ignoreCase = true) || isTruncatedEd) {
                     drainInputBuffer(inp, settleMs = 80L)
                 }
 
                 if (cleaned.contains("ERROR", true) ||
                     cleaned.contains("UNABLE", true) ||
-                    cleaned.contains("STOPPED", true)
+                    cleaned.contains("STOPPED", true) ||
+                    isTruncatedEd
                 ) {
                     elmErrCount++
                 } else {
