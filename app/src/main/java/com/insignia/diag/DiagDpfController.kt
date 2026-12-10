@@ -1,5 +1,6 @@
 package com.insignia.diag
 
+import android.app.Activity
 import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Color
@@ -44,8 +45,6 @@ internal class DiagDpfController(
     private var currentDistanceKm: Int? = null
     private var currentEgtC: Int? = null
     private var currentDiffPressureKpa: Double? = null
-    private var smoothedDiffKpa: Double? = null
-    private var smoothedEgtC: Double? = null
     private var currentRegenActive: Boolean = false
 
     private lateinit var tvDpfStatsSummary: TextView
@@ -54,7 +53,8 @@ internal class DiagDpfController(
     private inline fun <reified T : View> findView(resName: String): T? {
         val id = context.resources.getIdentifier(resName, "id", context.packageName)
         if (id == 0) return null
-        val root = (context as? MainActivity)?.findViewById<View>(android.R.id.content)
+        val act = context as? Activity
+        val root = act?.findViewById<View>(android.R.id.content)
         return root?.findViewById(id) as? T
     }
 
@@ -138,20 +138,10 @@ internal class DiagDpfController(
             currentDistanceKm = distanceSinceRegenKm
         }
         if (egtTempC != null && egtTempC in -40..950) {
-            smoothedEgtC = if (smoothedEgtC == null) {
-                egtTempC.toDouble()
-            } else {
-                smoothedEgtC!! + 0.35 * (egtTempC.toDouble() - smoothedEgtC!!)
-            }
-            currentEgtC = smoothedEgtC?.toInt()
+            currentEgtC = egtTempC
         }
         if (diffPressureKpa != null && diffPressureKpa in -20.0..120.0) {
-            smoothedDiffKpa = if (smoothedDiffKpa == null) {
-                diffPressureKpa
-            } else {
-                smoothedDiffKpa!! + 0.30 * (diffPressureKpa - smoothedDiffKpa!!)
-            }
-            currentDiffPressureKpa = smoothedDiffKpa
+            currentDiffPressureKpa = diffPressureKpa
         }
         currentRegenActive = regenActive
         applyLiveCards()
