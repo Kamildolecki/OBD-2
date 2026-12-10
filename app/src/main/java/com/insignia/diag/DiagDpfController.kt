@@ -4,8 +4,8 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Color
 import android.graphics.Typeface
-import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.ClipDrawable
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.view.Gravity
@@ -32,6 +32,8 @@ internal class DiagDpfController(
     companion object {
         private const val PREF_DPF_HISTORY = "dpf_regen_history_20"
         private const val MAX_HISTORY_ITEMS = 20
+        private const val DPF_WARN_PERCENT = 70
+        private const val DPF_CRITICAL_PERCENT = 85
     }
 
     private val history = mutableListOf<DpfRegenRecord>()
@@ -56,9 +58,17 @@ internal class DiagDpfController(
         return root?.findViewById(id) as? T
     }
 
-    private fun ensureDpfBarDrawable(bar: ProgressBar, dark: Boolean) {
+    private fun resolveDpfBarColor(pct: Int, dark: Boolean, regenActive: Boolean): Int = when {
+        regenActive -> Color.parseColor("#F59E0B")
+        pct >= DPF_CRITICAL_PERCENT -> Color.parseColor("#DC2626")
+        pct >= DPF_WARN_PERCENT -> Color.parseColor("#EA580C")
+        dark -> Color.parseColor("#22C55E")
+        else -> Color.parseColor("#16A34A")
+    }
+
+    private fun ensureDpfBarDrawable(bar: ProgressBar, dark: Boolean, fillColor: Int) {
         val density = context.resources.displayMetrics.density
-        val targetHeightPx = (24f * density).toInt().coerceAtLeast(20)
+        val targetHeightPx = (24f * density).toInt().coerceAtLeast(22)
         val lp = bar.layoutParams
         if (lp != null && lp.height != targetHeightPx) {
             lp.height = targetHeightPx
@@ -66,7 +76,6 @@ internal class DiagDpfController(
         }
         val radiusPx = targetHeightPx / 2f
         val trackColor = Color.parseColor(if (dark) "#1E293B" else "#E2E8F0")
-        val fillColor = Color.parseColor(if (dark) "#38BDF8" else "#2563EB")
         val borderColor = Color.parseColor(if (dark) "#475569" else "#94A3B8")
 
         val bg = GradientDrawable().apply {
@@ -91,11 +100,19 @@ internal class DiagDpfController(
         bar.progressDrawable = layer
     }
 
-    private fun setBarPercent(bar: ProgressBar, pct: Int, dark: Boolean) {
+    private fun setBarPercent(bar: ProgressBar, pct: Int, dark: Boolean, regenActive: Boolean) {
         val clamped = pct.coerceIn(0, 100)
+        val fillColor = resolveDpfBarColor(clamped, dark, regenActive)
+
         if (bar.progressDrawable !is LayerDrawable) {
-            ensureDpfBarDrawable(bar, dark)
+            ensureDpfBarDrawable(bar, dark, fillColor)
+        } else {
+            val layer = bar.progressDrawable as LayerDrawable
+            val clip = layer.findDrawableByLayerId(android.R.id.progress) as? ClipDrawable
+            val fg = clip?.drawable as? GradientDrawable
+            fg?.setColor(fillColor)
         }
+
         bar.max = 100
         bar.progress = clamped
         val drawable = bar.progressDrawable?.mutate() ?: return
@@ -105,6 +122,7 @@ internal class DiagDpfController(
         } else {
             drawable.level = clamped * 100
         }
+        bar.requestLayout()
         bar.invalidate()
     }
 
@@ -149,9 +167,22 @@ internal class DiagDpfController(
             setTextColor(valueColor)
         }
 
-        findView<ProgressBar>("dpfBigBar")?.apply {
-            setBarPercent(this, pct, dark)
+        findView<View>("dpfBigBar")?.let { barView ->
+            when (barView) {
+                is DpfBarView -> barView.setDpfPercent(
+                    value = pct,
+                    threshold = DPF_CRITICAL_PERCENT,
+                    isRegenActive = currentRegenActive
+                )
+                is ProgressBar -> setBarPercent(barView, pct, dark, currentRegenActive)
+            }
         }
+
+        findView<DpfBarView>("dpfBarView")?.setDpfPercent(
+            value = pct,
+            threshold = DPF_CRITICAL_PERCENT,
+            isRegenActive = currentRegenActive
+        )
 
         findView<TextView>("tvDpfDistanceValue")?.apply {
             text = currentDistanceKm?.let { "$it km" } ?: "— km"
@@ -174,7 +205,8 @@ internal class DiagDpfController(
             text = when {
                 currentRegenActive -> "🔥 Wypalanie w toku — nie gaś silnika"
                 currentSootPercent == null && currentEgtC == null -> "Oczekiwanie na odczyt"
-                (currentSootPercent ?: 0) >= 85 -> "⚠️ Wysoki poziom sadzy — planowane wypalanie"
+                (currentSootPercent ?: 0) >= DPF_CRITICAL_PERCENT -> "⚠️ Wysoki poziom sadzy — planowane wypalanie"
+                (currentSootPercent ?: 0) >= DPF_WARN_PERCENT -> "🟠 Zbliża się wypalanie DPF"
                 else -> "Stan prawidłowy"
             }
         }
