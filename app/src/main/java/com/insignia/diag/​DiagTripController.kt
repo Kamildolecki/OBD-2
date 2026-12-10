@@ -6,7 +6,6 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.os.SystemClock
 import android.view.Gravity
-import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.LinearLayout
@@ -380,17 +379,19 @@ internal class DiagTripController(
         }.getOrNull()
         if (fromBinding != null) return fromBinding
 
-        if (fallbackTripHistoryList == null) {
-            val density = context.resources.displayMetrics.density
-            fallbackTripHistoryList = LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { topMargin = (8 * density).toInt() }
-            }
-            binding.layoutTripHistoryContainer.addView(fallbackTripHistoryList)
+        val existingFallback = fallbackTripHistoryList
+        if (existingFallback != null) return existingFallback
+
+        val density = context.resources.displayMetrics.density
+        val created = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = (8 * density).toInt() }
         }
-        return fallbackTripHistoryList!!
+        binding.layoutTripHistoryContainer.addView(created)
+        fallbackTripHistoryList = created
+        return created
     }
 }
