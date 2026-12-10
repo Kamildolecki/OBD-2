@@ -57,6 +57,8 @@ class Elm327Manager(private val bluetoothAdapter: BluetoothAdapter?) {
                 socket = tmpSocket
                 inputStream = tmpSocket.inputStream
                 outputStream = tmpSocket.outputStream
+                // Wyczyść ewentualny śmieć powitalny tuż po zestawieniu SPP
+                drainStaleBytes(tmpSocket.inputStream, settleMs = 120L)
                 Result.success("Połączono z ${device.name ?: device.address}")
             } catch (e: Exception) {
                 closeSocketInternal()
@@ -78,17 +80,25 @@ class Elm327Manager(private val bluetoothAdapter: BluetoothAdapter?) {
                     )
                 }
 
-                try {
-                    // Opróżnij wyłącznie już gotowe, zaległe bajty przed wysłaniem komendy
-                    drainStaleBytes(inp)
+                val normalizedCmd = command.trim().uppercase()
+                if (normalizedCmd.isEmpty()) {
+                    return@withLock Result.failure(IllegalArgumentException("Pusta komenda OBD"))
+                }
 
-                    val cmd = command.trim() + "\r"
-                    out.write(cmd.toByteArray(Charsets.US_ASCII))
+                try {
+                    // 1. Opróżnij zaległe bajty przed wysłaniem nowej komendy
+                    drainStaleBytes(inp, settleMs = 0L)
+
+                    // 2. Wyślij komendę z CR
+                    val payload = (normalizedCmd + "\r").toByteArray(Charsets.US_ASCII)
+                    out.write(payload)
                     out.flush()
 
+                    // 3. Czytaj aż do znaku zachęty '>' lub upływu limitu czasu
                     val sb = StringBuilder()
-                    val deadline = System.currentTimeMillis() + timeoutMs
+                    val deadline = System.currentTimeMillis() + timeoutMs.coerceAtLeast(100L)
                     val buffer = ByteArray(256)
+                    var promptReached = false
 
                     while (System.currentTimeMillis() < deadline) {
                         val available = inp.available()
@@ -103,34 +113,76 @@ class Elm327Manager(private val bluetoothAdapter: BluetoothAdapter?) {
                             }
                             if (read > 0) {
                                 val chunk = String(buffer, 0, read, Charsets.US_ASCII)
-                                sb.append(chunk)
-                                // ELM327 kończy odpowiedź znakiem zachęty '>'
-                                if (chunk.contains('>')) {
+                                val promptIdx = chunk.indexOf('>')
+                                if (promptIdx >= 0) {
+                                    sb.append(chunk.substring(0, promptIdx))
+                                    promptReached = true
+                                    // Zjedz ewentualny ogon bezpośrednio po '>' w tym samym pakiecie
+                                    drainStaleBytes(inp, settleMs = 40L)
                                     break
+                                } else {
+                                    sb.append(chunk)
                                 }
                             }
                         } else {
-                            delay(20L)
+                            delay(15L)
                         }
                     }
 
-                    val cleaned = sb.toString()
-                        .replace(">", "")
-                        .replace("\r", "\n")
-                        .lines()
-                        .map { it.trim() }
-                        .filter { it.isNotEmpty() }
-                        .joinToString("\n")
+                    // Jeśli nie dotarł znak '>', zdrainuj spóźnione bajty, żeby nie przesunęły się na następną komendę
+                    if (!promptReached) {
+                        drainStaleBytes(inp, settleMs = 150L)
+                    }
+
+                    val cleaned = sanitizeResponse(sb.toString(), normalizedCmd)
+
+                    if (cleaned.contains("STOPPED", ignoreCase = true)) {
+                        drainStaleBytes(inp, settleMs = 120L)
+                    }
+
+                    if (!promptReached && cleaned.isEmpty()) {
+                        return@withLock Result.failure(
+                            IOException("Timeout oczekiwania na odpowiedź ELM327 dla '$normalizedCmd'")
+                        )
+                    }
 
                     Result.success(if (cleaned.isEmpty()) "(brak odpowiedzi)" else cleaned)
                 } catch (e: IOException) {
                     closeSocketInternal()
                     Result.failure(e)
                 } catch (e: Exception) {
+                    runCatching { drainStaleBytes(inp, settleMs = 120L) }
                     Result.failure(e)
                 }
             }
         }
+
+    private fun sanitizeResponse(raw: String, sentCommand: String): String {
+        val compactCmd = sentCommand.replace(" ", "")
+        return raw
+            .replace("\u0000", "")
+            .replace(">", "")
+            .replace("\r", "\n")
+            .lines()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .map { line ->
+                // Usuń ewentualne echo komendy na początku linii
+                var l = line
+                if (l.equals(sentCommand, ignoreCase = true) || l.equals(compactCmd, ignoreCase = true)) {
+                    ""
+                } else {
+                    if (l.startsWith(sentCommand, ignoreCase = true)) {
+                        l = l.substring(sentCommand.length).trim()
+                    } else if (l.startsWith(compactCmd, ignoreCase = true)) {
+                        l = l.substring(compactCmd.length).trim()
+                    }
+                    l
+                }
+            }
+            .filter { it.isNotEmpty() }
+            .joinToString("\n")
+    }
 
     suspend fun disconnect() {
         withContext(Dispatchers.IO) {
@@ -140,13 +192,32 @@ class Elm327Manager(private val bluetoothAdapter: BluetoothAdapter?) {
         }
     }
 
-    private fun drainStaleBytes(inp: InputStream) {
-        val scratch = ByteArray(128)
-        var maxReads = 16
+    private suspend fun drainStaleBytes(inp: InputStream, settleMs: Long) {
+        if (settleMs > 0L) {
+            val endAt = System.currentTimeMillis() + settleMs
+            while (System.currentTimeMillis() < endAt) {
+                drainAvailableNow(inp)
+                delay(15L)
+            }
+        }
+        drainAvailableNow(inp)
+    }
+
+    private fun drainAvailableNow(inp: InputStream) {
+        val scratch = ByteArray(256)
+        var maxReads = 32
         while (maxReads-- > 0) {
-            val available = inp.available()
+            val available = try {
+                inp.available()
+            } catch (_: Exception) {
+                0
+            }
             if (available <= 0) break
-            val read = inp.read(scratch, 0, minOf(available, scratch.size))
+            val read = try {
+                inp.read(scratch, 0, minOf(available, scratch.size))
+            } catch (_: Exception) {
+                -1
+            }
             if (read <= 0) break
         }
     }
