@@ -49,10 +49,12 @@ object DiagObdLogCsvExporter {
     }
 
     fun shareCsvContent(context: Context, file: File) {
+        if (!file.exists()) return
+        val content = runCatching { file.readText(Charsets.UTF_8) }.getOrNull() ?: return
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_SUBJECT, "Logi OBD A20DTH — ${file.name}")
-            putExtra(Intent.EXTRA_TEXT, file.readText(Charsets.UTF_8))
+            putExtra(Intent.EXTRA_TEXT, content)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         runCatching {
