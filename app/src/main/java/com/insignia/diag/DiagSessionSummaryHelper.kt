@@ -43,19 +43,23 @@ class DiagSessionSummaryHelper(
         val elmErrCount: Int
     )
 
+    private fun fmtPl(pattern: String, value: Double): String {
+        return String.format(Locale.US, pattern, value).replace('.', ',')
+    }
+
     fun buildSummaryText(s: SessionSnapshot): String {
         val ts = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date())
         val connText = if (s.connected) "Połączono (${s.deviceLabel})" else "Rozłączono (${s.deviceLabel})"
-        val distStr = "%.1f km".format(s.tripDistanceKm).replace('.', ',')
-        val fuelStr = "%.2f l".format(s.tripFuelLiters).replace('.', ',')
-        val avgStr = "%.1f l/100km".format(s.tripAvgFuel100).replace('.', ',')
+        val distStr = "${fmtPl("%.1f", s.tripDistanceKm)} km"
+        val fuelStr = "${fmtPl("%.2f", s.tripFuelLiters)} l"
+        val avgStr = "${fmtPl("%.1f", s.tripAvgFuel100)} l/100km"
         val coolantStr = s.coolantC?.let { "$it °C" } ?: "—"
         val oilStr = s.oilTempC?.let { "$it °C" } ?: "—"
         val egtStr = s.egtC?.let { "$it °C" } ?: "—"
         val sootStr = s.sootPct?.let { "$it%" } ?: "—"
         val dpfDistStr = s.dpfDistanceKm?.let { "$it km" } ?: "—"
         val regenStr = if (s.regenActive) "aktywne" else "nieaktywne"
-        val voltStr = s.voltageV?.let { "%.1f V".format(it).replace('.', ',') } ?: "—"
+        val voltStr = s.voltageV?.let { "${fmtPl("%.1f", it)} V" } ?: "—"
         val dtcStr = if (s.dtcCodes.isEmpty()) "Brak" else s.dtcCodes.joinToString(", ")
         val rttStr = s.elmRttMs?.let { "$it ms" } ?: "—"
 
@@ -95,7 +99,6 @@ class DiagSessionSummaryHelper(
             setPadding(dp(16f), dp(16f), dp(16f), dp(16f))
         }
 
-        // Nagłówek i status połączenia
         val headerCard = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
@@ -176,7 +179,6 @@ class DiagSessionSummaryHelper(
             parent.addView(row)
         }
 
-        // Karta 1: Trasa i paliwo
         val tripCard = makeSectionCard(topMarginDp = 0f)
         tripCard.addView(TextView(context).apply {
             text = "TRASA I PALIWO"
@@ -184,26 +186,12 @@ class DiagSessionSummaryHelper(
             textSize = 11f
             setTypeface(typeface, Typeface.BOLD)
         })
-        addMetricRow(
-            tripCard,
-            "Dystans trasy",
-            "%.1f km".format(snapshot.tripDistanceKm).replace('.', ','),
-            accentBlue
-        )
-        addMetricRow(
-            tripCard,
-            "Zużyte paliwo",
-            "%.2f l".format(snapshot.tripFuelLiters).replace('.', ',')
-        )
-        addMetricRow(
-            tripCard,
-            "Średnie spalanie",
-            "%.1f l/100km".format(snapshot.tripAvgFuel100).replace('.', ',')
-        )
+        addMetricRow(tripCard, "Dystans trasy", "${fmtPl("%.1f", snapshot.tripDistanceKm)} km", accentBlue)
+        addMetricRow(tripCard, "Zużyte paliwo", "${fmtPl("%.2f", snapshot.tripFuelLiters)} l")
+        addMetricRow(tripCard, "Średnie spalanie", "${fmtPl("%.1f", snapshot.tripAvgFuel100)} l/100km")
         addMetricRow(tripCard, "Prędkość bieżąca", "${snapshot.lastSpeedKmh} km/h")
         contentCol.addView(tripCard)
 
-        // Karta 2: Silnik i DPF
         val engineCard = makeSectionCard(
             strokeColor = if (snapshot.regenActive) warnOrange else cardStroke
         )
@@ -230,11 +218,10 @@ class DiagSessionSummaryHelper(
         addMetricRow(
             engineCard,
             "Napięcie instalacji",
-            snapshot.voltageV?.let { "%.1f V".format(it).replace('.', ',') } ?: "—"
+            snapshot.voltageV?.let { "${fmtPl("%.1f", it)} V" } ?: "—"
         )
         contentCol.addView(engineCard)
 
-        // Karta 3: DTC i komunikacja ELM327
         val diagCard = makeSectionCard(
             strokeColor = if (snapshot.dtcCodes.isNotEmpty()) warnRed else cardStroke
         )
