@@ -282,9 +282,9 @@ class MainActivity : AppCompatActivity() {
             gaugeView.setDarkMode(dark)
             val isRpm = gaugeView.id == resources.getIdentifier("gaugeRpm", "id", packageName)
             val activeHex = if (isRpm) {
-                if (dark) "#38BDF8" else "#2563EB"
+                if (dark) "#FBBF24" else "#F59E0B"
             } else {
-                if (dark) "#4ADE80" else "#16A34A"
+                if (dark) "#38BDF8" else "#0EA5E9"
             }
             gaugeView.configure(
                 min = minValue,
@@ -537,8 +537,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun normalizeMainTilesGrid() {
         val density = resources.displayMetrics.density
-        val gapPx = (8f * density).toInt()
-        val tileHeightPx = (116f * density).toInt()
+        val gapPx = (10f * density).toInt()
+        val tileHeightPx = (118f * density).toInt()
 
         val tileIds = listOf(
             "cardTurbo", "cardVoltage",
@@ -561,8 +561,8 @@ class MainActivity : AppCompatActivity() {
 
             (card as? ViewGroup)?.let { vg ->
                 vg.minimumHeight = tileHeightPx
-                val padH = (12f * density).toInt()
-                val padV = (10f * density).toInt()
+                val padH = (16f * density).toInt()
+                val padV = (14f * density).toInt()
                 vg.setPadding(padH, padV, padH, padV)
             }
 
@@ -1632,13 +1632,13 @@ class MainActivity : AppCompatActivity() {
                 else -> "#16A34A"
             }
         )
-        val borderColor = Color.parseColor(if (dark) "#475569" else "#94A3B8")
+        val borderColor = Color.parseColor(if (dark) "#475569" else "#CBD5E1")
 
         val bgDrawable = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = radiusPx
             setColor(trackColor)
-            setStroke((1.2f * density).toInt().coerceAtLeast(1), borderColor)
+            setStroke((1.0f * density).toInt().coerceAtLeast(1), borderColor)
         }
         val fgDrawable = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
@@ -1672,13 +1672,13 @@ class MainActivity : AppCompatActivity() {
         val pillRadiusPx = targetHeightPx / 2f
         val trackFillColor = Color.parseColor(if (dark) "#1E293B" else "#E2E8F0")
         val progressFillColor = Color.parseColor(if (dark) "#38BDF8" else "#0284C7")
-        val borderColor = Color.parseColor(if (dark) "#64748B" else "#94A3B8")
+        val borderColor = Color.parseColor(if (dark) "#64748B" else "#CBD5E1")
 
         val bgPill = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = pillRadiusPx
             setColor(trackFillColor)
-            setStroke((1.2f * density).toInt().coerceAtLeast(1), borderColor)
+            setStroke((1.0f * density).toInt().coerceAtLeast(1), borderColor)
         }
         val fgPill = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
@@ -1703,7 +1703,7 @@ class MainActivity : AppCompatActivity() {
     private fun styleBrightGreenSeekBar(seekBar: SeekBar?, dark: Boolean) {
         if (seekBar == null) return
         val brightGreen = ColorStateList.valueOf(Color.parseColor(if (dark) "#4ADE80" else "#22C55E"))
-        val trackBg = ColorStateList.valueOf(Color.parseColor(if (dark) "#334155" else "#94A3B8"))
+        val trackBg = ColorStateList.valueOf(Color.parseColor(if (dark) "#334155" else "#CBD5E1"))
         seekBar.progressTintList = brightGreen
         seekBar.thumbTintList = brightGreen
         seekBar.progressBackgroundTintList = trackBg
@@ -1717,9 +1717,9 @@ class MainActivity : AppCompatActivity() {
         applyTintedRoundedSurface(
             target = tabView,
             fillHex = if (dark) "#1E3A8A" else "#DBEAFE",
-            strokeHex = if (dark) "#3B82F6" else "#60A5FA",
-            radiusDp = 10f,
-            strokeWidthDp = 1.5f
+            strokeHex = if (dark) "#3B82F6" else "#93C5FD",
+            radiusDp = 12f,
+            strokeWidthDp = 1f
         )
         val titleColor = Color.parseColor(if (dark) "#EFF6FF" else "#1E3A8A")
         val subtitleColor = Color.parseColor(if (dark) "#BFDBFE" else "#1D4ED8")
@@ -1769,13 +1769,25 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun styleCardCleanReference(target: View?, bgHex: String, borderHex: String, radiusDp: Float = 16f) {
+        if (target == null) return
+        DiagUiHelpers.styleRoundedCard(target, Color.parseColor(bgHex), Color.parseColor(borderHex), radiusDp = radiusDp)
+        applyTintedRoundedSurface(
+            target = target,
+            fillHex = bgHex,
+            strokeHex = borderHex,
+            radiusDp = radiusDp,
+            strokeWidthDp = 1f
+        )
+    }
+
     private fun applyThemeAdaptiveTextAndFrames(dark: Boolean) {
         val bannerTitleHex = if (dark) "#F8FAFC" else "#0F172A"
-        val bannerArrowHex = if (dark) "#E2E8F0" else "#334155"
+        val bannerArrowHex = if (dark) "#CBD5E1" else "#475569"
         val valueColor = Color.parseColor(if (dark) "#F8FAFC" else "#0F172A")
-        val subColor = Color.parseColor(if (dark) "#CBD5E1" else "#475569")
-        val cardBgHex = if (dark) "#131A2A" else "#FFFFFF"
-        val cardFrameHex = if (dark) "#475569" else "#94A3B8"
+        val subColor = Color.parseColor(if (dark) "#94A3B8" else "#64748B")
+        val cardBgHex = if (dark) "#111827" else "#FFFFFF"
+        val cardFrameHex = if (dark) "#293548" else "#E2E8F0"
 
         listOf(
             "btnToggleDpfSection",
@@ -1795,31 +1807,16 @@ class MainActivity : AppCompatActivity() {
         listOf(
             "cardRpm", "cardSpeed",
             "cardTurbo", "cardVoltage", "cardFuelTank", "cardIntakeTemp",
+            "cardCoolant", "cardOilTemp",
             "cardInstantFuel", "cardTripCurrent", "cardLastTrip", "cardTripHistory",
             "cardOilDetail", "cardDpfSoot", "cardDpfRegen", "cardDpfDistance",
             "cardDpfTemp", "cardDpfDiff"
         ).forEach { id ->
-            applyTintedRoundedSurface(
+            styleCardCleanReference(
                 target = v<View>(id),
-                fillHex = cardBgHex,
-                strokeHex = cardFrameHex,
-                radiusDp = 16f,
-                strokeWidthDp = 1.5f
-            )
-        }
-
-        v<View>("cardCoolant")?.let {
-            DiagUiHelpers.applyThermalAccentToCard(
-                it,
-                DiagUiHelpers.coolantColorForTemp(lastCoolantC, alertCoolantC, dark),
-                dark
-            )
-        }
-        v<View>("cardOilTemp")?.let {
-            DiagUiHelpers.applyThermalAccentToCard(
-                it,
-                DiagUiHelpers.oilColorForTemp(lastOilTempC, alertOilC, dark),
-                dark
+                bgHex = cardBgHex,
+                borderHex = cardFrameHex,
+                radiusDp = 16f
             )
         }
 
@@ -1832,6 +1829,8 @@ class MainActivity : AppCompatActivity() {
             "tvVoltageValue",
             "tvFuelTankValue",
             "tvIntakeTempValue",
+            "tvCoolantValue",
+            "tvOilTempValue",
             "tvInstantFuel100",
             "tvTripAvgFuel",
             "tvLastTripFuel",
@@ -1852,6 +1851,7 @@ class MainActivity : AppCompatActivity() {
         listOf(
             "tvRpmSub",
             "tvSpeedUnit",
+            "tvMapBaroSub",
             "tvOilLifeStatus",
             "tvDpfStateSubtitle",
             "tvSelectedChartStats",
@@ -1863,10 +1863,10 @@ class MainActivity : AppCompatActivity() {
         v<View>("btnToggleTripHistory")?.let { histBanner ->
             applyTintedRoundedSurface(
                 target = histBanner,
-                fillHex = if (dark) "#1E293B" else "#F1F5F9",
-                strokeHex = if (dark) "#475569" else "#94A3B8",
-                radiusDp = 10f,
-                strokeWidthDp = 1.2f
+                fillHex = if (dark) "#1E293B" else "#F8FAFC",
+                strokeHex = cardFrameHex,
+                radiusDp = 12f,
+                strokeWidthDp = 1f
             )
             if (histBanner is TextView) {
                 histBanner.setTextColor(valueColor)
@@ -1885,9 +1885,9 @@ class MainActivity : AppCompatActivity() {
             applyTintedRoundedSurface(
                 target = this,
                 fillHex = if (dark) "#0F172A" else "#F8FAFC",
-                strokeHex = if (dark) "#475569" else "#94A3B8",
-                radiusDp = 10f,
-                strokeWidthDp = 1.2f
+                strokeHex = cardFrameHex,
+                radiusDp = 12f,
+                strokeWidthDp = 1f
             )
         }
         v<TextView>("tvDayNightBadge")?.apply {
@@ -1895,9 +1895,9 @@ class MainActivity : AppCompatActivity() {
             applyTintedRoundedSurface(
                 target = this,
                 fillHex = if (dark) "#0F172A" else "#FEF9C3",
-                strokeHex = if (dark) "#475569" else "#EAB308",
-                radiusDp = 10f,
-                strokeWidthDp = 1.2f
+                strokeHex = if (dark) "#334155" else "#FDE047",
+                radiusDp = 12f,
+                strokeWidthDp = 1f
             )
         }
 
@@ -1910,10 +1910,10 @@ class MainActivity : AppCompatActivity() {
             v<View>(id)?.let { btnView ->
                 applyTintedRoundedSurface(
                     target = btnView,
-                    fillHex = if (dark) "#1E293B" else "#F1F5F9",
-                    strokeHex = if (dark) "#64748B" else "#94A3B8",
-                    radiusDp = 10f,
-                    strokeWidthDp = 1.2f
+                    fillHex = if (dark) "#1E293B" else "#F8FAFC",
+                    strokeHex = cardFrameHex,
+                    radiusDp = 12f,
+                    strokeWidthDp = 1f
                 )
                 if (btnView is TextView) {
                     btnView.setTextColor(valueColor)
@@ -2135,7 +2135,7 @@ class MainActivity : AppCompatActivity() {
         fillHex: String,
         strokeHex: String,
         radiusDp: Float = 16f,
-        strokeWidthDp: Float = 1.5f
+        strokeWidthDp: Float = 1.2f
     ) {
         if (target == null) return
         if (target is Button) {
@@ -2153,10 +2153,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyThemeNow() {
         val dark = isDarkThemeActive()
-        val bgScreen = Color.parseColor(if (dark) "#0B0F17" else "#F3F4F6")
-        val bgCard = if (dark) "#131A2A" else "#FFFFFF"
-        val stroke = if (dark) "#475569" else "#94A3B8"
-        val textPrimary = Color.parseColor(if (dark) "#F9FAFB" else "#111827")
+        val bgScreen = Color.parseColor(if (dark) "#0B0F17" else "#F4F6F8")
+        val bgCard = if (dark) "#111827" else "#FFFFFF"
+        val stroke = if (dark) "#293548" else "#E2E8F0"
+        val textPrimary = Color.parseColor(if (dark) "#F9FAFB" else "#0F172A")
         val accent = Color.parseColor(if (dark) "#38BDF8" else "#2563EB")
 
         v<View>("rootLayout")?.setBackgroundColor(bgScreen)
@@ -2171,114 +2171,110 @@ class MainActivity : AppCompatActivity() {
         listOf(
             "cardHeader", "cardRpm", "cardSpeed",
             "cardTurbo", "cardVoltage", "cardFuelTank", "cardIntakeTemp",
+            "cardCoolant", "cardOilTemp",
             "cardInstantFuel", "cardTripCurrent", "cardLastTrip", "cardTripHistory",
             "cardOilDetail", "cardDpfSoot", "cardDpfRegen", "cardDpfDistance",
             "cardDpfTemp", "cardDpfDiff", "layoutChartsSectionContent",
             "layoutModulesSectionContent", "layoutLogsSectionContent"
         ).forEach { name ->
-            v<View>(name)?.let {
-                DiagUiHelpers.styleRoundedCard(it, Color.parseColor(bgCard), Color.parseColor(stroke), radiusDp = 16f)
-            }
+            styleCardCleanReference(v<View>(name), bgCard, stroke, radiusDp = 16f)
         }
 
         applyTintedRoundedSurface(
             target = v<View>("layoutSettingsPanel"),
-            fillHex = if (dark) "#1E293B" else "#CBD5E1",
-            strokeHex = if (dark) "#475569" else "#94A3B8",
+            fillHex = if (dark) "#1E293B" else "#F8FAFC",
+            strokeHex = stroke,
             radiusDp = 16f,
-            strokeWidthDp = 1.5f
+            strokeWidthDp = 1f
         )
 
         applyTintedRoundedSurface(
             target = v<View>("btnToggleSettings"),
-            fillHex = if (dark) "#1E3A8A" else "#DBEAFE",
-            strokeHex = if (dark) "#60A5FA" else "#93C5FD",
-            radiusDp = 10f,
-            strokeWidthDp = 1.5f
+            fillHex = if (dark) "#1E3A8A" else "#FFFFFF",
+            strokeHex = if (dark) "#3B82F6" else "#CBD5E1",
+            radiusDp = 12f,
+            strokeWidthDp = 1f
         )
-        v<TextView>("btnToggleSettings")?.setTextColor(Color.parseColor(if (dark) "#EFF6FF" else "#1E40AF"))
+        v<TextView>("btnToggleSettings")?.setTextColor(Color.parseColor(if (dark) "#EFF6FF" else "#0F172A"))
 
         applyTintedRoundedSurface(
             target = v<View>("tvSelectedBtDevice"),
             fillHex = if (dark) "#0F172A" else "#F8FAFC",
-            strokeHex = if (dark) "#334155" else "#94A3B8",
-            radiusDp = 10f,
+            strokeHex = stroke,
+            radiusDp = 12f,
             strokeWidthDp = 1f
         )
         applyTintedRoundedSurface(
             target = v<View>("btnSelectBtDevice"),
             fillHex = if (dark) "#1E3A8A" else "#DBEAFE",
             strokeHex = if (dark) "#60A5FA" else "#93C5FD",
-            radiusDp = 10f,
-            strokeWidthDp = 1.5f
+            radiusDp = 12f,
+            strokeWidthDp = 1f
         )
         v<Button>("btnSelectBtDevice")?.setTextColor(Color.parseColor(if (dark) "#EFF6FF" else "#1D4ED8"))
 
         applyTintedRoundedSurface(
             target = v<View>("btnDisconnectBtQuick"),
             fillHex = if (dark) "#334155" else "#F8FAFC",
-            strokeHex = if (dark) "#475569" else "#94A3B8",
-            radiusDp = 10f,
-            strokeWidthDp = 1.5f
+            strokeHex = stroke,
+            radiusDp = 12f,
+            strokeWidthDp = 1f
         )
         v<Button>("btnDisconnectBtQuick")?.setTextColor(Color.parseColor(if (dark) "#F1F5F9" else "#334155"))
 
         applyTintedRoundedSurface(
             target = v<View>("tvDayNightBadge"),
             fillHex = if (dark) "#0F172A" else "#F8FAFC",
-            strokeHex = if (dark) "#334155" else "#94A3B8",
-            radiusDp = 10f,
+            strokeHex = stroke,
+            radiusDp = 12f,
             strokeWidthDp = 1f
         )
 
         applyTintedRoundedSurface(
             target = v<View>("btnToggleDpfSection"),
-            fillHex = if (dark) "#0F2942" else "#E0F2FE",
-            strokeHex = if (dark) "#1D4ED8" else "#7DD3FC"
+            fillHex = if (dark) "#0F2942" else "#FFFFFF",
+            strokeHex = if (dark) "#1D4ED8" else "#E2E8F0",
+            radiusDp = 16f,
+            strokeWidthDp = 1f
         )
         applyTintedRoundedSurface(
             target = v<View>("btnToggleTripSection"),
-            fillHex = if (dark) "#2E260C" else "#FEF9C3",
-            strokeHex = if (dark) "#A16207" else "#FDE047"
+            fillHex = if (dark) "#2E260C" else "#FFFBEB",
+            strokeHex = if (dark) "#A16207" else "#FDE68A",
+            radiusDp = 16f,
+            strokeWidthDp = 1f
         )
         applyTintedRoundedSurface(
             target = v<View>("btnToggleOilSection"),
-            fillHex = if (dark) "#331B0B" else "#FFEDD5",
-            strokeHex = if (dark) "#C2410C" else "#FDBA74"
+            fillHex = if (dark) "#331B0B" else "#FFFFFF",
+            strokeHex = if (dark) "#C2410C" else "#E2E8F0",
+            radiusDp = 16f,
+            strokeWidthDp = 1f
         )
         applyTintedRoundedSurface(
             target = v<View>("btnToggleModulesSection"),
-            fillHex = if (dark) "#241438" else "#F3E8FF",
-            strokeHex = if (dark) "#7E22CE" else "#D8B4FE"
+            fillHex = if (dark) "#241438" else "#FFFFFF",
+            strokeHex = if (dark) "#7E22CE" else "#E2E8F0",
+            radiusDp = 16f,
+            strokeWidthDp = 1f
         )
         applyTintedRoundedSurface(
             target = v<View>("btnToggleChartsSection"),
-            fillHex = if (dark) "#0E2439" else "#E8F1FE",
-            strokeHex = if (dark) "#0284C7" else "#93C5FD"
+            fillHex = if (dark) "#0E2439" else "#FFFFFF",
+            strokeHex = if (dark) "#0284C7" else "#E2E8F0",
+            radiusDp = 16f,
+            strokeWidthDp = 1f
         )
         applyTintedRoundedSurface(
             target = v<View>("btnToggleLogsSection"),
-            fillHex = if (dark) "#131A2A" else "#FFFFFF",
-            strokeHex = if (dark) "#475569" else "#94A3B8"
+            fillHex = if (dark) "#111827" else "#FFFFFF",
+            strokeHex = stroke,
+            radiusDp = 16f,
+            strokeWidthDp = 1f
         )
 
         listOf("btnToggleThemeGroup", "btnToggleSoundGroup", "btnToggleObdAlertsGroup").forEach { id ->
             styleBlueSettingsTab(v<View>(id), dark)
-        }
-
-        v<View>("cardCoolant")?.let {
-            DiagUiHelpers.applyThermalAccentToCard(
-                it,
-                DiagUiHelpers.coolantColorForTemp(lastCoolantC, alertCoolantC, dark),
-                dark
-            )
-        }
-        v<View>("cardOilTemp")?.let {
-            DiagUiHelpers.applyThermalAccentToCard(
-                it,
-                DiagUiHelpers.oilColorForTemp(lastOilTempC, alertOilC, dark),
-                dark
-            )
         }
 
         v<SeekBar>("seekPollInterval")?.let { DiagUiHelpers.styleModernSeekBar(it, accent, dark) }
@@ -2971,14 +2967,7 @@ class MainActivity : AppCompatActivity() {
             dark = dark
         )
 
-        v<TextView>("tvCoolantValue")?.text = coolantC?.let { "$it °C" } ?: "— °C"
-        v<View>("cardCoolant")?.let {
-            DiagUiHelpers.applyThermalAccentToCard(
-                it,
-                DiagUiHelpers.coolantColorForTemp(coolantC, alertCoolantC, dark),
-                dark
-            )
-        }
+        v<TextView>("tvCoolantValue")?.text = coolantC?.toString() ?: "—"
 
         val boostBar = when {
             mapKpa != null && baroKpa != null -> (mapKpa - baroKpa) / 100.0
@@ -2986,21 +2975,14 @@ class MainActivity : AppCompatActivity() {
             else -> null
         }
         v<TextView>("tvTurboValue")?.text =
-            boostBar?.let { "${"%.2f".format(Locale.US, it).replace('.', ',')} bar" } ?: "— bar"
+            boostBar?.let { "%.2f".format(Locale.US, it).replace('.', ',') } ?: "—"
         v<TextView>("tvMapBaroSub")?.text =
-            "MAP: ${mapKpa?.let { "$it kPa" } ?: "—"} · Baro: ${baroKpa?.let { "$it kPa" } ?: "—"}"
+            "MAP: ${mapKpa?.let { "$it kPa" } ?: "—"} · baro: ${baroKpa?.let { "$it kPa" } ?: "—"}"
 
         v<TextView>("tvVoltageValue")?.text =
-            voltage?.let { "${"%.1f".format(Locale.US, it).replace('.', ',')} V" } ?: "— V"
+            voltage?.let { "%.1f".format(Locale.US, it).replace('.', ',') } ?: "—"
 
-        v<TextView>("tvOilTempValue")?.text = oilC?.let { "$it °C" } ?: "— °C"
-        v<View>("cardOilTemp")?.let {
-            DiagUiHelpers.applyThermalAccentToCard(
-                it,
-                DiagUiHelpers.oilColorForTemp(oilC, alertOilC, dark),
-                dark
-            )
-        }
+        v<TextView>("tvOilTempValue")?.text = oilC?.toString() ?: "—"
         updateOilUi(oilTemp = oilC, oilLifePct = lastOilLifePct)
 
         if (fuelPct != null) {
@@ -3011,7 +2993,7 @@ class MainActivity : AppCompatActivity() {
             v<TextView>("tvFuelTankValue")?.text = "— l (—%)"
         }
 
-        v<TextView>("tvIntakeTempValue")?.text = intakeC?.let { "$it °C" } ?: "— °C"
+        v<TextView>("tvIntakeTempValue")?.text = intakeC?.toString() ?: "—"
 
         tripController.updateAccumulator(rpm = rpm, speedKmh = speedKmh, mafGs = mafGs, nowElapsedMs = nowMs)
         tripController.updateFuelUi(rpm = rpm, speedKmh = speedKmh, mafGs = mafGs)
