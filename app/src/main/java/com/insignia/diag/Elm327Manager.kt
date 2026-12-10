@@ -117,27 +117,29 @@ class Elm327Manager(private val bluetoothAdapter: BluetoothAdapter?) {
                                 if (promptIdx >= 0) {
                                     sb.append(chunk.substring(0, promptIdx))
                                     promptReached = true
-                                    // Zjedz ewentualny ogon bezpośrednio po '>' w tym samym pakiecie
-                                    drainStaleBytes(inp, settleMs = 40L)
+                                    // Krótkie opróżnienie ewentualnego ogona tuż po '>' bez zbędnego delay
+                                    drainAvailableNow(inp)
                                     break
                                 } else {
                                     sb.append(chunk)
                                 }
                             }
                         } else {
-                            delay(15L)
+                            delay(10L)
                         }
                     }
 
-                    // Jeśli nie dotarł znak '>', zdrainuj spóźnione bajty, żeby nie przesunęły się na następną komendę
-                    if (!promptReached) {
-                        drainStaleBytes(inp, settleMs = 150L)
+                    // Po resecie ELM327 (AT Z) lub braku '>' daj chwilę na domknięcie strumienia
+                    if (normalizedCmd == "AT Z") {
+                        drainStaleBytes(inp, settleMs = 180L)
+                    } else if (!promptReached) {
+                        drainStaleBytes(inp, settleMs = 120L)
                     }
 
                     val cleaned = sanitizeResponse(sb.toString(), normalizedCmd)
 
                     if (cleaned.contains("STOPPED", ignoreCase = true)) {
-                        drainStaleBytes(inp, settleMs = 120L)
+                        drainStaleBytes(inp, settleMs = 100L)
                     }
 
                     if (!promptReached && cleaned.isEmpty()) {
@@ -151,7 +153,7 @@ class Elm327Manager(private val bluetoothAdapter: BluetoothAdapter?) {
                     closeSocketInternal()
                     Result.failure(e)
                 } catch (e: Exception) {
-                    runCatching { drainStaleBytes(inp, settleMs = 120L) }
+                    runCatching { drainStaleBytes(inp, settleMs = 100L) }
                     Result.failure(e)
                 }
             }
