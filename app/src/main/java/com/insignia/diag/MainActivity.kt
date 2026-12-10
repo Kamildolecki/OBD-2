@@ -509,8 +509,9 @@ class MainActivity : AppCompatActivity() {
 
         obdQueue = DiagObdQueue { cmd, wait, flushBefore ->
             sendCommandAndRead(cmd, wait, flushBefore)
-        }.apply {
-            registerTasks(queueTasks)
+        }
+        uiScope.launch {
+            obdQueue.registerTasks(queueTasks)
         }
 
         val btManager = getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
@@ -2586,7 +2587,7 @@ class MainActivity : AppCompatActivity() {
         return emptyList()
     }
 
-    private fun pollLiveTelemetryOnce() {
+    private suspend fun pollLiveTelemetryOnce() {
         ensureEngineHeaderActive()
         val rtt = obdQueue.executeCycle()
         lastElmRttMs = rtt
