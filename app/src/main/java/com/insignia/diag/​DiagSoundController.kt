@@ -13,6 +13,11 @@ internal class DiagSoundController(
     private val prefs: SharedPreferences,
     private val scope: CoroutineScope
 ) {
+    companion object {
+        private const val KEY_SOUNDS_ENABLED = "sounds_enabled"
+        private const val KEY_SOUND_VOLUME = "sound_volume_pct"
+    }
+
     var soundsEnabled: Boolean = true
         private set
     var soundVolumePercent: Int = 85
@@ -20,16 +25,24 @@ internal class DiagSoundController(
 
     private val toneLock = Any()
     private var toneGenerator: ToneGenerator? = null
+    @Volatile
+    private var isReleased: Boolean = false
 
     fun loadSettings() {
-        soundsEnabled = prefs.getBoolean("sounds_enabled", true)
-        soundVolumePercent = prefs.getInt("sound_volume_percent", 85).coerceIn(0, 100)
+        soundsEnabled = prefs.getBoolean(KEY_SOUNDS_ENABLED, true)
+        val rawVol = if (prefs.contains(KEY_SOUND_VOLUME)) {
+            prefs.getInt(KEY_SOUND_VOLUME, 85)
+        } else {
+            prefs.getInt("sound_volume_percent", 85)
+        }
+        soundVolumePercent = rawVol.coerceIn(0, 100)
+        isReleased = false
     }
 
     fun saveSettings() {
         prefs.edit()
-            .putBoolean("sounds_enabled", soundsEnabled)
-            .putInt("sound_volume_percent", soundVolumePercent)
+            .putBoolean(KEY_SOUNDS_ENABLED, soundsEnabled)
+            .putInt(KEY_SOUND_VOLUME, soundVolumePercent)
             .apply()
     }
 
@@ -67,7 +80,7 @@ internal class DiagSoundController(
         synchronized(toneLock) {
             toneGenerator?.release()
             toneGenerator = null
-            if (!soundsEnabled || soundVolumePercent <= 0) return
+            if (isReleased || !soundsEnabled || soundVolumePercent <= 0) return
             try {
                 val vol = soundVolumePercent.coerceIn(1, 100)
                 toneGenerator = ToneGenerator(AudioManager.STREAM_NOTIFICATION, vol)
@@ -78,8 +91,9 @@ internal class DiagSoundController(
     }
 
     fun play(event: SoundEvent) {
-        if (!soundsEnabled || soundVolumePercent <= 0) return
+        if (isReleased || !soundsEnabled || soundVolumePercent <= 0) return
         val tg = synchronized(toneLock) {
+            if (isReleased) return
             if (toneGenerator == null) {
                 rebuildToneGenerator()
             }
@@ -87,6 +101,7 @@ internal class DiagSoundController(
         } ?: return
 
         scope.launch {
+            if (isReleased) return@launch
             try {
                 when (event) {
                     SoundEvent.BT_CONNECTED -> {
@@ -101,7 +116,9 @@ internal class DiagSoundController(
                     SoundEvent.DPF_REGEN_START -> {
                         tg.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 220)
                         delay(280L)
-                        tg.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 220)
+                        if (!isReleased) {
+                            tg.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 220)
+                        }
                     }
                     SoundEvent.HIGH_THRESHOLD -> {
                         tg.startTone(ToneGenerator.TONE_SUP_ERROR, 260)
@@ -114,6 +131,7 @@ internal class DiagSoundController(
 
     fun release() {
         synchronized(toneLock) {
+            isReleased = true
             toneGenerator?.release()
             toneGenerator = null
         }
