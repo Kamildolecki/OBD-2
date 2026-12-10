@@ -145,6 +145,8 @@ class MainActivity : AppCompatActivity() {
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val clockHandler = Handler(Looper.getMainLooper())
     private var connectionBlinkAnimator: ValueAnimator? = null
+    private var splashAnimator: ValueAnimator? = null
+    private var splashProgressBar: ProgressBar? = null
 
     private var bluetoothAdapter: BluetoothAdapter? = null
     private var btSocket: BluetoothSocket? = null
@@ -601,34 +603,167 @@ class MainActivity : AppCompatActivity() {
         return super.onKeyDown(keyCode, event)
     }
 
+    private fun ensureSplashProgressBar(splashOverlay: ViewGroup, dark: Boolean): ProgressBar {
+        splashProgressBar?.let { existing ->
+            styleSplashProgressBar(existing, dark, existing.progress)
+            return existing
+        }
+
+        val density = resources.displayMetrics.density
+        val legacyBar = v<View>("splashGreenBar")
+        val targetContainer: ViewGroup?
+        var insertIndex = -1
+
+        if (legacyBar != null) {
+            val parent = legacyBar.parent as? ViewGroup
+            if (parent != null) {
+                insertIndex = parent.indexOfChild(legacyBar)
+                targetContainer = parent
+                legacyBar.visibility = View.GONE
+            } else {
+                targetContainer = splashOverlay
+            }
+        } else {
+            targetContainer = splashOverlay
+        }
+
+        val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            id = View.generateViewId()
+            max = 100
+            progress = 0
+            indeterminate = false
+            isIndeterminate = false
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                (16f * density).toInt().coerceAtLeast(14)
+            ).apply {
+                topMargin = (10f * density).toInt()
+            }
+        }
+
+        if (targetContainer != null) {
+            if (insertIndex >= 0 && insertIndex <= targetContainer.childCount) {
+                targetContainer.addView(bar, insertIndex)
+            } else {
+                targetContainer.addView(bar)
+            }
+        }
+
+        styleSplashProgressBar(bar, dark, 0)
+        splashProgressBar = bar
+        return bar
+    }
+
+    private fun styleSplashProgressBar(bar: ProgressBar, dark: Boolean, percent: Int) {
+        val density = resources.displayMetrics.density
+        val clamped = percent.coerceIn(0, 100)
+        val heightPx = (16f * density).toInt().coerceAtLeast(14)
+        val radiusPx = heightPx / 2f
+
+        val trackHex = if (dark) "#1E293B" else "#E2E8F0"
+        val borderHex = if (dark) "#334155" else "#CBD5E1"
+        val fillHex = if (dark) "#38BDF8" else "#2563EB"
+
+        val bg = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = radiusPx
+            setColor(Color.parseColor(trackHex))
+            setStroke((1f * density).toInt().coerceAtLeast(1), Color.parseColor(borderHex))
+        }
+        val fg = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = radiusPx
+            setColor(Color.parseColor(fillHex))
+        }
+        val clip = ClipDrawable(fg, Gravity.START, ClipDrawable.HORIZONTAL)
+        val layer = LayerDrawable(arrayOf(bg, clip)).apply {
+            setId(0, android.R.id.background)
+            setId(1, android.R.id.progress)
+        }
+
+        bar.progressTintList = null
+        bar.progressBackgroundTintList = null
+        bar.background = null
+        bar.progressDrawable = layer
+        bar.max = 100
+        bar.progress = clamped
+        clip.level = clamped * 100
+        layer.level = clamped * 100
+        bar.invalidate()
+    }
+
+    private fun styleSplashOverlayTileLook(splashOverlay: ViewGroup, dark: Boolean) {
+        val cardHex = if (dark) "#111827" else "#FFFFFF"
+        val borderHex = if (dark) "#293548" else "#E2E8F0"
+        val textPrimary = Color.parseColor(if (dark) "#F9FAFB" else "#0F172A")
+        val textSecondary = Color.parseColor(if (dark) "#94A3B8" else "#64748B")
+        val accentColor = Color.parseColor(if (dark) "#38BDF8" else "#2563EB")
+
+        v<View>("cardSplashBox")?.let { box ->
+            styleCardCleanReference(box, cardHex, borderHex, radiusDp = 16f)
+        }
+        v<TextView>("tvSplashTitle")?.setTextColor(textPrimary)
+        v<TextView>("tvSplashSubtitle")?.setTextColor(textSecondary)
+        v<TextView>("tvSplashStatus")?.setTextColor(textSecondary)
+        v<TextView>("tvSplashPercent")?.setTextColor(accentColor)
+
+        splashProgressBar?.let { bar ->
+            styleSplashProgressBar(bar, dark, bar.progress)
+        }
+        splashOverlay.invalidate()
+    }
+
     private fun runSplashLoadingAndShowMain() {
-        val splashOverlay = v<View>("layoutSplashOverlay") ?: return
+        val splashOverlay = v<ViewGroup>("layoutSplashOverlay") ?: return
         val splashStatus = v<TextView>("tvSplashStatus")
         val splashPercent = v<TextView>("tvSplashPercent")
-        val splashBar = v<View>("splashGreenBar")
+        val dark = isDarkThemeActive()
+
+        val bar = ensureSplashProgressBar(splashOverlay, dark)
+        styleSplashOverlayTileLook(splashOverlay, dark)
 
         splashOverlay.visibility = View.VISIBLE
+        splashOverlay.alpha = 1f
+        bar.progress = 0
+        splashPercent?.text = "0%"
+        splashStatus?.text = "Uruchamianie modułów..."
+
+        splashAnimator?.cancel()
+        splashAnimator = ValueAnimator.ofInt(0, 100).apply {
+            duration = 1550L
+            interpolator = AccelerateDecelerateInterpolator()
+            addUpdateListener { anim ->
+                val pct = (anim.animatedValue as Int).coerceIn(0, 100)
+                styleSplashProgressBar(bar, isDarkThemeActive(), pct)
+                splashPercent?.text = "$pct%"
+                splashStatus?.text = when {
+                    pct < 30 -> "Ładowanie konfiguracji..."
+                    pct < 65 -> "Inicjalizacja DPF i podróży..."
+                    pct < 95 -> "Ładowanie modułów diagnostycznych..."
+                    else -> "Gotowe"
+                }
+            }
+            start()
+        }
 
         uiScope.launch {
-            val steps = listOf(
-                25 to "Ładowanie konfiguracji...",
-                55 to "Inicjalizacja DPF i podróży...",
-                85 to "Ładowanie modułów...",
-                100 to "Gotowe"
-            )
-            for ((pct, label) in steps) {
-                splashStatus?.text = label
-                splashPercent?.text = "$pct%"
-                invokeViewMethod(splashBar, "setProgress", pct.toFloat())
-                invokeViewMethod(splashBar, "setPercent", pct)
-                delay(140L)
-            }
-            delay(120L)
-            splashOverlay.visibility = View.GONE
+            delay(1650L)
+            splashAnimator?.cancel()
+            splashAnimator = null
+            splashOverlay.animate()
+                .alpha(0f)
+                .setDuration(220L)
+                .withEndAction {
+                    splashOverlay.visibility = View.GONE
+                    splashOverlay.alpha = 1f
+                }
+                .start()
         }
     }
 
     override fun onDestroy() {
+        splashAnimator?.cancel()
+        splashAnimator = null
         connectionBlinkAnimator?.cancel()
         connectionBlinkAnimator = null
         clockHandler.removeCallbacks(clockRunnable)
@@ -2179,6 +2314,10 @@ class MainActivity : AppCompatActivity() {
             "layoutModulesSectionContent", "layoutLogsSectionContent"
         ).forEach { name ->
             styleCardCleanReference(v<View>(name), bgCard, stroke, radiusDp = 16f)
+        }
+
+        v<ViewGroup>("layoutSplashOverlay")?.let { overlay ->
+            styleSplashOverlayTileLook(overlay, dark)
         }
 
         applyTintedRoundedSurface(
