@@ -118,7 +118,6 @@ class DpfBarView @JvmOverloads constructor(
         val fraction = (animatedPercent / 100f).coerceIn(0f, 1f)
         if (fraction > 0f) {
             val usableWidth = (w - borderPaint.strokeWidth).coerceAtLeast(1f)
-            // Minimalna szerokość tak, aby nawet małe % (np. 12%) były wyraźnie widoczne
             val minFillWidth = (h * 0.85f).coerceAtMost(usableWidth)
             val fillWidth = (usableWidth * fraction).coerceAtLeast(minFillWidth).coerceAtMost(usableWidth)
             fillRect.set(inset, inset, inset + fillWidth, h - inset)
