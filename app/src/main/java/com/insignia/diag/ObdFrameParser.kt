@@ -13,11 +13,16 @@ data class ParsedObdReply(
 
 object ObdFrameParser {
 
-    /**
-     * Parsuje odpowiedź ELM327 (również z włączonym AT H1 i wieloramkową).
-     * Zwraca oczyszczony payload (bez nagłówka CAN i bajtów sterujących ISO-TP),
-     * z wyraźnym oznaczeniem odpowiedzi negatywnej 7F.
-     */
+    private val statusNoise = setOf(
+        "NO DATA",
+        "SEARCHING...",
+        "UNABLE TO CONNECT",
+        "BUS INIT: ...ERROR",
+        "BUS ERROR",
+        "STOPPED",
+        "?"
+    )
+
     fun parseReply(
         rawResponse: String,
         expectedHeader: String? = "7E8"
@@ -27,11 +32,7 @@ object ObdFrameParser {
             .lines()
             .map { it.trim() }
             .filter { line ->
-                line.isNotEmpty() &&
-                    !line.equals("NO DATA", ignoreCase = true) &&
-                    !line.equals("SEARCHING...", ignoreCase = true) &&
-                    !line.equals("UNABLE TO CONNECT", ignoreCase = true) &&
-                    !line.equals("?", ignoreCase = true)
+                line.isNotEmpty() && statusNoise.none { noise -> line.equals(noise, ignoreCase = true) }
             }
 
         val acceptedLines = mutableListOf<String>()
@@ -42,32 +43,32 @@ object ObdFrameParser {
 
         for (line in lines) {
             val hex = line.uppercase(Locale.US).replace(Regex("[^0-9A-F]"), "")
-            if (hex.length < 2 || hex.length % 2 != 0) continue
+            if (hex.length < 4) continue
 
-            val bytes = (0 until hex.length step 2).map { idx ->
-                hex.substring(idx, idx + 2).toInt(16)
+            val split = splitCanHeaderHex(hex, expectedHeader) ?: continue
+            val header = split.first
+            val frameHex = split.second
+
+            if (detectedHeader == null && header != null) {
+                detectedHeader = header
             }
 
-            // Obsługa standardowego 3-znakowego nagłówka CAN (np. 7E8, 641, 642)
-            val frameInfo = splitHeaderAndPayload(bytes, expectedHeader) ?: continue
-            if (detectedHeader == null && frameInfo.first != null) {
-                detectedHeader = frameInfo.first
-            }
+            val frameBytes = hexToBytes(frameHex)
+            if (frameBytes.isEmpty()) continue
 
-            val data = frameInfo.second
-            if (data.isEmpty()) continue
+            val payload = stripIsoTpFraming(frameBytes)
+            if (payload.isEmpty()) continue
 
-            // Sprawdzenie odpowiedzi negatywnej ISO 14229 / 15031: 7F <SID> <NRC>
-            val negIdx = findNegativeResponseIndex(data)
+            val negIdx = findNegativeResponseIndex(payload)
             if (negIdx >= 0) {
-                negService = data.getOrNull(negIdx + 1)
-                negCode = data.getOrNull(negIdx + 2)
+                negService = payload.getOrNull(negIdx + 1)
+                negCode = payload.getOrNull(negIdx + 2)
                 acceptedLines.add(line)
                 continue
             }
 
             acceptedLines.add(line)
-            extractedBytes.addAll(data)
+            extractedBytes.addAll(payload)
         }
 
         val isNegative = negService != null && extractedBytes.isEmpty()
@@ -81,15 +82,11 @@ object ObdFrameParser {
         )
     }
 
-    /**
-     * Wyciąga wartość dla zadanego DID-a Mode 22 (np. "303B", "3275")
-     * lub PID-a Mode 01 (np. "7A", "7C", "2F").
-     */
     fun extractDidPayload(payloadBytes: List<Int>, didHex: String): List<Int>? {
         val cleanDid = didHex.trim().uppercase(Locale.US).removePrefix("22")
         if (cleanDid.length != 4) return null
-        val hi = cleanDid.substring(0, 2).toInt(16)
-        val lo = cleanDid.substring(2, 4).toInt(16)
+        val hi = cleanDid.substring(0, 2).toIntOrNull(16) ?: return null
+        val lo = cleanDid.substring(2, 4).toIntOrNull(16) ?: return null
 
         for (i in 0 until payloadBytes.size - 2) {
             if (payloadBytes[i] == 0x62 && payloadBytes[i + 1] == hi && payloadBytes[i + 2] == lo) {
@@ -102,7 +99,7 @@ object ObdFrameParser {
     fun extractPidPayload(payloadBytes: List<Int>, pidHex: String): List<Int>? {
         val cleanPid = pidHex.trim().uppercase(Locale.US).removePrefix("01")
         if (cleanPid.length != 2) return null
-        val pid = cleanPid.toInt(16)
+        val pid = cleanPid.toIntOrNull(16) ?: return null
 
         for (i in 0 until payloadBytes.size - 1) {
             if (payloadBytes[i] == 0x41 && payloadBytes[i + 1] == pid) {
@@ -112,23 +109,26 @@ object ObdFrameParser {
         return null
     }
 
-    private fun splitHeaderAndPayload(
-        bytes: List<Int>,
+    private fun splitCanHeaderHex(
+        hex: String,
         expectedHeader: String?
-    ): Pair<String?, List<Int>>? {
-        if (bytes.size >= 4) {
-            val possibleHeader = String.format(Locale.US, "%02X%02X", bytes[0], bytes[1]).take(3)
-            if (possibleHeader.matches(Regex("[0-9A-F]{3}"))) {
-                if (expectedHeader != null && !possibleHeader.equals(expectedHeader, ignoreCase = true)) {
-                    // Odrzuć obcy moduł (np. 641, 642, 643) gdy oczekujemy np. 7E8
-                    return null
-                }
-                // W zapisie bez spacji z ELM327 często występuje: [7E] [80 | 81 | 82] [PCI/LEN...]
-                // Zostawiamy bajty od indeksu 2 w górę, a PCI/ISO-TP obsługujemy niżej
-                return possibleHeader to stripIsoTpFraming(bytes.drop(2))
+    ): Pair<String?, String>? {
+        // Standardowy 3-znakowy nagłówek CAN (np. 7E8, 7E9, 641) + PCI/dane
+        if (hex.length >= 5 && hex.substring(0, 3).matches(Regex("[0-9A-F]{3}"))) {
+            val possibleHeader = hex.substring(0, 3)
+            if (expectedHeader != null && !possibleHeader.equals(expectedHeader, ignoreCase = true)) {
+                return null
             }
+            val rest = hex.substring(3)
+            val normalizedRest = if (rest.length % 2 == 1 && rest.length >= 2) {
+                // Gdy po 3-znakowym nagłówku (np. 7E8) idzie PCI 10 + długość, długość może być zapisana jako 1 lub 2 znaki
+                rest
+            } else {
+                rest
+            }
+            return possibleHeader to normalizedRest
         }
-        return null to stripIsoTpFraming(bytes)
+        return null to hex
     }
 
     private fun stripIsoTpFraming(bytes: List<Int>): List<Int> {
@@ -137,16 +137,16 @@ object ObdFrameParser {
         val frameType = (first ushr 4) and 0x0F
         return when (frameType) {
             0x0 -> {
-                // Single Frame: dolny nibble to długość danych
+                // Single Frame: dolny nibble = liczba bajtów danych
                 val len = (first and 0x0F).coerceAtMost(bytes.size - 1)
                 bytes.subList(1, 1 + len)
             }
             0x1 -> {
-                // First Frame (wieloramkowe): pomijamy 2 bajty PCI (10 xx), bierzemy resztę ramki
+                // First Frame: 2 bajty PCI (10 LL), dalej dane
                 if (bytes.size > 2) bytes.drop(2) else emptyList()
             }
             0x2 -> {
-                // Consecutive Frame (wieloramkowe): pomijamy 1 bajt PCI (21..2F)
+                // Consecutive Frame: 1 bajt PCI (21..2F), dalej dane
                 if (bytes.size > 1) bytes.drop(1) else emptyList()
             }
             else -> bytes
@@ -155,10 +155,22 @@ object ObdFrameParser {
 
     private fun findNegativeResponseIndex(bytes: List<Int>): Int {
         for (i in 0 until bytes.size - 2) {
-            if (bytes[i] == 0x7F && (bytes[i + 1] == 0x22 || bytes[i + 1] == 0x01)) {
+            if (bytes[i] == 0x7F && (bytes[i + 1] == 0x22 || bytes[i + 1] == 0x01 || bytes[i + 1] == 0x19)) {
                 return i
             }
         }
         return -1
+    }
+
+    private fun hexToBytes(hex: String): List<Int> {
+        val evenLen = hex.length - (hex.length % 2)
+        if (evenLen < 2) return emptyList()
+        val out = ArrayList<Int>(evenLen / 2)
+        var i = 0
+        while (i + 1 < evenLen) {
+            hex.substring(i, i + 2).toIntOrNull(16)?.let { out.add(it) }
+            i += 2
+        }
+        return out
     }
 }
