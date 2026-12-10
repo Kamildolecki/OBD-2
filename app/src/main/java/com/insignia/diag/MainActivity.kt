@@ -90,7 +90,28 @@ class MainActivity : AppCompatActivity() {
             "221801", "221802", "221803", "221804", "221805", "221806", "221807", "221808",
             "221301", "221302", "221303", "221401", "221402"
         )
+
+        // Adresy modułów dla Opel Insignia (GMLAN HS-CAN / SW-CAN / MS-CAN)
+        private val INSIGNIA_MODULE_TARGETS = listOf(
+            ModuleTarget("ECM (Silnik)", "7E0", "7E8", "6"),
+            ModuleTarget("TCM (Skrzynia)", "7E1", "7E9", "6"),
+            ModuleTarget("EBCM / ABS", "760", "768", "6"),
+            ModuleTarget("BCM (Nadwozie)", "241", "641", "6"),
+            ModuleTarget("IPC (Zegary)", "242", "642", "6"),
+            ModuleTarget("SDM (Poduszki)", "244", "644", "6"),
+            ModuleTarget("HVAC (Klimatyzacja)", "243", "643", "6"),
+            ModuleTarget("EPS (Wspomaganie)", "246", "646", "6"),
+            ModuleTarget("AWD / Haldex", "248", "648", "6"),
+            ModuleTarget("SAS (Kąt skrętu)", "24C", "64C", "6")
+        )
     }
+
+    private data class ModuleTarget(
+        val name: String,
+        val txHeader: String,
+        val rxFilter: String,
+        val protocol: String
+    )
 
     private enum class ChartMetric(val label: String, val unit: String, val decimals: Int) {
         SPEED("Prędkość", "km/h", 0),
@@ -139,11 +160,12 @@ class MainActivity : AppCompatActivity() {
     private var isFullDidTestLoggingEnabled = false
 
     private var pollJob: Job? = null
+    private var fastGaugeJob: Job? = null
     private var reconnectJob: Job? = null
 
     private var selectedDeviceAddress: String? = null
     private var selectedDeviceName: String? = null
-    private var pollIntervalMs: Long = 350L
+    private var pollIntervalMs: Long = 220L
     private var autoReconnect: Boolean = true
     private var themeMode: ThemeMode = ThemeMode.AUTO
     private var dieselMafFuelFactor: Double = 0.31
@@ -180,7 +202,9 @@ class MainActivity : AppCompatActivity() {
     @Volatile private var lastVoltageV: Double? = null
     @Volatile private var minCrankVoltageV: Double? = null
     @Volatile private var lastRpm: Double = 0.0
+    @Volatile private var smoothRpm: Double = 0.0
     @Volatile private var lastSpeedKmh: Int = 0
+    @Volatile private var smoothSpeedKmh: Double = 0.0
     @Volatile private var lastMafGs: Double? = null
     @Volatile private var lastMapKpa: Int? = null
     @Volatile private var lastBaroKpa: Int? = null
@@ -189,6 +213,8 @@ class MainActivity : AppCompatActivity() {
     @Volatile private var lastDpfSinceReplaceKm: Int? = null
     @Volatile private var lastDpfDiffKpa: Int? = null
     @Volatile private var lastDpfDiffPressureKpaDouble: Double? = null
+    @Volatile private var smoothDiffPressureKpa: Double? = null
+    @Volatile private var smoothEgtC: Double? = null
     @Volatile private var lastDpfInterruptCount: Int? = null
     @Volatile private var lastRailBar: Double? = null
     @Volatile private var lastEgrPct: Double? = null
@@ -209,6 +235,8 @@ class MainActivity : AppCompatActivity() {
     @Volatile private var elmOkCount: Int = 0
     @Volatile private var elmErrCount: Int = 0
     @Volatile private var detectedDtcCodes: List<String> = emptyList()
+    @Volatile private var activeModulesCount: Int = 0
+    @Volatile private var multiModuleScanReport: List<String> = emptyList()
 
     @Volatile private var isDpfRegenActive = false
     @Volatile private var dpfRegenStartMs: Long? = null
@@ -263,6 +291,7 @@ class MainActivity : AppCompatActivity() {
                 dangerZone = isRpm
             )
             gaugeView.setValue(clamped)
+            gaugeView.invalidate()
             return
         }
 
@@ -401,7 +430,10 @@ class MainActivity : AppCompatActivity() {
             mainContainer = binding.mainContentContainer,
             anchorBeforeView = v<View>("btnToggleTripSection"),
             isDarkTheme = { isDarkThemeActive() },
-            onLayoutChanged = { applyThemeAdaptiveTextAndFrames(isDarkThemeActive()) },
+            onLayoutChanged = {
+                normalizeMainTilesGrid()
+                applyThemeAdaptiveTextAndFrames(isDarkThemeActive())
+            },
             onLog = { appendLog(it) }
         ).apply {
             initAndAttach()
@@ -422,7 +454,10 @@ class MainActivity : AppCompatActivity() {
             prefsHiddenKey = PREF_MAIN_TILES_HIDDEN,
             tileResNames = mainTileNames,
             isDarkTheme = { isDarkThemeActive() },
-            onLayoutUpdated = { applyThemeAdaptiveTextAndFrames(isDarkThemeActive()) },
+            onLayoutUpdated = {
+                normalizeMainTilesGrid()
+                applyThemeAdaptiveTextAndFrames(isDarkThemeActive())
+            },
             onLog = { appendLog(it) }
         ).apply {
             val anchorParent = v<View>("cardTurbo")?.parent as? ViewGroup ?: binding.mainContentContainer
@@ -434,42 +469,42 @@ class MainActivity : AppCompatActivity() {
         }
 
         val queueTasks = mutableListOf(
-            DiagObdQueue.ObdTask("rpm", "010C", 240L, DiagObdQueue.Priority.HIGH, 1),
-            DiagObdQueue.ObdTask("speed", "010D", 240L, DiagObdQueue.Priority.HIGH, 1),
-            DiagObdQueue.ObdTask("map", "010B", 240L, DiagObdQueue.Priority.HIGH, 1),
-            DiagObdQueue.ObdTask("maf", "0110", 240L, DiagObdQueue.Priority.HIGH, 1),
+            DiagObdQueue.ObdTask("rpm", "010C", 130L, DiagObdQueue.Priority.HIGH, 1),
+            DiagObdQueue.ObdTask("speed", "010D", 130L, DiagObdQueue.Priority.HIGH, 1),
+            DiagObdQueue.ObdTask("map", "010B", 180L, DiagObdQueue.Priority.HIGH, 2),
+            DiagObdQueue.ObdTask("maf", "0110", 180L, DiagObdQueue.Priority.HIGH, 2),
 
-            DiagObdQueue.ObdTask("coolant", "0105", 260L, DiagObdQueue.Priority.MEDIUM, 3),
-            DiagObdQueue.ObdTask("intake", "010F", 260L, DiagObdQueue.Priority.MEDIUM, 3),
-            DiagObdQueue.ObdTask("rail", "0123", 260L, DiagObdQueue.Priority.MEDIUM, 3),
-            DiagObdQueue.ObdTask("egr", "012C", 260L, DiagObdQueue.Priority.MEDIUM, 3),
+            DiagObdQueue.ObdTask("coolant", "0105", 220L, DiagObdQueue.Priority.MEDIUM, 4),
+            DiagObdQueue.ObdTask("intake", "010F", 220L, DiagObdQueue.Priority.MEDIUM, 4),
+            DiagObdQueue.ObdTask("rail", "0123", 220L, DiagObdQueue.Priority.MEDIUM, 4),
+            DiagObdQueue.ObdTask("egr", "012C", 220L, DiagObdQueue.Priority.MEDIUM, 4),
 
-            DiagObdQueue.ObdTask("dpf_soot", "223275", 260L, DiagObdQueue.Priority.MEDIUM, 3),
-            DiagObdQueue.ObdTask("dpf_dist_regen", "223277", 260L, DiagObdQueue.Priority.MEDIUM, 3),
-            DiagObdQueue.ObdTask("dpf_egt", "22303B", 260L, DiagObdQueue.Priority.MEDIUM, 3),
-            DiagObdQueue.ObdTask("dpf_diff_017a", "017A", 320L, DiagObdQueue.Priority.MEDIUM, 3),
+            DiagObdQueue.ObdTask("dpf_soot", "223275", 220L, DiagObdQueue.Priority.MEDIUM, 3),
+            DiagObdQueue.ObdTask("dpf_dist_regen", "223277", 220L, DiagObdQueue.Priority.MEDIUM, 3),
+            DiagObdQueue.ObdTask("dpf_egt", "22303B", 200L, DiagObdQueue.Priority.MEDIUM, 2),
+            DiagObdQueue.ObdTask("dpf_diff_017a", "017A", 220L, DiagObdQueue.Priority.MEDIUM, 2),
 
-            DiagObdQueue.ObdTask("did_1154", "221154", 260L, DiagObdQueue.Priority.MEDIUM, 2),
-            DiagObdQueue.ObdTask("did_1155", "221155", 260L, DiagObdQueue.Priority.MEDIUM, 2),
-            DiagObdQueue.ObdTask("did_1130", "221130", 260L, DiagObdQueue.Priority.MEDIUM, 3),
+            DiagObdQueue.ObdTask("did_1154", "221154", 220L, DiagObdQueue.Priority.MEDIUM, 3),
+            DiagObdQueue.ObdTask("did_1155", "221155", 220L, DiagObdQueue.Priority.MEDIUM, 3),
+            DiagObdQueue.ObdTask("did_1130", "221130", 220L, DiagObdQueue.Priority.MEDIUM, 4),
 
-            DiagObdQueue.ObdTask("fuel", "012F", 260L, DiagObdQueue.Priority.LOW, 10),
-            DiagObdQueue.ObdTask("baro", "0133", 260L, DiagObdQueue.Priority.LOW, 10),
-            DiagObdQueue.ObdTask("voltage", "AT RV", 220L, DiagObdQueue.Priority.LOW, 6),
-            DiagObdQueue.ObdTask("oil", "015C", 260L, DiagObdQueue.Priority.LOW, 6),
-            DiagObdQueue.ObdTask("did_1152", "221152", 260L, DiagObdQueue.Priority.LOW, 6),
-            DiagObdQueue.ObdTask("did_1121", "221121", 260L, DiagObdQueue.Priority.LOW, 6),
-            DiagObdQueue.ObdTask("did_3201", "223201", 260L, DiagObdQueue.Priority.LOW, 8),
-            DiagObdQueue.ObdTask("did_3202", "223202", 260L, DiagObdQueue.Priority.LOW, 8),
-            DiagObdQueue.ObdTask("did_3210", "223210", 260L, DiagObdQueue.Priority.LOW, 8),
-            DiagObdQueue.ObdTask("did_3220", "223220", 260L, DiagObdQueue.Priority.LOW, 8),
-            DiagObdQueue.ObdTask("dpf_since_replace", "223276", 260L, DiagObdQueue.Priority.LOW, 10),
-            DiagObdQueue.ObdTask("dpf_interrupted", "223047", 260L, DiagObdQueue.Priority.LOW, 10)
+            DiagObdQueue.ObdTask("fuel", "012F", 240L, DiagObdQueue.Priority.LOW, 10),
+            DiagObdQueue.ObdTask("baro", "0133", 240L, DiagObdQueue.Priority.LOW, 10),
+            DiagObdQueue.ObdTask("voltage", "AT RV", 190L, DiagObdQueue.Priority.LOW, 6),
+            DiagObdQueue.ObdTask("oil", "015C", 240L, DiagObdQueue.Priority.LOW, 6),
+            DiagObdQueue.ObdTask("did_1152", "221152", 240L, DiagObdQueue.Priority.LOW, 8),
+            DiagObdQueue.ObdTask("did_1121", "221121", 240L, DiagObdQueue.Priority.LOW, 8),
+            DiagObdQueue.ObdTask("did_3201", "223201", 240L, DiagObdQueue.Priority.LOW, 10),
+            DiagObdQueue.ObdTask("did_3202", "223202", 240L, DiagObdQueue.Priority.LOW, 10),
+            DiagObdQueue.ObdTask("did_3210", "223210", 240L, DiagObdQueue.Priority.LOW, 10),
+            DiagObdQueue.ObdTask("did_3220", "223220", 240L, DiagObdQueue.Priority.LOW, 10),
+            DiagObdQueue.ObdTask("dpf_since_replace", "223276", 240L, DiagObdQueue.Priority.LOW, 12),
+            DiagObdQueue.ObdTask("dpf_interrupted", "223047", 240L, DiagObdQueue.Priority.LOW, 12)
         )
         extraPolledDidKeys.forEach { key ->
             val cmd = "22" + key.removePrefix("did_")
             queueTasks.add(
-                DiagObdQueue.ObdTask(key, cmd, 240L, DiagObdQueue.Priority.LOW, 7)
+                DiagObdQueue.ObdTask(key, cmd, 220L, DiagObdQueue.Priority.LOW, 10)
             )
         }
 
@@ -483,6 +518,7 @@ class MainActivity : AppCompatActivity() {
         setupUiInteractions()
         attachDpfScanButton()
         attachObdLogCsvButton()
+        normalizeMainTilesGrid()
         applyThemeNow()
         updateSelectedDeviceLabel()
         updateConnectionUi(connected = false, statusLabel = "Nie połączono")
@@ -494,6 +530,60 @@ class MainActivity : AppCompatActivity() {
         clockHandler.post(clockRunnable)
         ensureBluetoothPermissionsIfNeeded(autoConnectAfterGrant = false)
         runSplashLoadingAndShowMain()
+    }
+
+    private fun normalizeMainTilesGrid() {
+        val density = resources.displayMetrics.density
+        val gapPx = (8f * density).toInt()
+        val tileHeightPx = (116f * density).toInt()
+
+        val tileIds = listOf(
+            "cardTurbo", "cardVoltage",
+            "cardFuelTank", "cardIntakeTemp",
+            "cardCoolant", "cardOilTemp"
+        )
+
+        tileIds.forEach { resName ->
+            val card = v<View>(resName) ?: return@forEach
+            val lp = card.layoutParams
+            if (lp is LinearLayout.LayoutParams) {
+                lp.width = 0
+                lp.height = tileHeightPx
+                lp.weight = 1f
+                card.layoutParams = lp
+            } else if (lp != null) {
+                lp.height = tileHeightPx
+                card.layoutParams = lp
+            }
+
+            (card as? ViewGroup)?.let { vg ->
+                vg.minimumHeight = tileHeightPx
+                val padH = (12f * density).toInt()
+                val padV = (10f * density).toInt()
+                vg.setPadding(padH, padV, padH, padV)
+            }
+
+            (card.parent as? LinearLayout)?.let { row ->
+                row.orientation = LinearLayout.HORIZONTAL
+                row.weightSum = 2f
+                row.gravity = Gravity.FILL
+                val rowLp = row.layoutParams
+                if (rowLp is ViewGroup.MarginLayoutParams) {
+                    rowLp.topMargin = gapPx / 2
+                    rowLp.bottomMargin = gapPx / 2
+                    row.layoutParams = rowLp
+                }
+                for (i in 0 until row.childCount) {
+                    val child = row.getChildAt(i)
+                    val clp = child.layoutParams
+                    if (clp is LinearLayout.LayoutParams) {
+                        clp.leftMargin = if (i == 0) 0 else gapPx / 2
+                        clp.rightMargin = if (i == row.childCount - 1) 0 else gapPx / 2
+                        child.layoutParams = clp
+                    }
+                }
+            }
+        }
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
@@ -537,6 +627,7 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         clockHandler.removeCallbacks(clockRunnable)
         pollJob?.cancel()
+        fastGaugeJob?.cancel()
         reconnectJob?.cancel()
         manualDisconnect = true
         closeSocketQuietly()
@@ -548,7 +639,7 @@ class MainActivity : AppCompatActivity() {
     private fun loadPreferences() {
         selectedDeviceAddress = prefs.getString(PREF_DEVICE_ADDR, null)
         selectedDeviceName = prefs.getString(PREF_DEVICE_NAME, null)
-        pollIntervalMs = prefs.getLong(PREF_POLL_MS, 350L).coerceIn(150L, 2000L)
+        pollIntervalMs = prefs.getLong(PREF_POLL_MS, 220L).coerceIn(120L, 2000L)
         autoReconnect = prefs.getBoolean(PREF_AUTO_RECONNECT, true)
         val rawTheme = prefs.getString(PREF_THEME_MODE, ThemeMode.AUTO.name) ?: ThemeMode.AUTO.name
         themeMode = runCatching { ThemeMode.valueOf(rawTheme) }.getOrDefault(ThemeMode.AUTO)
@@ -609,6 +700,7 @@ class MainActivity : AppCompatActivity() {
         manualDisconnect = true
         reconnectJob?.cancel()
         pollJob?.cancel()
+        fastGaugeJob?.cancel()
         tripController.finalizeCurrentTripIfNeeded("rozłączenie ręczne")
         closeSocketQuietly()
         updateConnectionUi(connected = false, statusLabel = "Rozłączono")
@@ -905,7 +997,7 @@ class MainActivity : AppCompatActivity() {
             }
             uiScope.launch(Dispatchers.IO) {
                 ensureEngineHeaderActive()
-                val oilRaw = sendCommandAndRead("015C", 280L)
+                val oilRaw = sendCommandAndRead("015C", 240L)
                 val oilTemp = parsePid0105Temp(oilRaw)
                 if (oilTemp != null) lastOilTempC = oilTemp
                 withContext(Dispatchers.Main) {
@@ -1015,6 +1107,7 @@ class MainActivity : AppCompatActivity() {
 
         v<View>("btnScanModules")?.setOnClickListener {
             uiScope.launch {
+                scanInsigniaModulesMultiProtocol()
                 modulesScanner.scanAllModules()
                 scanMode22DidsForA20Dth()
             }
@@ -1068,11 +1161,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         v<SeekBar>("seekPollInterval")?.apply {
-            max = 1850
-            progress = (pollIntervalMs - 150L).toInt()
+            max = 1880
+            progress = (pollIntervalMs - 120L).toInt()
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                    pollIntervalMs = (150L + progress).coerceIn(150L, 2000L)
+                    pollIntervalMs = (120L + progress).coerceIn(120L, 2000L)
                     v<TextView>("tvPollIntervalValue")?.text = "${pollIntervalMs} ms"
                 }
 
@@ -1183,6 +1276,70 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private suspend fun scanInsigniaModulesMultiProtocol() {
+        if (!isConnected) {
+            appendLog("Brak połączenia ELM327 do skanowania modułów.")
+            return
+        }
+        val activeList = mutableListOf<String>()
+        val dtcsAll = mutableListOf<String>()
+
+        withContext(Dispatchers.IO) {
+            sendCommandAndRead("AT H1", 150L)
+            sendCommandAndRead("AT CRA", 150L)
+            sendCommandAndRead("AT AR", 150L)
+
+            for (target in INSIGNIA_MODULE_TARGETS) {
+                sendCommandAndRead("AT SP ${target.protocol}", 180L)
+                sendCommandAndRead("AT SH ${target.txHeader}", 140L)
+                sendCommandAndRead("AT CRA ${target.rxFilter}", 140L)
+
+                val probe0100 = sendCommandAndRead("0100", 240L)
+                val probe2201 = if (!hasValidObdResponse(probe0100)) {
+                    sendCommandAndRead("220100", 240L)
+                } else {
+                    ""
+                }
+                val probe03 = sendCommandAndRead("03", 240L)
+
+                val responded = hasValidObdResponse(probe0100) ||
+                    hasValidObdResponse(probe2201) ||
+                    hasValidObdResponse(probe03)
+
+                if (responded) {
+                    activeList.add("${target.name} (${target.txHeader}→${target.rxFilter})")
+                    dtcsAll.addAll(parseDtcListFromHex(probe03, 0x43))
+                }
+            }
+
+            ensureEngineHeaderActive()
+        }
+
+        activeModulesCount = activeList.size
+        multiModuleScanReport = activeList
+        if (dtcsAll.isNotEmpty()) {
+            detectedDtcCodes = (detectedDtcCodes + dtcsAll).distinct()
+        }
+
+        v<TextView>("tvModulesSummary")?.text =
+            "Aktywne moduły: ${activeList.size}/${INSIGNIA_MODULE_TARGETS.size} · Wykryte DTC: ${detectedDtcCodes.size}"
+
+        if (activeList.isNotEmpty()) {
+            appendLog("Moduły aktywne (${activeList.size}): ${activeList.joinToString(", ")}")
+        } else {
+            appendLog("Skan wielomodułowy: odpowiedziały moduły z listą — sprawdź obsługę pinów MS-CAN/SW-CAN w adapterze.")
+        }
+    }
+
+    private fun hasValidObdResponse(raw: String): Boolean {
+        val clean = raw.uppercase(Locale.US).replace(Regex("[^0-9A-F]"), "")
+        if (clean.length < 4) return false
+        if (raw.contains("NO DATA", true) || raw.contains("ERROR", true) || raw.contains("UNABLE", true)) {
+            return false
+        }
+        return clean.contains("41") || clean.contains("62") || clean.contains("43") || clean.contains("47")
+    }
+
     private fun scanMode22DidsForA20Dth() {
         if (!isConnected) {
             appendLog("Brak połączenia ELM327 do skanowania DID-ów Mode 22.")
@@ -1192,7 +1349,7 @@ class MainActivity : AppCompatActivity() {
             ensureEngineHeaderActive()
             val hits = mutableListOf<String>()
             for (did in EXTENDED_A20DTH_DIDS) {
-                val resp = sendCommandAndRead(did, 260L)
+                val resp = sendCommandAndRead(did, 220L)
                 val clean = resp.uppercase(Locale.US).replace(Regex("[^0-9A-F]"), "")
                 if (clean.contains("62") && !clean.startsWith("7F")) {
                     val didCode = did.removePrefix("22")
@@ -1203,7 +1360,7 @@ class MainActivity : AppCompatActivity() {
                     val u16Part = u16?.let { " u16=$it" } ?: ""
                     hits.add("$did -> ${formatFullRawBytes(resp)} | DATA=[$pHex] (dec=[$pDec]$u16Part)")
                 }
-                Thread.sleep(40L)
+                Thread.sleep(30L)
             }
             ensureEngineHeaderActive()
 
@@ -1314,7 +1471,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun buildModulesSnapshot(): DiagModulesSummaryHelper.ModulesSnapshot {
-        val modLines = if (::modulesScanner.isInitialized) {
+        val modLines = if (multiModuleScanReport.isNotEmpty()) {
+            multiModuleScanReport
+        } else if (::modulesScanner.isInitialized) {
             val rawItems: Any? = runCatching {
                 val field = modulesScanner.javaClass.declaredFields.firstOrNull { f ->
                     List::class.java.isAssignableFrom(f.type)
@@ -1354,10 +1513,12 @@ class MainActivity : AppCompatActivity() {
         } else {
             null
         }
-        val diffKpaForSnapshot = lastDpfDiffPressureKpaDouble?.toInt() ?: lastDpfDiffKpa
+        val diffKpaForSnapshot = (smoothDiffPressureKpa ?: lastDpfDiffPressureKpaDouble)?.toInt() ?: lastDpfDiffKpa
         val extraInfo = buildList {
             lastDpfSinceReplaceKm?.let { add("Od wymiany DPF (223276): $it km") }
-            lastDpfDiffPressureKpaDouble?.let { add("Różnica ciśnień (017A): ${"%.1f".format(Locale.US, it)} kPa") }
+            (smoothDiffPressureKpa ?: lastDpfDiffPressureKpaDouble)?.let {
+                add("Różnica ciśnień (017A): ${"%.1f".format(Locale.US, it)} kPa")
+            }
             lastDpfInterruptCount?.let { add("Przerwane wypalania (223047): $it") }
             addAll(extractDpfHistoryLines())
         }
@@ -1365,7 +1526,7 @@ class MainActivity : AppCompatActivity() {
             sootPct = lastSootPercent,
             distanceSinceRegenKm = lastDpfDistanceKm,
             diffPressureKpa = diffKpaForSnapshot,
-            egtC = lastEgtC,
+            egtC = (smoothEgtC?.toInt()) ?: lastEgtC,
             regenActive = isDpfRegenActive,
             activeElapsedLabel = elapsedLabel,
             speedKmh = lastSpeedKmh,
@@ -1428,6 +1589,22 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    private fun applyProgressBarLevel(bar: ProgressBar, percent: Int) {
+        val clamped = percent.coerceIn(0, 100)
+        bar.max = 100
+        bar.progress = clamped
+        val drawable = bar.progressDrawable ?: return
+        val mutated = drawable.mutate()
+        if (mutated is LayerDrawable) {
+            val fg = mutated.findDrawableByLayerId(android.R.id.progress)
+            fg?.level = clamped * 100
+            mutated.level = clamped * 100
+        } else {
+            mutated.level = clamped * 100
+        }
+        bar.invalidate()
+    }
+
     private fun styleDpfBigBar(dark: Boolean) {
         val bar = v<ProgressBar>("dpfBigBar") ?: return
         val density = resources.displayMetrics.density
@@ -1464,11 +1641,8 @@ class MainActivity : AppCompatActivity() {
         bar.progressBackgroundTintList = null
         bar.background = null
         bar.progressDrawable = layer
-        val cur = bar.progress.coerceIn(0, 100)
-        bar.max = 100
-        bar.progress = cur
-        layer.level = cur * 100
-        clipFg.level = cur * 100
+        val cur = (lastSootPercent ?: bar.progress).coerceIn(0, 100)
+        applyProgressBarLevel(bar, cur)
         bar.requestLayout()
     }
 
@@ -1508,11 +1682,8 @@ class MainActivity : AppCompatActivity() {
         bar.progressBackgroundTintList = null
         bar.background = null
         bar.progressDrawable = layerDrawable
-        val currentProgress = bar.progress.coerceIn(0, 100)
-        bar.max = 100
-        bar.progress = currentProgress
-        layerDrawable.level = currentProgress * 100
-        clipProgress.level = currentProgress * 100
+        val currentProgress = (lastOilLifePct ?: bar.progress).coerceIn(0, 100)
+        applyProgressBarLevel(bar, currentProgress)
         bar.requestLayout()
     }
 
@@ -1739,14 +1910,14 @@ class MainActivity : AppCompatActivity() {
 
         updateGaugeVisual(
             gaugeView = v<View>("gaugeRpm"),
-            value = lastRpm.toFloat(),
+            value = smoothRpm.toFloat(),
             minValue = 0f,
             maxValue = 5000f,
             dark = dark
         )
         updateGaugeVisual(
             gaugeView = v<View>("gaugeSpeed"),
-            value = lastSpeedKmh.toFloat(),
+            value = smoothSpeedKmh.toFloat(),
             minValue = 0f,
             maxValue = 260f,
             dark = dark
@@ -2122,6 +2293,7 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.parseColor(if (dark) "#EFF6FF" else "#1D4ED8"))
         }
 
+        normalizeMainTilesGrid()
         launcherTilesHelper?.refreshTheme()
         updateThemeButtonsUi()
         updateSoundControlsUi()
@@ -2216,6 +2388,7 @@ class MainActivity : AppCompatActivity() {
         manualDisconnect = false
         reconnectJob?.cancel()
         pollJob?.cancel()
+        fastGaugeJob?.cancel()
         updateConnectionUi(connected = false, statusLabel = "Łączenie...")
 
         uiScope.launch(Dispatchers.IO) {
@@ -2240,6 +2413,7 @@ class MainActivity : AppCompatActivity() {
                     soundController.play(SoundEvent.BT_CONNECTED)
                     appendLog("Połączono z ELM327 [$address].")
                 }
+                startFastGaugeLoop()
                 startPollingLoop()
             } catch (e: Exception) {
                 closeSocketQuietly()
@@ -2254,24 +2428,26 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun initElm327Sequence() {
-        val resetResp = sendCommandAndRead("AT Z", 750L)
-        Thread.sleep(300L)
+        val resetResp = sendCommandAndRead("AT Z", 650L)
+        Thread.sleep(220L)
         uiScope.launch(Dispatchers.Main) {
             appendLog("AT INIT AT Z -> ${formatFullRawBytes(resetResp)}")
         }
 
         val baseCmds = listOf(
-            "AT E0" to 300L,
-            "AT L0" to 300L,
-            "AT S1" to 300L,
-            "AT SP 6" to 420L,
-            "AT SH 7E0" to 350L,
-            "AT CRA 7E8" to 350L,
-            "0100" to 550L,
-            "010C" to 450L,
-            "221154" to 450L,
-            "221155" to 450L,
-            "221130" to 450L
+            "AT E0" to 180L,
+            "AT L0" to 180L,
+            "AT S0" to 180L,
+            "AT AT 1" to 180L,
+            "AT ST 18" to 180L,
+            "AT SP 6" to 320L,
+            "AT SH 7E0" to 220L,
+            "AT CRA 7E8" to 220L,
+            "0100" to 420L,
+            "010C" to 300L,
+            "221154" to 320L,
+            "221155" to 320L,
+            "221130" to 320L
         )
 
         var protocolOk = false
@@ -2284,14 +2460,14 @@ class MainActivity : AppCompatActivity() {
             uiScope.launch(Dispatchers.Main) {
                 appendLog("AT INIT $cmd -> ${formatFullRawBytes(resp)}")
             }
-            Thread.sleep(70L)
+            Thread.sleep(40L)
         }
 
         if (!protocolOk) {
-            val fallbackResp = sendCommandAndRead("AT SP 0", 450L)
-            val headerResp = sendCommandAndRead("AT SH 7E0", 350L)
-            val craResp = sendCommandAndRead("AT CRA 7E8", 350L)
-            val probeResp = sendCommandAndRead("010C", 550L)
+            val fallbackResp = sendCommandAndRead("AT SP 0", 380L)
+            val headerResp = sendCommandAndRead("AT SH 7E0", 220L)
+            val craResp = sendCommandAndRead("AT CRA 7E8", 220L)
+            val probeResp = sendCommandAndRead("010C", 400L)
             uiScope.launch(Dispatchers.Main) {
                 appendLog("AT FALLBACK AT SP 0 -> $fallbackResp | SH -> $headerResp | CRA -> $craResp | 010C -> $probeResp")
             }
@@ -2299,8 +2475,60 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun ensureEngineHeaderActive() {
-        sendCommandAndRead("AT SH 7E0", 250L)
-        sendCommandAndRead("AT CRA 7E8", 250L)
+        sendCommandAndRead("AT SH 7E0", 130L)
+        sendCommandAndRead("AT CRA 7E8", 130L)
+    }
+
+    private fun startFastGaugeLoop() {
+        fastGaugeJob?.cancel()
+        fastGaugeJob = uiScope.launch(Dispatchers.IO) {
+            while (isActive && isConnected) {
+                if (!modulesScanner.isScanningModules) {
+                    val rpmRaw = sendCommandAndRead("010C", 130L)
+                    val spdRaw = sendCommandAndRead("010D", 130L)
+                    val parsedRpm = parsePid010CRpm(rpmRaw)
+                    val parsedSpd = parsePid010DSpeed(spdRaw)
+                    if (parsedRpm != null) lastRpm = parsedRpm
+                    if (parsedSpd != null) lastSpeedKmh = parsedSpd
+
+                    val alphaRpm = 0.45
+                    val alphaSpd = 0.45
+                    smoothRpm = if (smoothRpm == 0.0 && lastRpm > 0.0) {
+                        lastRpm
+                    } else {
+                        smoothRpm + alphaRpm * (lastRpm - smoothRpm)
+                    }
+                    smoothSpeedKmh += alphaSpd * (lastSpeedKmh.toDouble() - smoothSpeedKmh)
+
+                    withContext(Dispatchers.Main) {
+                        val dark = isDarkThemeActive()
+                        val dispRpm = smoothRpm.toInt()
+                        val dispSpd = smoothSpeedKmh.toInt()
+                        v<TextView>("tvRpmValue")?.text = dispRpm.toString()
+                        v<TextView>("tvRpmSub")?.text =
+                            "OBR./MIN ×1000: ${"%.1f".format(Locale.US, smoothRpm / 1000.0).replace('.', ',')}"
+                        updateGaugeVisual(
+                            gaugeView = v<View>("gaugeRpm"),
+                            value = smoothRpm.toFloat(),
+                            minValue = 0f,
+                            maxValue = 5000f,
+                            dark = dark
+                        )
+
+                        v<TextView>("tvSpeedValue")?.text = dispSpd.toString()
+                        v<TextView>("tvGearBadge")?.text = estimateGear(smoothRpm, dispSpd)
+                        updateGaugeVisual(
+                            gaugeView = v<View>("gaugeSpeed"),
+                            value = smoothSpeedKmh.toFloat(),
+                            minValue = 0f,
+                            maxValue = 260f,
+                            dark = dark
+                        )
+                    }
+                }
+                delay(75L)
+            }
+        }
     }
 
     private fun startPollingLoop() {
@@ -2315,19 +2543,41 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // Poprawne wycinanie bajtów danych z pojedynczych i wieloramkowych (ISO-TP: 10 xx, 21, 22...) odpowiedzi CAN
     private fun extractIsoTpDataBytes(raw: String, serviceHex: String, pidOrDidHex: String): List<Int> {
         val lines = raw.replace("\r", "\n").split("\n")
         val collected = ArrayList<Int>()
         for (line in lines) {
             val trimmed = line.trim()
             if (trimmed.isEmpty()) continue
-            val withoutFramePrefix = trimmed
+            if (trimmed.contains("NO DATA", true) || trimmed.contains("ERROR", true) || trimmed.contains("7F", true)) {
+                continue
+            }
+            val withoutHeader = trimmed
                 .replace(Regex("^\\s*[0-9A-Fa-f]{1,3}\\s*:\\s*"), "")
                 .replace(Regex("^\\s*[0-9A-Fa-f]{3}(?=\\s+[0-9A-Fa-f]{2})"), "")
-            val hexTokens = Regex("\\b[0-9A-Fa-f]{2}\\b").findAll(withoutFramePrefix)
+            val tokens = Regex("\\b[0-9A-Fa-f]{2}\\b").findAll(withoutHeader)
                 .mapNotNull { it.value.toIntOrNull(16) }
                 .toList()
-            collected.addAll(hexTokens)
+            if (tokens.isEmpty()) continue
+
+            // Jeśli linia zaczyna się od ISO-TP PCI (0x0n Single Frame, 0x1n First Frame, 0x2n Consecutive Frame)
+            val first = tokens.first()
+            when {
+                (first and 0xF0) == 0x00 && tokens.size >= 2 -> {
+                    val len = (first and 0x0F).coerceAtMost(tokens.size - 1)
+                    collected.addAll(tokens.subList(1, 1 + len))
+                }
+                (first and 0xF0) == 0x10 && tokens.size >= 3 -> {
+                    collected.addAll(tokens.subList(2, tokens.size))
+                }
+                (first and 0xF0) == 0x20 && tokens.size >= 2 -> {
+                    collected.addAll(tokens.subList(1, tokens.size))
+                }
+                else -> {
+                    collected.addAll(tokens)
+                }
+            }
         }
 
         val svc = serviceHex.uppercase(Locale.US).toInt(16)
@@ -2407,7 +2657,17 @@ class MainActivity : AppCompatActivity() {
         val p303B = extractIsoTpDataBytes(egtDidRaw, "62", "303B")
         if (p303B.size >= 2) {
             val rawEgtU16 = ((p303B[0] and 0xFF) shl 8) or (p303B[1] and 0xFF)
-            nextEgtC = (rawEgtU16 * 0.1).toInt()
+            val candidateEgt = (rawEgtU16 * 0.1).toInt()
+            if (candidateEgt in -40..950) {
+                nextEgtC = candidateEgt
+            }
+        }
+        if (nextEgtC != null) {
+            smoothEgtC = if (smoothEgtC == null) {
+                nextEgtC.toDouble()
+            } else {
+                smoothEgtC!! + 0.35 * (nextEgtC.toDouble() - smoothEgtC!!)
+            }
         }
 
         var nextInterruptCount = lastDpfInterruptCount
@@ -2424,8 +2684,16 @@ class MainActivity : AppCompatActivity() {
             val lo = b017A[2] and 0xFF
             val signedDiff = (hi shl 8) or lo
             val kpaVal = signedDiff * 0.1
-            nextDiffDouble = kpaVal
-            nextDiffInt = kpaVal.toInt()
+            // Odfiltrowanie niefizycznych skoków różnicy ciśnień DPF (> 120 kPa lub < -20 kPa)
+            if (kpaVal in -20.0..120.0) {
+                nextDiffDouble = kpaVal
+                smoothDiffPressureKpa = if (smoothDiffPressureKpa == null) {
+                    kpaVal
+                } else {
+                    smoothDiffPressureKpa!! + 0.30 * (kpaVal - smoothDiffPressureKpa!!)
+                }
+                nextDiffInt = (smoothDiffPressureKpa ?: kpaVal).toInt()
+            }
         }
 
         val didPairs = mutableListOf(
@@ -2473,15 +2741,16 @@ class MainActivity : AppCompatActivity() {
         lastOilTempC = oilTemp
         lastVoltageV = voltage
 
+        val effectiveEgtInt = (smoothEgtC?.toInt()) ?: nextEgtC
         val nowMs = SystemClock.elapsedRealtime()
-        processDpfRegenState(sootPct = nextSootPct, egtC = nextEgtC, nowMs = nowMs)
+        processDpfRegenState(sootPct = nextSootPct, egtC = effectiveEgtInt, nowMs = nowMs)
 
         uiScope.launch(Dispatchers.Main) {
             dpfController.updateLiveTelemetry(
                 sootPercent = nextSootPct,
                 distanceSinceRegenKm = nextDistanceKm,
-                egtTempC = nextEgtC,
-                diffPressureKpa = nextDiffDouble ?: nextDiffInt?.toDouble(),
+                egtTempC = effectiveEgtInt,
+                diffPressureKpa = smoothDiffPressureKpa ?: nextDiffDouble ?: nextDiffInt?.toDouble(),
                 regenActive = isDpfRegenActive
             )
             logDidChanges(didPairs)
@@ -2500,9 +2769,9 @@ class MainActivity : AppCompatActivity() {
                 oilC = oilTemp,
                 sootPct = nextSootPct,
                 distanceKm = nextDistanceKm,
-                diffKpaDouble = nextDiffDouble,
+                diffKpaDouble = smoothDiffPressureKpa ?: nextDiffDouble,
                 diffKpa = nextDiffInt,
-                egtC = nextEgtC,
+                egtC = effectiveEgtInt,
                 nowMs = nowMs
             )
         }
@@ -2687,22 +2956,24 @@ class MainActivity : AppCompatActivity() {
     ) {
         val dark = isDarkThemeActive()
 
-        v<TextView>("tvRpmValue")?.text = rpm.toInt().toString()
+        val dispRpm = smoothRpm.toInt()
+        val dispSpd = smoothSpeedKmh.toInt()
+        v<TextView>("tvRpmValue")?.text = dispRpm.toString()
         v<TextView>("tvRpmSub")?.text =
-            "OBR./MIN ×1000: ${"%.1f".format(Locale.US, rpm / 1000.0).replace('.', ',')}"
+            "OBR./MIN ×1000: ${"%.1f".format(Locale.US, smoothRpm / 1000.0).replace('.', ',')}"
         updateGaugeVisual(
             gaugeView = v<View>("gaugeRpm"),
-            value = rpm.toFloat(),
+            value = smoothRpm.toFloat(),
             minValue = 0f,
             maxValue = 5000f,
             dark = dark
         )
 
-        v<TextView>("tvSpeedValue")?.text = speedKmh.toString()
-        v<TextView>("tvGearBadge")?.text = estimateGear(rpm, speedKmh)
+        v<TextView>("tvSpeedValue")?.text = dispSpd.toString()
+        v<TextView>("tvGearBadge")?.text = estimateGear(smoothRpm, dispSpd)
         updateGaugeVisual(
             gaugeView = v<View>("gaugeSpeed"),
-            value = speedKmh.toFloat(),
+            value = smoothSpeedKmh.toFloat(),
             minValue = 0f,
             maxValue = 260f,
             dark = dark
@@ -2725,7 +2996,7 @@ class MainActivity : AppCompatActivity() {
         v<TextView>("tvTurboValue")?.text =
             boostBar?.let { "${"%.2f".format(Locale.US, it).replace('.', ',')} bar" } ?: "— bar"
         v<TextView>("tvMapBaroSub")?.text =
-            "MAP: ${mapKpa?.let { "$it kPa" } ?: "— kPa"} · baro: ${baroKpa?.let { "$it kPa" } ?: "— kPa"}"
+            "MAP: ${mapKpa?.let { "$it kPa" } ?: "—"} · Baro: ${baroKpa?.let { "$it kPa" } ?: "—"}"
 
         v<TextView>("tvVoltageValue")?.text =
             voltage?.let { "${"%.1f".format(Locale.US, it).replace('.', ',')} V" } ?: "— V"
@@ -2778,10 +3049,7 @@ class MainActivity : AppCompatActivity() {
         val barView = v<View>("dpfBigBar")
         if (barView is ProgressBar) {
             styleDpfBigBar(dark)
-            barView.max = 100
-            barView.progress = clampedSoot
-            barView.progressDrawable?.mutate()?.level = clampedSoot * 100
-            barView.invalidate()
+            applyProgressBarLevel(barView, clampedSoot)
         } else {
             invokeViewMethod(barView, "setProgress", clampedSoot.toFloat())
             invokeViewMethod(barView, "setPercent", clampedSoot)
@@ -2803,7 +3071,7 @@ class MainActivity : AppCompatActivity() {
         v<TextView>("tvElmPerfStats")?.text =
             "⚡ ELM327 RTT: ${lastElmRttMs?.let { "$it ms" } ?: "— ms"} · OK: $elmOkCount / Błędy: $elmErrCount"
 
-        pushChartSample(ChartMetric.SPEED, speedKmh.toFloat())
+        pushChartSample(ChartMetric.SPEED, smoothSpeedKmh.toFloat())
         if (egtC != null) pushChartSample(ChartMetric.EGT, egtC.toFloat())
         if (sootPct != null) pushChartSample(ChartMetric.DPF, sootPct.toFloat())
         if (boostBar != null) pushChartSample(ChartMetric.BOOST, boostBar.toFloat())
@@ -2815,7 +3083,7 @@ class MainActivity : AppCompatActivity() {
         notifierAndExport.updateLiveConnectionNotification(
             connected = isConnected,
             deviceLabel = selectedDeviceName ?: selectedDeviceAddress ?: "ELM327",
-            speedKmh = speedKmh,
+            speedKmh = dispSpd,
             tripDistanceKm = tripController.tripDistanceKm,
             sootPercent = sootPct,
             regenProgress = regenProg
@@ -2837,7 +3105,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateOilUi(oilTemp: Int?, oilLifePct: Int?) {
         v<TextView>("tvOilLifePercent")?.text = oilLifePct?.let { "$it%" } ?: "— %"
-        v<ProgressBar>("progressOilLife")?.progress = oilLifePct ?: 0
+        v<ProgressBar>("progressOilLife")?.let { bar ->
+            styleOilIntervalBar(isDarkThemeActive())
+            applyProgressBarLevel(bar, oilLifePct ?: 0)
+        }
         v<TextView>("tvOilLifeStatus")?.text = if (oilLifePct != null) {
             val kmDone = ((oilLifePct / 100.0) * 30000.0).toInt()
             "Zużycie interwału: $oilLifePct% (~$kmDone km z 30 000 km)"
@@ -2869,8 +3140,8 @@ class MainActivity : AppCompatActivity() {
 
         val found = withContext(Dispatchers.IO) {
             ensureEngineHeaderActive()
-            val mode03 = sendCommandAndRead("03", 550L)
-            val mode07 = sendCommandAndRead("07", 550L)
+            val mode03 = sendCommandAndRead("03", 450L)
+            val mode07 = sendCommandAndRead("07", 450L)
             (parseDtcListFromHex(mode03, 0x43) + parseDtcListFromHex(mode07, 0x47)).distinct()
         }
 
@@ -2969,7 +3240,7 @@ class MainActivity : AppCompatActivity() {
             .setPositiveButton("Kasuj błędy") { _, _ ->
                 uiScope.launch(Dispatchers.IO) {
                     ensureEngineHeaderActive()
-                    val resp = sendCommandAndRead("04", 650L)
+                    val resp = sendCommandAndRead("04", 550L)
                     withContext(Dispatchers.Main) {
                         detectedDtcCodes = emptyList()
                         v<TextView>("tvDtcStatusBanner")?.apply {
@@ -3044,7 +3315,7 @@ class MainActivity : AppCompatActivity() {
                         if (ch == '>') break
                         sb.append(ch)
                     } else {
-                        Thread.sleep(15L)
+                        Thread.sleep(10L)
                     }
                 }
                 val cleaned = sb.toString().replace("\r", "\n").trim().ifEmpty { "NO DATA" }
@@ -3131,7 +3402,7 @@ class MainActivity : AppCompatActivity() {
         notifierAndExport.updateLiveConnectionNotification(
             connected = connected,
             deviceLabel = selectedDeviceName ?: selectedDeviceAddress ?: "ELM327",
-            speedKmh = lastSpeedKmh,
+            speedKmh = smoothSpeedKmh.toInt(),
             tripDistanceKm = tripController.tripDistanceKm,
             sootPercent = lastSootPercent,
             regenProgress = if (isDpfRegenActive) computeRegenProgress(lastSootPercent) else null
