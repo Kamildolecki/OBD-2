@@ -40,38 +40,50 @@ class DiagObdQueue(
         tasks.firstOrNull { it.id == id }?.lastResponse ?: "NO DATA"
     }
 
-    suspend fun executeCycle(): Long = queueMutex.withLock {
-        cycleCounter += 1L
-        val currentCycle = cycleCounter
-        var maxCycleRttMs = 0L
+    suspend fun snapshotResponses(): Map<String, String> = queueMutex.withLock {
+        tasks.associate { it.id to it.lastResponse }
+    }
 
-        val dueTasks = tasks.filter { task ->
-            (currentCycle - task.lastPollCycle) >= task.intervalCycles.coerceAtLeast(1)
-        }.sortedBy { task ->
-            when (task.priority) {
-                Priority.HIGH -> 0
-                Priority.MEDIUM -> 1
-                Priority.LOW -> 2
+    suspend fun executeCycle(): Long {
+        val currentCycle: Long
+        val dueTasks: List<ObdTask>
+
+        queueMutex.withLock {
+            cycleCounter += 1L
+            currentCycle = cycleCounter
+            dueTasks = tasks.filter { task ->
+                (currentCycle - task.lastPollCycle) >= task.intervalCycles.coerceAtLeast(1)
+            }.sortedBy { task ->
+                when (task.priority) {
+                    Priority.HIGH -> 0
+                    Priority.MEDIUM -> 1
+                    Priority.LOW -> 2
+                }
             }
         }
 
+        var maxCycleRttMs = 0L
+
         for (task in dueTasks) {
-            val flushBefore = task.needsFlushBeforeNext
+            val flushBefore = queueMutex.withLock { task.needsFlushBeforeNext }
             val t0 = SystemClock.elapsedRealtime()
             val resp = sendCommand(task.command, task.waitMs, flushBefore)
             val rtt = (SystemClock.elapsedRealtime() - t0).coerceAtLeast(1L)
+            val unclean = isUncleanOrErrorResponse(resp)
 
-            task.lastResponse = resp
-            task.lastPollCycle = currentCycle
-            task.lastRttMs = rtt
-            task.needsFlushBeforeNext = isUncleanOrErrorResponse(resp)
+            queueMutex.withLock {
+                task.lastResponse = resp
+                task.lastPollCycle = currentCycle
+                task.lastRttMs = rtt
+                task.needsFlushBeforeNext = unclean
+            }
 
             if (rtt > maxCycleRttMs) {
                 maxCycleRttMs = rtt
             }
         }
 
-        maxCycleRttMs.coerceAtLeast(1L)
+        return maxCycleRttMs.coerceAtLeast(1L)
     }
 
     private fun isUncleanOrErrorResponse(resp: String): Boolean {
