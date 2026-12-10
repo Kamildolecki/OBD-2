@@ -538,7 +538,7 @@ class MainActivity : AppCompatActivity() {
     private fun normalizeMainTilesGrid() {
         val density = resources.displayMetrics.density
         val gapPx = (10f * density).toInt()
-        val tileHeightPx = (118f * density).toInt()
+        val minTileHeightPx = (122f * density).toInt()
 
         val tileIds = listOf(
             "cardTurbo", "cardVoltage",
@@ -551,18 +551,18 @@ class MainActivity : AppCompatActivity() {
             val lp = card.layoutParams
             if (lp is LinearLayout.LayoutParams) {
                 lp.width = 0
-                lp.height = tileHeightPx
+                lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
                 lp.weight = 1f
                 card.layoutParams = lp
             } else if (lp != null) {
-                lp.height = tileHeightPx
+                lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
                 card.layoutParams = lp
             }
 
             (card as? ViewGroup)?.let { vg ->
-                vg.minimumHeight = tileHeightPx
-                val padH = (16f * density).toInt()
-                val padV = (14f * density).toInt()
+                vg.minimumHeight = minTileHeightPx
+                val padH = (14f * density).toInt()
+                val padV = (12f * density).toInt()
                 vg.setPadding(padH, padV, padH, padV)
             }
 
@@ -580,6 +580,7 @@ class MainActivity : AppCompatActivity() {
                     val child = row.getChildAt(i)
                     val clp = child.layoutParams
                     if (clp is LinearLayout.LayoutParams) {
+                        clp.height = ViewGroup.LayoutParams.MATCH_PARENT
                         clp.leftMargin = if (i == 0) 0 else gapPx / 2
                         clp.rightMargin = if (i == row.childCount - 1) 0 else gapPx / 2
                         child.layoutParams = clp
@@ -2232,45 +2233,45 @@ class MainActivity : AppCompatActivity() {
 
         applyTintedRoundedSurface(
             target = v<View>("btnToggleDpfSection"),
-            fillHex = if (dark) "#0F2942" else "#FFFFFF",
-            strokeHex = if (dark) "#1D4ED8" else "#E2E8F0",
+            fillHex = if (dark) "#0F2942" else "#EFF6FF",
+            strokeHex = if (dark) "#1D4ED8" else "#BFDBFE",
             radiusDp = 16f,
-            strokeWidthDp = 1f
+            strokeWidthDp = 1.2f
         )
         applyTintedRoundedSurface(
             target = v<View>("btnToggleTripSection"),
             fillHex = if (dark) "#2E260C" else "#FFFBEB",
             strokeHex = if (dark) "#A16207" else "#FDE68A",
             radiusDp = 16f,
-            strokeWidthDp = 1f
+            strokeWidthDp = 1.2f
         )
         applyTintedRoundedSurface(
             target = v<View>("btnToggleOilSection"),
-            fillHex = if (dark) "#331B0B" else "#FFFFFF",
-            strokeHex = if (dark) "#C2410C" else "#E2E8F0",
+            fillHex = if (dark) "#331B0B" else "#FFF7ED",
+            strokeHex = if (dark) "#C2410C" else "#FED7AA",
             radiusDp = 16f,
-            strokeWidthDp = 1f
+            strokeWidthDp = 1.2f
         )
         applyTintedRoundedSurface(
             target = v<View>("btnToggleModulesSection"),
-            fillHex = if (dark) "#241438" else "#FFFFFF",
-            strokeHex = if (dark) "#7E22CE" else "#E2E8F0",
+            fillHex = if (dark) "#241438" else "#FAF5FF",
+            strokeHex = if (dark) "#7E22CE" else "#E9D5FF",
             radiusDp = 16f,
-            strokeWidthDp = 1f
+            strokeWidthDp = 1.2f
         )
         applyTintedRoundedSurface(
             target = v<View>("btnToggleChartsSection"),
-            fillHex = if (dark) "#0E2439" else "#FFFFFF",
-            strokeHex = if (dark) "#0284C7" else "#E2E8F0",
+            fillHex = if (dark) "#0E2439" else "#F0F9FF",
+            strokeHex = if (dark) "#0284C7" else "#BAE6FD",
             radiusDp = 16f,
-            strokeWidthDp = 1f
+            strokeWidthDp = 1.2f
         )
         applyTintedRoundedSurface(
             target = v<View>("btnToggleLogsSection"),
-            fillHex = if (dark) "#111827" else "#FFFFFF",
-            strokeHex = stroke,
+            fillHex = if (dark) "#111827" else "#F8FAFC",
+            strokeHex = if (dark) "#334155" else "#CBD5E1",
             radiusDp = 16f,
-            strokeWidthDp = 1f
+            strokeWidthDp = 1.2f
         )
 
         listOf("btnToggleThemeGroup", "btnToggleSoundGroup", "btnToggleObdAlertsGroup").forEach { id ->
