@@ -1,5 +1,7 @@
 package com.insignia.diag
 
+import java.util.Locale
+
 internal object ObdParsers {
 
     private val NON_HEX_TOKENS = setOf(
@@ -8,7 +10,7 @@ internal object ObdParsers {
     )
 
     private fun normalizeCommandHex(command: String): String {
-        return command.replace(Regex("[^0-9A-Fa-f]"), "").uppercase()
+        return command.replace(Regex("[^0-9A-Fa-f]"), "").uppercase(Locale.US)
     }
 
     fun parseSootFromResponse(command: String, raw: String): Int? {
@@ -16,7 +18,7 @@ internal object ObdParsers {
         if (cmd == "017C") {
             val bytes = parsePidBytes(raw, expectedService = 0x41, expectedPid = 0x7C, minDataBytes = 2)
                 ?: return null
-            val value = ((bytes[0] * 256) + bytes[1]) / 10
+            val value = ((bytes[0] and 0xFF) * 256 + (bytes[1] and 0xFF)) / 10
             return value.coerceIn(0, 100)
         }
         if (cmd.length < 6) return null
@@ -26,9 +28,9 @@ internal object ObdParsers {
             ?: return null
 
         val value = if (data.size >= 2 && data[0] in 0..3) {
-            ((data[0] * 256) + data[1]) / 10
+            (((data[0] and 0xFF) * 256) + (data[1] and 0xFF)) / 10
         } else {
-            data[0]
+            data[0] and 0xFF
         }
         return if (value in 0..120) value.coerceIn(0, 100) else null
     }
@@ -40,7 +42,7 @@ internal object ObdParsers {
         val didLow = cmd.substring(4, 6).toIntOrNull(16) ?: return null
         val data = parseDidBytes(raw, expectedDidHigh = didHigh, expectedDidLow = didLow, minDataBytes = 1)
             ?: return null
-        return data[0]
+        return data[0] and 0xFF
     }
 
     fun parseRegenDistanceFromResponse(command: String, raw: String): Int? {
@@ -51,11 +53,11 @@ internal object ObdParsers {
         val data = parseDidBytes(raw, expectedDidHigh = didHigh, expectedDidLow = didLow, minDataBytes = 2)
             ?: return null
         val dist = if (data.size >= 3) {
-            (data[0] * 65536) + (data[1] * 256) + data[2]
+            ((data[0] and 0xFF) shl 16) or ((data[1] and 0xFF) shl 8) or (data[2] and 0xFF)
         } else {
-            (data[0] * 256) + data[1]
+            ((data[0] and 0xFF) shl 8) or (data[1] and 0xFF)
         }
-        return if (dist in 0..20_000) dist else null
+        return if (dist in 0..50_000) dist else null
     }
 
     fun parseEgtFromResponse(command: String, raw: String): Int? {
@@ -64,7 +66,7 @@ internal object ObdParsers {
             val pid = cmd.substring(2, 4).toIntOrNull(16) ?: return null
             val bytes = parsePidBytes(raw, expectedService = 0x41, expectedPid = pid, minDataBytes = 3)
                 ?: return null
-            val tempC = (((bytes[1] * 256) + bytes[2]) / 10) - 40
+            val tempC = ((((bytes[1] and 0xFF) shl 8) or (bytes[2] and 0xFF)) / 10) - 40
             return if (tempC in -40..1000) tempC else null
         }
 
@@ -75,10 +77,10 @@ internal object ObdParsers {
             ?: return null
 
         val tempC = if (data.size >= 2) {
-            val raw16 = (data[0] * 256) + data[1]
-            if (raw16 > 1000) (raw16 / 10) - 40 else raw16 - 40
+            val raw16 = ((data[0] and 0xFF) shl 8) or (data[1] and 0xFF)
+            if (raw16 > 1000) ((raw16 * 0.1).toInt()) else raw16
         } else {
-            (data[0] * 5) - 40
+            ((data[0] and 0xFF) * 5) - 40
         }
         return if (tempC in -40..1000) tempC else null
     }
@@ -86,11 +88,13 @@ internal object ObdParsers {
     fun parseDiffPressureFromResponse(command: String, raw: String): Int? {
         val cmd = normalizeCommandHex(command)
         if (cmd == "017A") {
-            val bytes = parsePidBytes(raw, expectedService = 0x41, expectedPid = 0x7A, minDataBytes = 3)
+            val bytes = parsePidBytes(raw, expectedService = 0x41, expectedPid = 0x7A, minDataBytes = 2)
                 ?: return null
-            val rawPa = (bytes[1] * 256) + bytes[2]
-            val kpa = rawPa / 100
-            return if (kpa in 0..250) kpa else null
+            val hi = bytes[0].toByte().toInt()
+            val lo = bytes[1] and 0xFF
+            val signedRaw = (hi shl 8) or lo
+            val kpa = (signedRaw * 0.1).toInt()
+            return if (kpa in -5..250) kpa.coerceAtLeast(0) else null
         }
 
         if (cmd.length < 6) return null
@@ -100,10 +104,10 @@ internal object ObdParsers {
             ?: return null
 
         val kpa = if (data.size >= 2) {
-            val v = (data[0] * 256) + data[1]
+            val v = ((data[0] and 0xFF) shl 8) or (data[1] and 0xFF)
             if (v > 250) v / 10 else v
         } else {
-            data[0]
+            data[0] and 0xFF
         }
         return if (kpa in 0..250) kpa else null
     }
@@ -116,7 +120,7 @@ internal object ObdParsers {
         val data = parseDidBytes(raw, expectedDidHigh = didHigh, expectedDidLow = didLow, minDataBytes = 1)
             ?: return null
 
-        val rawVal = data[0]
+        val rawVal = data[0] and 0xFF
         if (rawVal !in 0..100) return null
 
         val remainingPercent = rawVal.coerceIn(0, 100)
@@ -199,7 +203,7 @@ internal object ObdParsers {
         for (line in lines) {
             val tokens = line.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
             for (token in tokens) {
-                val upper = token.uppercase()
+                val upper = token.uppercase(Locale.US)
                 if (upper in NON_HEX_TOKENS) continue
                 val hexOnly = upper.replace(Regex("[^0-9A-F]"), "")
                 if (hexOnly.isEmpty()) continue
@@ -207,7 +211,6 @@ internal object ObdParsers {
                 if (hexOnly.length == 2) {
                     hexOnly.toIntOrNull(16)?.let { out.add(it) }
                 } else if (hexOnly.length >= 4 && hexOnly.length % 2 == 0) {
-                    // Obsługa sklejonych bajtów hex bez spacji, np. 6232750C
                     var idx = 0
                     while (idx + 1 < hexOnly.length) {
                         hexOnly.substring(idx, idx + 2).toIntOrNull(16)?.let { out.add(it) }
