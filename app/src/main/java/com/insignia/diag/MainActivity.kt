@@ -91,7 +91,6 @@ class MainActivity : AppCompatActivity() {
             "221301", "221302", "221303", "221401", "221402"
         )
 
-        // Adresy modułów dla Opel Insignia (GMLAN HS-CAN / SW-CAN / MS-CAN)
         private val INSIGNIA_MODULE_TARGETS = listOf(
             ModuleTarget("ECM (Silnik)", "7E0", "7E8", "6"),
             ModuleTarget("TCM (Skrzynia)", "7E1", "7E9", "6"),
@@ -479,10 +478,10 @@ class MainActivity : AppCompatActivity() {
             DiagObdQueue.ObdTask("rail", "0123", 220L, DiagObdQueue.Priority.MEDIUM, 4),
             DiagObdQueue.ObdTask("egr", "012C", 220L, DiagObdQueue.Priority.MEDIUM, 4),
 
-            DiagObdQueue.ObdTask("dpf_soot", "223275", 220L, DiagObdQueue.Priority.MEDIUM, 3),
-            DiagObdQueue.ObdTask("dpf_dist_regen", "223277", 220L, DiagObdQueue.Priority.MEDIUM, 3),
-            DiagObdQueue.ObdTask("dpf_egt", "22303B", 200L, DiagObdQueue.Priority.MEDIUM, 2),
-            DiagObdQueue.ObdTask("dpf_diff_017a", "017A", 220L, DiagObdQueue.Priority.MEDIUM, 2),
+            DiagObdQueue.ObdTask("dpf_soot", "223275", 240L, DiagObdQueue.Priority.MEDIUM, 2),
+            DiagObdQueue.ObdTask("dpf_dist_regen", "223277", 240L, DiagObdQueue.Priority.MEDIUM, 2),
+            DiagObdQueue.ObdTask("dpf_egt", "22303B", 200L, DiagObdQueue.Priority.MEDIUM, 1),
+            DiagObdQueue.ObdTask("dpf_diff_017a", "017A", 220L, DiagObdQueue.Priority.MEDIUM, 1),
 
             DiagObdQueue.ObdTask("did_1154", "221154", 220L, DiagObdQueue.Priority.MEDIUM, 3),
             DiagObdQueue.ObdTask("did_1155", "221155", 220L, DiagObdQueue.Priority.MEDIUM, 3),
@@ -1327,7 +1326,7 @@ class MainActivity : AppCompatActivity() {
         if (activeList.isNotEmpty()) {
             appendLog("Moduły aktywne (${activeList.size}): ${activeList.joinToString(", ")}")
         } else {
-            appendLog("Skan wielomodułowy: odpowiedziały moduły z listą — sprawdź obsługę pinów MS-CAN/SW-CAN w adapterze.")
+            appendLog("Skan wielomodułowy: sprawdź obsługę pinów MS-CAN/SW-CAN w adapterze.")
         }
     }
 
@@ -2543,64 +2542,37 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // Poprawne wycinanie bajtów danych z pojedynczych i wieloramkowych (ISO-TP: 10 xx, 21, 22...) odpowiedzi CAN
-    private fun extractIsoTpDataBytes(raw: String, serviceHex: String, pidOrDidHex: String): List<Int> {
-        val lines = raw.replace("\r", "\n").split("\n")
-        val collected = ArrayList<Int>()
-        for (line in lines) {
-            val trimmed = line.trim()
-            if (trimmed.isEmpty()) continue
-            if (trimmed.contains("NO DATA", true) || trimmed.contains("ERROR", true) || trimmed.contains("7F", true)) {
-                continue
-            }
-            val withoutHeader = trimmed
-                .replace(Regex("^\\s*[0-9A-Fa-f]{1,3}\\s*:\\s*"), "")
-                .replace(Regex("^\\s*[0-9A-Fa-f]{3}(?=\\s+[0-9A-Fa-f]{2})"), "")
-            val tokens = Regex("\\b[0-9A-Fa-f]{2}\\b").findAll(withoutHeader)
-                .mapNotNull { it.value.toIntOrNull(16) }
-                .toList()
-            if (tokens.isEmpty()) continue
+    // Wyciąga bajty danych zarówno z odpowiedzi ze spacjami, jak i ciągłych ramek hex / ISO-TP z logów
+    private fun extractHexStreamDataBytes(raw: String, serviceHex: String, pidOrDidHex: String): List<Int> {
+        if (raw.isBlank() || raw.contains("NO DATA", true) || raw.contains("ERROR", true)) {
+            return emptyList()
+        }
+        val cleanHex = raw.uppercase(Locale.US).replace(Regex("[^0-9A-F]"), "")
+        if (cleanHex.length < 4) return emptyList()
 
-            // Jeśli linia zaczyna się od ISO-TP PCI (0x0n Single Frame, 0x1n First Frame, 0x2n Consecutive Frame)
-            val first = tokens.first()
-            when {
-                (first and 0xF0) == 0x00 && tokens.size >= 2 -> {
-                    val len = (first and 0x0F).coerceAtMost(tokens.size - 1)
-                    collected.addAll(tokens.subList(1, 1 + len))
-                }
-                (first and 0xF0) == 0x10 && tokens.size >= 3 -> {
-                    collected.addAll(tokens.subList(2, tokens.size))
-                }
-                (first and 0xF0) == 0x20 && tokens.size >= 2 -> {
-                    collected.addAll(tokens.subList(1, tokens.size))
-                }
-                else -> {
-                    collected.addAll(tokens)
-                }
+        val needle = (serviceHex + pidOrDidHex).uppercase(Locale.US)
+        val idx = cleanHex.indexOf(needle)
+        if (idx >= 0) {
+            val start = idx + needle.length
+            val tail = cleanHex.substring(start)
+            val out = ArrayList<Int>(tail.length / 2)
+            for (i in 0 until tail.length - 1 step 2) {
+                val b = tail.substring(i, i + 2).toIntOrNull(16) ?: break
+                out.add(b)
             }
+            if (out.isNotEmpty()) return out
         }
 
-        val svc = serviceHex.uppercase(Locale.US).toInt(16)
-        val targetBytes = mutableListOf<Int>()
-        var i = 0
-        while (i < pidOrDidHex.length - 1) {
-            targetBytes.add(pidOrDidHex.substring(i, i + 2).toInt(16))
-            i += 2
-        }
-
-        for (idx in 0..(collected.size - 1 - targetBytes.size)) {
-            if (collected[idx] == svc) {
-                var match = true
-                for (j in targetBytes.indices) {
-                    if (collected[idx + 1 + j] != targetBytes[j]) {
-                        match = false
-                        break
-                    }
-                }
-                if (match) {
-                    return collected.subList(idx + 1 + targetBytes.size, collected.size)
-                }
+        // Awaryjnie gdy odpowiedź ma wklejone nagłówki 7E8 / 7E810094...
+        val idx7E8 = cleanHex.indexOf("7E8")
+        if (idx7E8 >= 0 && idx7E8 + 6 <= cleanHex.length) {
+            val tail = cleanHex.substring(idx7E8 + 6)
+            val out = ArrayList<Int>(tail.length / 2)
+            for (i in 0 until tail.length - 1 step 2) {
+                val b = tail.substring(i, i + 2).toIntOrNull(16) ?: break
+                out.add(b)
             }
+            return out
         }
         return emptyList()
     }
@@ -2632,13 +2604,16 @@ class MainActivity : AppCompatActivity() {
         val m01DiffRaw = obdQueue.responseFor("dpf_diff_017a")
 
         var nextSootPct = lastSootPercent
-        val p3275 = extractIsoTpDataBytes(sootRaw, "62", "3275")
+        val p3275 = extractHexStreamDataBytes(sootRaw, "62", "3275")
         if (p3275.isNotEmpty()) {
-            nextSootPct = p3275.first().coerceIn(0, 100)
+            val candidate = p3275.last() and 0xFF
+            if (candidate in 0..100) {
+                nextSootPct = candidate
+            }
         }
 
         var nextSinceReplaceKm = lastDpfSinceReplaceKm
-        val p3276 = extractIsoTpDataBytes(sinceReplaceRaw, "62", "3276")
+        val p3276 = extractHexStreamDataBytes(sinceReplaceRaw, "62", "3276")
         if (p3276.size >= 3) {
             nextSinceReplaceKm = ((p3276[0] and 0xFF) shl 16) or
                 ((p3276[1] and 0xFF) shl 8) or
@@ -2646,19 +2621,28 @@ class MainActivity : AppCompatActivity() {
         }
 
         var nextDistanceKm = lastDpfDistanceKm
-        val p3277 = extractIsoTpDataBytes(distRegenRaw, "62", "3277")
-        if (p3277.size >= 3) {
-            nextDistanceKm = ((p3277[0] and 0xFF) shl 16) or
-                ((p3277[1] and 0xFF) shl 8) or
-                (p3277[2] and 0xFF)
+        val p3277 = extractHexStreamDataBytes(distRegenRaw, "62", "3277")
+        if (p3277.size >= 2) {
+            val kmVal = if (p3277.size >= 3) {
+                ((p3277[0] and 0xFF) shl 16) or ((p3277[1] and 0xFF) shl 8) or (p3277[2] and 0xFF)
+            } else {
+                ((p3277[0] and 0xFF) shl 8) or (p3277[1] and 0xFF)
+            }
+            if (kmVal in 0..50000) {
+                nextDistanceKm = kmVal
+            }
         }
 
         var nextEgtC = lastEgtC
-        val p303B = extractIsoTpDataBytes(egtDidRaw, "62", "303B")
+        val p303B = extractHexStreamDataBytes(egtDidRaw, "62", "303B")
         if (p303B.size >= 2) {
             val rawEgtU16 = ((p303B[0] and 0xFF) shl 8) or (p303B[1] and 0xFF)
-            val candidateEgt = (rawEgtU16 * 0.1).toInt()
-            if (candidateEgt in -40..950) {
+            val candidateEgt = if (rawEgtU16 > 1000) {
+                (rawEgtU16 * 0.1).toInt()
+            } else {
+                rawEgtU16
+            }
+            if (candidateEgt in 0..950) {
                 nextEgtC = candidateEgt
             }
         }
@@ -2671,29 +2655,26 @@ class MainActivity : AppCompatActivity() {
         }
 
         var nextInterruptCount = lastDpfInterruptCount
-        val p3047 = extractIsoTpDataBytes(intrDidRaw, "62", "3047")
+        val p3047 = extractHexStreamDataBytes(intrDidRaw, "62", "3047")
         if (p3047.size >= 2) {
             nextInterruptCount = ((p3047[0] and 0xFF) shl 8) or (p3047[1] and 0xFF)
         }
 
         var nextDiffDouble = lastDpfDiffPressureKpaDouble
         var nextDiffInt = lastDpfDiffKpa
-        val b017A = extractIsoTpDataBytes(m01DiffRaw, "41", "7A")
-        if (b017A.size >= 3) {
-            val hi = b017A[1].toByte().toInt()
-            val lo = b017A[2] and 0xFF
+        val b017A = extractHexStreamDataBytes(m01DiffRaw, "41", "7A")
+        if (b017A.size >= 2) {
+            val hi = b017A[0].toByte().toInt()
+            val lo = b017A[1] and 0xFF
             val signedDiff = (hi shl 8) or lo
-            val kpaVal = signedDiff * 0.1
-            // Odfiltrowanie niefizycznych skoków różnicy ciśnień DPF (> 120 kPa lub < -20 kPa)
-            if (kpaVal in -20.0..120.0) {
-                nextDiffDouble = kpaVal
-                smoothDiffPressureKpa = if (smoothDiffPressureKpa == null) {
-                    kpaVal
-                } else {
-                    smoothDiffPressureKpa!! + 0.30 * (kpaVal - smoothDiffPressureKpa!!)
-                }
-                nextDiffInt = (smoothDiffPressureKpa ?: kpaVal).toInt()
+            val kpaVal = (signedDiff * 0.1).coerceIn(-5.0, 120.0)
+            nextDiffDouble = kpaVal
+            smoothDiffPressureKpa = if (smoothDiffPressureKpa == null) {
+                kpaVal
+            } else {
+                smoothDiffPressureKpa!! + 0.30 * (kpaVal - smoothDiffPressureKpa!!)
             }
+            nextDiffInt = (smoothDiffPressureKpa ?: kpaVal).toInt()
         }
 
         val didPairs = mutableListOf(
