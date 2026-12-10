@@ -27,6 +27,7 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.widget.Button
 import android.widget.EditText
@@ -260,6 +261,16 @@ class MainActivity : AppCompatActivity() {
     private var lastAlertOilMs: Long = 0L
     private var lastAlertEgtMs: Long = 0L
     private var lastAlertVoltMs: Long = 0L
+
+    private fun setKeepScreenOn(keepOn: Boolean) {
+        runOnUiThread {
+            if (keepOn) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            } else {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+        }
+    }
 
     private inline fun <reified T : View> v(resName: String): T? {
         val id = resources.getIdentifier(resName, "id", packageName)
@@ -791,6 +802,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        setKeepScreenOn(false)
         splashAnimator?.cancel()
         splashAnimator = null
         connectionBlinkAnimator?.cancel()
@@ -3684,6 +3696,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateConnectionUi(connected: Boolean, statusLabel: String) {
         isConnected = connected
+        setKeepScreenOn(connected)
         val dark = isDarkThemeActive()
 
         connectionBlinkAnimator?.cancel()
