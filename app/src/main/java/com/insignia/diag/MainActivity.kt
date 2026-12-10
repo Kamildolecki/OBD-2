@@ -1651,34 +1651,33 @@ class MainActivity : AppCompatActivity() {
             if (parsed.isNegativeResponse) {
                 continue
             }
+            val payload = if (did.startsWith("22")) {
+                val didCode = did.removePrefix("22")
+                ObdFrameParser.extractDidPayload(parsed.payloadBytes, didCode)
+                    ?: parseMode22PayloadBytes(compact, didCode)
+            } else {
+                parsed.payloadBytes
+            }
+            if (payload.isEmpty() || (payload.size == 1 && payload[0] == 0xED)) {
+                continue
+            }
             val prev = lastActiveDidRaw[did]
             if (isFullDidTestLoggingEnabled || prev != compact) {
                 lastActiveDidRaw[did] = compact
-                val payload = if (did.startsWith("22")) {
-                    val didCode = did.removePrefix("22")
-                    ObdFrameParser.extractDidPayload(parsed.payloadBytes, didCode)
-                        ?: parseMode22PayloadBytes(compact, didCode)
+                val pHex = payload.joinToString(" ") { String.format(Locale.US, "%02X", it) }
+                val pDec = payload.joinToString(",") { it.toString() }
+                val u16 = if (payload.size >= 2) (payload[0] * 256) + payload[1] else null
+                val u32 = if (payload.size >= 4) {
+                    ((payload[0].toLong() and 0xFFL) shl 24) or
+                        ((payload[1].toLong() and 0xFFL) shl 16) or
+                        ((payload[2].toLong() and 0xFFL) shl 8) or
+                        (payload[3].toLong() and 0xFFL)
                 } else {
-                    parsed.payloadBytes
+                    null
                 }
-                val payloadInfo = if (payload.isNotEmpty()) {
-                    val pHex = payload.joinToString(" ") { String.format(Locale.US, "%02X", it) }
-                    val pDec = payload.joinToString(",") { it.toString() }
-                    val u16 = if (payload.size >= 2) (payload[0] * 256) + payload[1] else null
-                    val u32 = if (payload.size >= 4) {
-                        ((payload[0].toLong() and 0xFFL) shl 24) or
-                            ((payload[1].toLong() and 0xFFL) shl 16) or
-                            ((payload[2].toLong() and 0xFFL) shl 8) or
-                            (payload[3].toLong() and 0xFFL)
-                    } else {
-                        null
-                    }
-                    val u16Part = u16?.let { " u16=$it" } ?: ""
-                    val u32Part = u32?.let { " u32=$it" } ?: ""
-                    " | DATA=[$pHex] (dec=[$pDec]$u16Part$u32Part)"
-                } else {
-                    ""
-                }
+                val u16Part = u16?.let { " u16=$it" } ?: ""
+                val u32Part = u32?.let { " u32=$it" } ?: ""
+                val payloadInfo = " | DATA=[$pHex] (dec=[$pDec]$u16Part$u32Part)"
                 appendLog("DID $did -> ${formatFullRawBytes(compact)}$payloadInfo")
             }
         }
@@ -3557,12 +3556,24 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
-        if (voltage != null && voltage < alertVoltageMin && (nowMs - lastAlertVoltMs) > cooldownMs) {
+        val engineRunning = (lastRpm > 450.0) || (lastSpeedKmh > 2)
+        val effectiveVoltageThreshold = if (engineRunning) {
+            alertVoltageMin.coerceIn(12.5, 14.5)
+        } else {
+            11.6
+        }
+
+        if (voltage != null &&
+            voltage > 5.0 &&
+            voltage < effectiveVoltageThreshold &&
+            (nowMs - lastAlertVoltMs) > cooldownMs
+        ) {
             lastAlertVoltMs = nowMs
             soundController.play(SoundEvent.HIGH_THRESHOLD)
             val voltText = "%.1f V".format(Locale.US, voltage).replace('.', ',')
-            val minVoltText = "%.1f V".format(Locale.US, alertVoltageMin).replace('.', ',')
-            val msg = "Napięcie: $voltText (próg min. $minVoltText)"
+            val minVoltText = "%.1f V".format(Locale.US, effectiveVoltageThreshold).replace('.', ',')
+            val stateLabel = if (engineRunning) "silnik pracuje" else "silnik wyłączony"
+            val msg = "Napięcie: $voltText ($stateLabel, próg min. $minVoltText)"
             appendLog("ALERT: $msg.")
             notifierAndExport.sendSafetyAlertNotification(
                 alertTitle = "🔋 Alert napięcia · $voltText",
