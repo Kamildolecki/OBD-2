@@ -86,7 +86,7 @@ class MainActivity : AppCompatActivity() {
             "221150", "221151", "221153", "221156", "221157", "221158", "221159", "22115A",
             "221160", "221161", "221162", "221163", "221164", "221165", "221170", "221171",
             "221180", "221181", "221182", "221183", "221184", "221185", "221190", "221191",
-            "221200", "221201", "221202", "221203", "221210", "221220", "221230", "221240", "221250",
+            "221200", "221201", "221210", "221220", "221230", "221240", "221250",
             "221801", "221802", "221803", "221804", "221805", "221806", "221807", "221808",
             "221301", "221302", "221303", "221401", "221402"
         )
@@ -916,6 +916,7 @@ class MainActivity : AppCompatActivity() {
             }
             if (isDpfSectionExpanded) {
                 styleDpfBigBar(isDarkThemeActive())
+                dpfController.updateStatsUi()
             }
         }
 
@@ -2418,6 +2419,13 @@ class MainActivity : AppCompatActivity() {
         processDpfRegenState(sootPct = sootPct, egtC = egtC, nowMs = nowMs)
 
         uiScope.launch(Dispatchers.Main) {
+            dpfController.updateLiveTelemetry(
+                sootPercent = sootPct,
+                distanceSinceRegenKm = lastDpfDistanceKm,
+                egtTempC = egtC,
+                diffPressureKpa = lastDpfDiffPressureKpaDouble ?: diffKpa?.toDouble(),
+                regenActive = isDpfRegenActive
+            )
             logDidChanges(didPairs)
             applyTelemetryToUi(
                 rpm = rpm,
