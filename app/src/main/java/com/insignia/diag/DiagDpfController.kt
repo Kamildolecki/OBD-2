@@ -68,6 +68,7 @@ internal class DiagDpfController(
     private fun applyLiveCards() {
         val dark = isDarkTheme()
         val valueColor = Color.parseColor(if (dark) "#F8FAFC" else "#0F172A")
+        val pct = (currentSootPercent ?: 0).coerceIn(0, 100)
 
         findView<TextView>("tvDpfSootValue")?.apply {
             text = currentSootPercent?.let { "$it%" } ?: "— %"
@@ -76,7 +77,8 @@ internal class DiagDpfController(
 
         findView<ProgressBar>("dpfBigBar")?.apply {
             max = 100
-            progress = (currentSootPercent ?: 0).coerceIn(0, 100)
+            progress = pct
+            progressDrawable?.mutate()?.level = pct * 100
             invalidate()
         }
 
