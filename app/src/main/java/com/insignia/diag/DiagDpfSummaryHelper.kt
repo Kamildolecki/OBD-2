@@ -94,7 +94,7 @@ class DiagDpfSummaryHelper(
         if (soot == null && egt == null) {
             return DpfAssistantAdvice(
                 headline = "ℹ️ Brak pełnych danych DPF na żywo",
-                recommendation = "Połącz ELM327 i odczekaj na odczyt sadzy (22114F) oraz EGT (221182), aby uzyskać pełną ocenę.",
+                recommendation = "Połącz ELM327 i odczekaj na odczyt sadzy (223275) oraz EGT (22303B / 017C), aby uzyskać pełną ocenę.",
                 isWarning = false
             )
         }
