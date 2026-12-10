@@ -10,13 +10,16 @@ import java.util.Locale
 object DiagObdLogCsvExporter {
 
     private val lineRegex = Regex("^\\[(\\d{2}:\\d{2}:\\d{2})]\\s*(\\S+)?\\s*(.*)$")
+    private val didLineRegex = Regex("^DID\\s+([0-9A-Fa-f]{2,6})\\s*(?:→|->)\\s*(.+)$")
     private val arrowRegex = Regex("^([0-9A-Fa-f]{2,8})\\s*(?:→|->)\\s*(.+)$")
+    private val dataBracketRegex = Regex("\\bDATA=\\[([0-9A-Fa-f ]+)]")
+    private val rawBracketRegex = Regex("\\bRAW=\\[([0-9A-Fa-f ]+)]")
     private val rttSuffixRegex = Regex("\\s*\\(\\d+\\s*ms\\)\\s*$")
-    private val hexTokenRegex = Regex("\\b[0-9A-Fa-f]{2}\\b")
     private val hexRunRegex = Regex("[0-9A-Fa-f]{4,}")
     private val nonHexWords = setOf(
         "NO", "DATA", "STOPPED", "SEARCHING", "ERROR", "BUS", "INIT",
-        "UNABLE", "TO", "CONNECT", "BUFFER", "FULL", "OK", "ALERT", "OBD"
+        "UNABLE", "TO", "CONNECT", "BUFFER", "FULL", "OK", "ALERT", "OBD",
+        "RAW", "DEC", "U16", "DID", "PID"
     )
 
     private fun csvEscape(value: String): String {
@@ -25,12 +28,9 @@ object DiagObdLogCsvExporter {
         return "\"$escaped\""
     }
 
-    private fun extractHexBytesList(text: String): List<Int> {
+    private fun parseHexStringToBytes(hexText: String): List<Int> {
         val out = mutableListOf<Int>()
-        val cleaned = text.replace(rttSuffixRegex, "")
-
-        // Najpierw szukamy par hex oddzielonych spacjami / separatorami
-        val spacedTokens = cleaned.split(Regex("[^0-9A-Fa-f]+"))
+        val spacedTokens = hexText.trim().split(Regex("[^0-9A-Fa-f]+"))
         var matchedSpaced = false
         for (tok in spacedTokens) {
             if (tok.length == 2 && tok.all { it in '0'..'9' || it in 'A'..'F' || it in 'a'..'f' }) {
@@ -45,8 +45,7 @@ object DiagObdLogCsvExporter {
         }
         if (out.isNotEmpty() && matchedSpaced) return out
 
-        // Awaryjnie: ciągłe bloki hex o parzystej długości (np. 7E81009417A01...)
-        for (match in hexRunRegex.findAll(cleaned)) {
+        for (match in hexRunRegex.findAll(hexText)) {
             val run = match.value
             if (run.length % 2 == 0) {
                 var i = 0
@@ -59,9 +58,36 @@ object DiagObdLogCsvExporter {
         return out
     }
 
-    private fun decodeMessageSummary(command: String, payloadBytes: List<Int>, rawMsg: String): String {
+    private fun extractHexBytesList(text: String): List<Int> {
+        val cleaned = text.replace(rttSuffixRegex, "")
+
+        // Jeśli w linii występuje DATA=[...], priorytetowo bierzemy czyste bajty danych z DATA
+        dataBracketRegex.find(cleaned)?.let { match ->
+            val dataBytes = parseHexStringToBytes(match.groupValues[1])
+            if (dataBytes.isNotEmpty()) return dataBytes
+        }
+
+        // W przeciwnym razie, jeśli występuje RAW=[...], bierzemy zawartość RAW
+        rawBracketRegex.find(cleaned)?.let { match ->
+            val rawBytes = parseHexStringToBytes(match.groupValues[1])
+            if (rawBytes.isNotEmpty()) return rawBytes
+        }
+
+        return parseHexStringToBytes(cleaned)
+    }
+
+    private fun decodeMessageSummary(
+        command: String,
+        payloadBytes: List<Int>,
+        rawMsg: String
+    ): String {
         val cmdUpper = command.uppercase(Locale.US)
         val hexSpaced = payloadBytes.joinToString(" ") { "%02X".format(Locale.US, it) }
+
+        // Pojedynczy bajt 0xED w logach DID bez prefiksu 62 wygląda na niepełną/błędną ramkę
+        if (payloadBytes.size == 1 && payloadBytes[0] == 0xED && !hexSpaced.startsWith("62")) {
+            return "Niepełna/błędna ramka (0xED)"
+        }
 
         if (hexSpaced.isNotEmpty()) {
             when {
@@ -82,6 +108,26 @@ object DiagObdLogCsvExporter {
                 }
             }
 
+            // Bezpośrednie dekodowanie czystych bajtów DATA dla znanych DID-ów
+            if (cmdUpper == "22303B" && payloadBytes.size >= 2) {
+                val u16 = ((payloadBytes[0] and 0xFF) shl 8) or (payloadBytes[1] and 0xFF)
+                val tempC = if (u16 > 1000) u16 * 0.1 - 40.0 else u16.toDouble()
+                return String.format(Locale.US, "EGT / DID 22303B: %.1f °C (u16=%d)", tempC, u16)
+            }
+            if (cmdUpper == "223275" && payloadBytes.isNotEmpty()) {
+                return "DPF sadza (223275): ${payloadBytes[0] and 0xFF}%"
+            }
+            if (cmdUpper == "223277" && payloadBytes.isNotEmpty()) {
+                val km = when {
+                    payloadBytes.size >= 3 ->
+                        ((payloadBytes[0] and 0xFF) shl 16) or ((payloadBytes[1] and 0xFF) shl 8) or (payloadBytes[2] and 0xFF)
+                    payloadBytes.size == 2 ->
+                        ((payloadBytes[0] and 0xFF) shl 8) or (payloadBytes[1] and 0xFF)
+                    else -> payloadBytes[0] and 0xFF
+                }
+                return "DPF km od wypalania (223277): $km km"
+            }
+
             // Próba przez InsigniaIsoTpDecoder dla standardowych DID/PID
             val map = InsigniaIsoTpDecoder.extractPayloads(hexSpaced)
             for ((k, list) in map) {
@@ -92,9 +138,10 @@ object DiagObdLogCsvExporter {
             }
         }
 
-        // Jeśli w logu jest już sformatowana wartość (np. "Sadza: 42%" lub "EGT: 510°C")
-        val knownMatch = Regex("([A-Za-z0-9ąćęłńóśźżĄĆĘŁŃÓŚŹŻ_ /()-]{2,28}:\\s*-?\\d+(?:[.,]\\d+)?\\s*(?:°C|kPa|MPa|mA|%|km|V|rpm)?)")
-            .find(rawMsg)
+        // Jeśli w logu jest już sformatowana wartość (np. "Napięcie: 13,4 V")
+        val knownMatch = Regex(
+            "([A-Za-z0-9ąćęłńóśźżĄĆĘŁŃÓŚŹŻ_ /()-]{2,32}:\\s*-?\\d+(?:[.,]\\d+)?\\s*(?:°C|kPa|MPa|mA|%|km|V|rpm)?)"
+        ).find(rawMsg)
         if (knownMatch != null) return knownMatch.groupValues[1].trim()
 
         return if (rawMsg.contains("NO DATA", ignoreCase = true)) "NO DATA" else ""
@@ -111,9 +158,20 @@ object DiagObdLogCsvExporter {
                 val tag = match?.groupValues?.getOrNull(2).orEmpty()
                 val msg = match?.groupValues?.getOrNull(3)?.ifBlank { trimmed } ?: trimmed
 
-                val arrowMatch = arrowRegex.matchEntire(msg.replace(rttSuffixRegex, "").trim())
-                val command = arrowMatch?.groupValues?.getOrNull(1)?.uppercase(Locale.US).orEmpty()
-                val payloadSource = arrowMatch?.groupValues?.getOrNull(2) ?: msg
+                val cleanedMsg = msg.replace(rttSuffixRegex, "").trim()
+                val didMatch = didLineRegex.matchEntire(cleanedMsg)
+                val arrowMatch = if (didMatch == null) arrowRegex.matchEntire(cleanedMsg) else null
+
+                val command = when {
+                    didMatch != null -> didMatch.groupValues[1].uppercase(Locale.US)
+                    arrowMatch != null -> arrowMatch.groupValues[1].uppercase(Locale.US)
+                    else -> ""
+                }
+                val payloadSource = when {
+                    didMatch != null -> didMatch.groupValues[2]
+                    arrowMatch != null -> arrowMatch.groupValues[2]
+                    else -> msg
+                }
 
                 val bytes = extractHexBytesList(payloadSource)
                 val hexBytesStr = bytes.joinToString(" ") { "%02X".format(Locale.US, it) }
