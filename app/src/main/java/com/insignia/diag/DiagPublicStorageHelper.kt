@@ -32,11 +32,27 @@ object DiagPublicStorageHelper {
     }
 
     private fun getOrCreatePublicSubfolder(context: Context, subFolderName: String): File {
-        val docsRoot = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS)
-        val target = File(File(docsRoot, ROOT_FOLDER_NAME), subFolderName)
-        if (!target.exists() && !target.mkdirs()) {
-            return context.getExternalFilesDir(null) ?: context.filesDir
+        return runCatching {
+            val docsRoot = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS)
+            if (!docsRoot.exists() && !docsRoot.mkdirs()) {
+                return@runCatching fallbackFolder(context, subFolderName)
+            }
+            val target = File(File(docsRoot, ROOT_FOLDER_NAME), subFolderName)
+            if (!target.exists() && !target.mkdirs()) {
+                return@runCatching fallbackFolder(context, subFolderName)
+            }
+            target
+        }.getOrElse {
+            fallbackFolder(context, subFolderName)
         }
+    }
+
+    private fun fallbackFolder(context: Context, subFolderName: String): File {
+        val base = context.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS)
+            ?: context.getExternalFilesDir(null)
+            ?: context.filesDir
+        val target = File(File(base, ROOT_FOLDER_NAME), subFolderName)
+        if (!target.exists()) target.mkdirs()
         return target
     }
 }
