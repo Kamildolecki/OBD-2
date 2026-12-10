@@ -77,6 +77,7 @@ internal class DiagDpfController(
         findView<ProgressBar>("dpfBigBar")?.apply {
             max = 100
             progress = (currentSootPercent ?: 0).coerceIn(0, 100)
+            invalidate()
         }
 
         findView<TextView>("tvDpfDistanceValue")?.apply {
