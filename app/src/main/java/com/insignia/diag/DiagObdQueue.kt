@@ -87,8 +87,15 @@ class DiagObdQueue(
     }
 
     private fun isUncleanOrErrorResponse(resp: String): Boolean {
-        return resp.isBlank() ||
-            resp.contains("NO DATA", ignoreCase = true) ||
+        val trimmed = resp.trim()
+        if (trimmed.isBlank() || trimmed.equals("ED", ignoreCase = true)) {
+            return true
+        }
+        val tokens = trimmed.uppercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (tokens.size == 1 && tokens[0] == "ED") {
+            return true
+        }
+        return resp.contains("NO DATA", ignoreCase = true) ||
             resp.contains("STOPPED", ignoreCase = true) ||
             resp.contains("ERROR", ignoreCase = true) ||
             resp.contains("TIMEOUT", ignoreCase = true) ||
