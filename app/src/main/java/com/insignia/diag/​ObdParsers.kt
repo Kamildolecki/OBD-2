@@ -2,15 +2,26 @@ package com.insignia.diag
 
 internal object ObdParsers {
 
+    private val NON_HEX_TOKENS = setOf(
+        "NO", "DATA", "STOPPED", "SEARCHING", "ERROR", "BUS", "INIT",
+        "UNABLE", "TO", "CONNECT", "BUFFER", "FULL", "CAN", "RX", "TX"
+    )
+
+    private fun normalizeCommandHex(command: String): String {
+        return command.replace(Regex("[^0-9A-Fa-f]"), "").uppercase()
+    }
+
     fun parseSootFromResponse(command: String, raw: String): Int? {
-        if (command == "017C") {
+        val cmd = normalizeCommandHex(command)
+        if (cmd == "017C") {
             val bytes = parsePidBytes(raw, expectedService = 0x41, expectedPid = 0x7C, minDataBytes = 2)
                 ?: return null
             val value = ((bytes[0] * 256) + bytes[1]) / 10
             return value.coerceIn(0, 100)
         }
-        val didHigh = command.substring(2, 4).toInt(16)
-        val didLow = command.substring(4, 6).toInt(16)
+        if (cmd.length < 6) return null
+        val didHigh = cmd.substring(2, 4).toIntOrNull(16) ?: return null
+        val didLow = cmd.substring(4, 6).toIntOrNull(16) ?: return null
         val data = parseDidBytes(raw, expectedDidHigh = didHigh, expectedDidLow = didLow, minDataBytes = 1)
             ?: return null
 
@@ -23,16 +34,20 @@ internal object ObdParsers {
     }
 
     fun parseRegenStatusFromResponse(command: String, raw: String): Int? {
-        val didHigh = command.substring(2, 4).toInt(16)
-        val didLow = command.substring(4, 6).toInt(16)
+        val cmd = normalizeCommandHex(command)
+        if (cmd.length < 6) return null
+        val didHigh = cmd.substring(2, 4).toIntOrNull(16) ?: return null
+        val didLow = cmd.substring(4, 6).toIntOrNull(16) ?: return null
         val data = parseDidBytes(raw, expectedDidHigh = didHigh, expectedDidLow = didLow, minDataBytes = 1)
             ?: return null
         return data[0]
     }
 
     fun parseRegenDistanceFromResponse(command: String, raw: String): Int? {
-        val didHigh = command.substring(2, 4).toInt(16)
-        val didLow = command.substring(4, 6).toInt(16)
+        val cmd = normalizeCommandHex(command)
+        if (cmd.length < 6) return null
+        val didHigh = cmd.substring(2, 4).toIntOrNull(16) ?: return null
+        val didLow = cmd.substring(4, 6).toIntOrNull(16) ?: return null
         val data = parseDidBytes(raw, expectedDidHigh = didHigh, expectedDidLow = didLow, minDataBytes = 2)
             ?: return null
         val dist = if (data.size >= 3) {
@@ -44,16 +59,18 @@ internal object ObdParsers {
     }
 
     fun parseEgtFromResponse(command: String, raw: String): Int? {
-        if (command == "0178" || command == "0179") {
-            val pid = command.substring(2, 4).toInt(16)
+        val cmd = normalizeCommandHex(command)
+        if (cmd == "0178" || cmd == "0179") {
+            val pid = cmd.substring(2, 4).toIntOrNull(16) ?: return null
             val bytes = parsePidBytes(raw, expectedService = 0x41, expectedPid = pid, minDataBytes = 3)
                 ?: return null
             val tempC = (((bytes[1] * 256) + bytes[2]) / 10) - 40
             return if (tempC in -40..1000) tempC else null
         }
 
-        val didHigh = command.substring(2, 4).toInt(16)
-        val didLow = command.substring(4, 6).toInt(16)
+        if (cmd.length < 6) return null
+        val didHigh = cmd.substring(2, 4).toIntOrNull(16) ?: return null
+        val didLow = cmd.substring(4, 6).toIntOrNull(16) ?: return null
         val data = parseDidBytes(raw, expectedDidHigh = didHigh, expectedDidLow = didLow, minDataBytes = 1)
             ?: return null
 
@@ -67,7 +84,8 @@ internal object ObdParsers {
     }
 
     fun parseDiffPressureFromResponse(command: String, raw: String): Int? {
-        if (command == "017A") {
+        val cmd = normalizeCommandHex(command)
+        if (cmd == "017A") {
             val bytes = parsePidBytes(raw, expectedService = 0x41, expectedPid = 0x7A, minDataBytes = 3)
                 ?: return null
             val rawPa = (bytes[1] * 256) + bytes[2]
@@ -75,8 +93,9 @@ internal object ObdParsers {
             return if (kpa in 0..250) kpa else null
         }
 
-        val didHigh = command.substring(2, 4).toInt(16)
-        val didLow = command.substring(4, 6).toInt(16)
+        if (cmd.length < 6) return null
+        val didHigh = cmd.substring(2, 4).toIntOrNull(16) ?: return null
+        val didLow = cmd.substring(4, 6).toIntOrNull(16) ?: return null
         val data = parseDidBytes(raw, expectedDidHigh = didHigh, expectedDidLow = didLow, minDataBytes = 1)
             ?: return null
 
@@ -90,8 +109,10 @@ internal object ObdParsers {
     }
 
     fun parseOilLifeFromResponse(command: String, raw: String): Pair<Int, Int>? {
-        val didHigh = command.substring(2, 4).toInt(16)
-        val didLow = command.substring(4, 6).toInt(16)
+        val cmd = normalizeCommandHex(command)
+        if (cmd.length < 6) return null
+        val didHigh = cmd.substring(2, 4).toIntOrNull(16) ?: return null
+        val didLow = cmd.substring(4, 6).toIntOrNull(16) ?: return null
         val data = parseDidBytes(raw, expectedDidHigh = didHigh, expectedDidLow = didLow, minDataBytes = 1)
             ?: return null
 
@@ -104,18 +125,13 @@ internal object ObdParsers {
     }
 
     fun parseStandardDtcCodes(raw: String): List<String> {
-        val hexBytes = raw.uppercase()
-            .replace(Regex("[^0-9A-F\\s]"), " ")
-            .split(Regex("\\s+"))
-            .filter { it.length == 2 }
-            .mapNotNull { it.toIntOrNull(16) }
-
+        val hexBytes = extractHexBytes(raw)
         val found = mutableListOf<String>()
         var i = 0
         while (i + 1 < hexBytes.size) {
             val b1 = hexBytes[i]
             val b2 = hexBytes[i + 1]
-            if (b1 == 0x43 || b1 == 0x47) {
+            if (b1 == 0x43 || b1 == 0x47 || b1 == 0x4A || b1 == 0x7F) {
                 i += 1
                 continue
             }
@@ -147,7 +163,7 @@ internal object ObdParsers {
         minDataBytes: Int
     ): List<Int>? {
         val bytes = extractHexBytes(raw)
-        for (i in 0 until bytes.size - (1 + minDataBytes)) {
+        for (i in 0..bytes.size - (2 + minDataBytes)) {
             if (bytes[i] == expectedService && bytes[i + 1] == expectedPid) {
                 return bytes.subList(i + 2, bytes.size)
             }
@@ -162,7 +178,7 @@ internal object ObdParsers {
         minDataBytes: Int
     ): List<Int>? {
         val bytes = extractHexBytes(raw)
-        for (i in 0 until bytes.size - (2 + minDataBytes)) {
+        for (i in 0..bytes.size - (3 + minDataBytes)) {
             if (bytes[i] == 0x62 &&
                 bytes[i + 1] == expectedDidHigh &&
                 bytes[i + 2] == expectedDidLow
@@ -174,23 +190,38 @@ internal object ObdParsers {
     }
 
     fun extractHexBytes(raw: String): List<Int> {
-        return raw
-            .replace("\r", " ")
-            .replace("\n", " ")
+        val out = mutableListOf<Int>()
+        val lines = raw
+            .replace("\u0000", " ")
             .replace(">", " ")
-            .split(Regex("\\s+"))
-            .mapNotNull { token ->
-                val cleaned = token.trim()
-                if (cleaned.length == 2 && cleaned.all { it.isDigit() || it.uppercaseChar() in 'A'..'F' }) {
-                    cleaned.toInt(16)
-                } else {
-                    null
+            .split("\r", "\n")
+
+        for (line in lines) {
+            val tokens = line.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+            for (token in tokens) {
+                val upper = token.uppercase()
+                if (upper in NON_HEX_TOKENS) continue
+                val hexOnly = upper.replace(Regex("[^0-9A-F]"), "")
+                if (hexOnly.isEmpty()) continue
+
+                if (hexOnly.length == 2) {
+                    hexOnly.toIntOrNull(16)?.let { out.add(it) }
+                } else if (hexOnly.length >= 4 && hexOnly.length % 2 == 0) {
+                    // Obsługa sklejonych bajtów hex bez spacji, np. 6232750C
+                    var idx = 0
+                    while (idx + 1 < hexOnly.length) {
+                        hexOnly.substring(idx, idx + 2).toIntOrNull(16)?.let { out.add(it) }
+                        idx += 2
+                    }
                 }
             }
+        }
+        return out
     }
 
     fun cleanLine(raw: String): String {
         return raw
+            .replace("\u0000", " ")
             .replace("\r", " ")
             .replace("\n", " ")
             .replace(">", "")
