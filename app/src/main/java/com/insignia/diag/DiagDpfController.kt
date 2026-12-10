@@ -5,6 +5,10 @@ import android.content.SharedPreferences
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.ClipDrawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -38,6 +42,8 @@ internal class DiagDpfController(
     private var currentDistanceKm: Int? = null
     private var currentEgtC: Int? = null
     private var currentDiffPressureKpa: Double? = null
+    private var smoothedDiffKpa: Double? = null
+    private var smoothedEgtC: Double? = null
     private var currentRegenActive: Boolean = false
 
     private lateinit var tvDpfStatsSummary: TextView
@@ -50,6 +56,58 @@ internal class DiagDpfController(
         return root?.findViewById(id) as? T
     }
 
+    private fun ensureDpfBarDrawable(bar: ProgressBar, dark: Boolean) {
+        val density = context.resources.displayMetrics.density
+        val targetHeightPx = (24f * density).toInt().coerceAtLeast(20)
+        val lp = bar.layoutParams
+        if (lp != null && lp.height != targetHeightPx) {
+            lp.height = targetHeightPx
+            bar.layoutParams = lp
+        }
+        val radiusPx = targetHeightPx / 2f
+        val trackColor = Color.parseColor(if (dark) "#1E293B" else "#E2E8F0")
+        val fillColor = Color.parseColor(if (dark) "#38BDF8" else "#2563EB")
+        val borderColor = Color.parseColor(if (dark) "#475569" else "#94A3B8")
+
+        val bg = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = radiusPx
+            setColor(trackColor)
+            setStroke((1.2f * density).toInt().coerceAtLeast(1), borderColor)
+        }
+        val fg = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = radiusPx
+            setColor(fillColor)
+        }
+        val clip = ClipDrawable(fg, Gravity.START, ClipDrawable.HORIZONTAL)
+        val layer = LayerDrawable(arrayOf(bg, clip)).apply {
+            setId(0, android.R.id.background)
+            setId(1, android.R.id.progress)
+        }
+        bar.progressTintList = null
+        bar.progressBackgroundTintList = null
+        bar.background = null
+        bar.progressDrawable = layer
+    }
+
+    private fun setBarPercent(bar: ProgressBar, pct: Int, dark: Boolean) {
+        val clamped = pct.coerceIn(0, 100)
+        if (bar.progressDrawable !is LayerDrawable) {
+            ensureDpfBarDrawable(bar, dark)
+        }
+        bar.max = 100
+        bar.progress = clamped
+        val drawable = bar.progressDrawable?.mutate() ?: return
+        if (drawable is LayerDrawable) {
+            drawable.findDrawableByLayerId(android.R.id.progress)?.level = clamped * 100
+            drawable.level = clamped * 100
+        } else {
+            drawable.level = clamped * 100
+        }
+        bar.invalidate()
+    }
+
     fun updateLiveTelemetry(
         sootPercent: Int?,
         distanceSinceRegenKm: Int?,
@@ -58,9 +116,25 @@ internal class DiagDpfController(
         regenActive: Boolean
     ) {
         if (sootPercent != null) currentSootPercent = sootPercent.coerceIn(0, 100)
-        if (distanceSinceRegenKm != null) currentDistanceKm = distanceSinceRegenKm.coerceAtLeast(0)
-        if (egtTempC != null) currentEgtC = egtTempC
-        if (diffPressureKpa != null) currentDiffPressureKpa = diffPressureKpa
+        if (distanceSinceRegenKm != null && distanceSinceRegenKm >= 0) {
+            currentDistanceKm = distanceSinceRegenKm
+        }
+        if (egtTempC != null && egtTempC in -40..950) {
+            smoothedEgtC = if (smoothedEgtC == null) {
+                egtTempC.toDouble()
+            } else {
+                smoothedEgtC!! + 0.35 * (egtTempC.toDouble() - smoothedEgtC!!)
+            }
+            currentEgtC = smoothedEgtC?.toInt()
+        }
+        if (diffPressureKpa != null && diffPressureKpa in -20.0..120.0) {
+            smoothedDiffKpa = if (smoothedDiffKpa == null) {
+                diffPressureKpa
+            } else {
+                smoothedDiffKpa!! + 0.30 * (diffPressureKpa - smoothedDiffKpa!!)
+            }
+            currentDiffPressureKpa = smoothedDiffKpa
+        }
         currentRegenActive = regenActive
         applyLiveCards()
     }
@@ -76,10 +150,7 @@ internal class DiagDpfController(
         }
 
         findView<ProgressBar>("dpfBigBar")?.apply {
-            max = 100
-            progress = pct
-            progressDrawable?.mutate()?.level = pct * 100
-            invalidate()
+            setBarPercent(this, pct, dark)
         }
 
         findView<TextView>("tvDpfDistanceValue")?.apply {
