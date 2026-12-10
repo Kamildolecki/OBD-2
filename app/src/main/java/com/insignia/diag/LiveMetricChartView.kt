@@ -19,6 +19,9 @@ class LiveMetricChartView @JvmOverloads constructor(
     private var barStyle: Boolean = false
     private var darkMode: Boolean = false
 
+    private val linePath = Path()
+    private val fillPath = Path()
+
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -113,8 +116,8 @@ class LiveMetricChartView @JvmOverloads constructor(
                 canvas.drawRoundRect(left, top, left + barW, padY + plotH, 4f, 4f, barPaint)
             }
         } else {
-            val linePath = Path()
-            val fillPath = Path()
+            linePath.reset()
+            fillPath.reset()
             for (i in 0 until count) {
                 val norm = ((samples[i] - minV) / span).coerceIn(0f, 1f)
                 val x = padX + i * stepX
