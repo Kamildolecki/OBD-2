@@ -416,7 +416,7 @@ class MainActivity : AppCompatActivity() {
         modulesScanner = DiagModulesScanner(
             activity = this,
             isConnected = { isConnected },
-            sendRawCommand = { cmd, wait -> sendCommandAndRead(cmd, wait) },
+            sendRawCommand = { cmd, wait -> sendCommandAndRead(cmd, wait, flushBefore = false) },
             isDarkTheme = { isDarkThemeActive() },
             onLog = { appendLog(it) }
         ).apply {
@@ -507,7 +507,9 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
-        obdQueue = DiagObdQueue { cmd, wait -> sendCommandAndRead(cmd, wait) }.apply {
+        obdQueue = DiagObdQueue { cmd, wait, flushBefore ->
+            sendCommandAndRead(cmd, wait, flushBefore)
+        }.apply {
             registerTasks(queueTasks)
         }
 
@@ -727,7 +729,7 @@ class MainActivity : AppCompatActivity() {
             scope = uiScope,
             isConnected = { isConnected },
             isDarkTheme = { isDarkThemeActive() },
-            sendRawCommand = { cmd, wait -> sendCommandAndRead(cmd, wait) },
+            sendRawCommand = { cmd, wait -> sendCommandAndRead(cmd, wait, flushBefore = false) },
             onLog = { appendLog(it) }
         )
     }
@@ -996,7 +998,7 @@ class MainActivity : AppCompatActivity() {
             }
             uiScope.launch(Dispatchers.IO) {
                 ensureEngineHeaderActive()
-                val oilRaw = sendCommandAndRead("015C", 240L)
+                val oilRaw = sendCommandAndRead("015C", 240L, flushBefore = false)
                 val oilTemp = parsePid0105Temp(oilRaw)
                 if (oilTemp != null) lastOilTempC = oilTemp
                 withContext(Dispatchers.Main) {
@@ -1284,22 +1286,22 @@ class MainActivity : AppCompatActivity() {
         val dtcsAll = mutableListOf<String>()
 
         withContext(Dispatchers.IO) {
-            sendCommandAndRead("AT H1", 150L)
-            sendCommandAndRead("AT CRA", 150L)
-            sendCommandAndRead("AT AR", 150L)
+            sendCommandAndRead("AT H1", 150L, flushBefore = true)
+            sendCommandAndRead("AT CRA", 150L, flushBefore = false)
+            sendCommandAndRead("AT AR", 150L, flushBefore = false)
 
             for (target in INSIGNIA_MODULE_TARGETS) {
-                sendCommandAndRead("AT SP ${target.protocol}", 180L)
-                sendCommandAndRead("AT SH ${target.txHeader}", 140L)
-                sendCommandAndRead("AT CRA ${target.rxFilter}", 140L)
+                sendCommandAndRead("AT SP ${target.protocol}", 180L, flushBefore = false)
+                sendCommandAndRead("AT SH ${target.txHeader}", 140L, flushBefore = false)
+                sendCommandAndRead("AT CRA ${target.rxFilter}", 140L, flushBefore = false)
 
-                val probe0100 = sendCommandAndRead("0100", 240L)
+                val probe0100 = sendCommandAndRead("0100", 240L, flushBefore = false)
                 val probe2201 = if (!hasValidObdResponse(probe0100)) {
-                    sendCommandAndRead("220100", 240L)
+                    sendCommandAndRead("220100", 240L, flushBefore = false)
                 } else {
                     ""
                 }
-                val probe03 = sendCommandAndRead("03", 240L)
+                val probe03 = sendCommandAndRead("03", 240L, flushBefore = false)
 
                 val responded = hasValidObdResponse(probe0100) ||
                     hasValidObdResponse(probe2201) ||
@@ -1348,7 +1350,7 @@ class MainActivity : AppCompatActivity() {
             ensureEngineHeaderActive()
             val hits = mutableListOf<String>()
             for (did in EXTENDED_A20DTH_DIDS) {
-                val resp = sendCommandAndRead(did, 220L)
+                val resp = sendCommandAndRead(did, 220L, flushBefore = false)
                 val clean = resp.uppercase(Locale.US).replace(Regex("[^0-9A-F]"), "")
                 if (clean.contains("62") && !clean.startsWith("7F")) {
                     val didCode = did.removePrefix("22")
@@ -1614,9 +1616,18 @@ class MainActivity : AppCompatActivity() {
             bar.layoutParams = lp
         }
 
+        val pct = (lastSootPercent ?: bar.progress).coerceIn(0, 100)
         val radiusPx = targetHeightPx / 2f
         val trackColor = Color.parseColor(if (dark) "#1E293B" else "#E2E8F0")
-        val fillColor = Color.parseColor(if (dark) "#38BDF8" else "#2563EB")
+        val fillColor = Color.parseColor(
+            when {
+                isDpfRegenActive -> "#F59E0B"
+                pct >= 85 -> "#DC2626"
+                pct >= 70 -> "#EA580C"
+                dark -> "#22C55E"
+                else -> "#16A34A"
+            }
+        )
         val borderColor = Color.parseColor(if (dark) "#475569" else "#94A3B8")
 
         val bgDrawable = GradientDrawable().apply {
@@ -1640,8 +1651,7 @@ class MainActivity : AppCompatActivity() {
         bar.progressBackgroundTintList = null
         bar.background = null
         bar.progressDrawable = layer
-        val cur = (lastSootPercent ?: bar.progress).coerceIn(0, 100)
-        applyProgressBarLevel(bar, cur)
+        applyProgressBarLevel(bar, pct)
         bar.requestLayout()
     }
 
@@ -2402,6 +2412,7 @@ class MainActivity : AppCompatActivity() {
                     btSocket = socket
                     btInput = socket.inputStream
                     btOutput = socket.outputStream
+                    btInput?.let { drainInputBuffer(it, settleMs = 100L) }
                 }
 
                 isConnected = true
@@ -2427,7 +2438,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun initElm327Sequence() {
-        val resetResp = sendCommandAndRead("AT Z", 650L)
+        val resetResp = sendCommandAndRead("AT Z", 650L, flushBefore = true)
         Thread.sleep(220L)
         uiScope.launch(Dispatchers.Main) {
             appendLog("AT INIT AT Z -> ${formatFullRawBytes(resetResp)}")
@@ -2451,7 +2462,7 @@ class MainActivity : AppCompatActivity() {
 
         var protocolOk = false
         for ((cmd, wait) in baseCmds) {
-            val resp = sendCommandAndRead(cmd, wait)
+            val resp = sendCommandAndRead(cmd, wait, flushBefore = false)
             val clean = resp.uppercase(Locale.US).replace(Regex("[^0-9A-F]"), "")
             if (cmd == "0100" && clean.contains("4100")) {
                 protocolOk = true
@@ -2463,10 +2474,10 @@ class MainActivity : AppCompatActivity() {
         }
 
         if (!protocolOk) {
-            val fallbackResp = sendCommandAndRead("AT SP 0", 380L)
-            val headerResp = sendCommandAndRead("AT SH 7E0", 220L)
-            val craResp = sendCommandAndRead("AT CRA 7E8", 220L)
-            val probeResp = sendCommandAndRead("010C", 400L)
+            val fallbackResp = sendCommandAndRead("AT SP 0", 380L, flushBefore = false)
+            val headerResp = sendCommandAndRead("AT SH 7E0", 220L, flushBefore = false)
+            val craResp = sendCommandAndRead("AT CRA 7E8", 220L, flushBefore = false)
+            val probeResp = sendCommandAndRead("010C", 400L, flushBefore = false)
             uiScope.launch(Dispatchers.Main) {
                 appendLog("AT FALLBACK AT SP 0 -> $fallbackResp | SH -> $headerResp | CRA -> $craResp | 010C -> $probeResp")
             }
@@ -2474,8 +2485,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun ensureEngineHeaderActive() {
-        sendCommandAndRead("AT SH 7E0", 130L)
-        sendCommandAndRead("AT CRA 7E8", 130L)
+        sendCommandAndRead("AT SH 7E0", 130L, flushBefore = false)
+        sendCommandAndRead("AT CRA 7E8", 130L, flushBefore = false)
     }
 
     private fun startFastGaugeLoop() {
@@ -2483,8 +2494,8 @@ class MainActivity : AppCompatActivity() {
         fastGaugeJob = uiScope.launch(Dispatchers.IO) {
             while (isActive && isConnected) {
                 if (!modulesScanner.isScanningModules) {
-                    val rpmRaw = sendCommandAndRead("010C", 130L)
-                    val spdRaw = sendCommandAndRead("010D", 130L)
+                    val rpmRaw = sendCommandAndRead("010C", 130L, flushBefore = false)
+                    val spdRaw = sendCommandAndRead("010D", 130L, flushBefore = false)
                     val parsedRpm = parsePid010CRpm(rpmRaw)
                     val parsedSpd = parsePid010DSpeed(spdRaw)
                     if (parsedRpm != null) lastRpm = parsedRpm
@@ -2542,7 +2553,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // Wyciąga bajty danych zarówno z odpowiedzi ze spacjami, jak i ciągłych ramek hex / ISO-TP z logów
     private fun extractHexStreamDataBytes(raw: String, serviceHex: String, pidOrDidHex: String): List<Int> {
         if (raw.isBlank() || raw.contains("NO DATA", true) || raw.contains("ERROR", true)) {
             return emptyList()
@@ -2563,7 +2573,6 @@ class MainActivity : AppCompatActivity() {
             if (out.isNotEmpty()) return out
         }
 
-        // Awaryjnie gdy odpowiedź ma wklejone nagłówki 7E8 / 7E810094...
         val idx7E8 = cleanHex.indexOf("7E8")
         if (idx7E8 >= 0 && idx7E8 + 6 <= cleanHex.length) {
             val tail = cleanHex.substring(idx7E8 + 6)
@@ -3121,8 +3130,8 @@ class MainActivity : AppCompatActivity() {
 
         val found = withContext(Dispatchers.IO) {
             ensureEngineHeaderActive()
-            val mode03 = sendCommandAndRead("03", 450L)
-            val mode07 = sendCommandAndRead("07", 450L)
+            val mode03 = sendCommandAndRead("03", 450L, flushBefore = false)
+            val mode07 = sendCommandAndRead("07", 450L, flushBefore = false)
             (parseDtcListFromHex(mode03, 0x43) + parseDtcListFromHex(mode07, 0x47)).distinct()
         }
 
@@ -3221,7 +3230,7 @@ class MainActivity : AppCompatActivity() {
             .setPositiveButton("Kasuj błędy") { _, _ ->
                 uiScope.launch(Dispatchers.IO) {
                     ensureEngineHeaderActive()
-                    val resp = sendCommandAndRead("04", 550L)
+                    val resp = sendCommandAndRead("04", 550L, flushBefore = false)
                     withContext(Dispatchers.Main) {
                         detectedDtcCodes = emptyList()
                         v<TextView>("tvDtcStatusBanner")?.apply {
@@ -3274,33 +3283,103 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun sendCommandAndRead(command: String, waitMs: Long): String {
+    private fun drainInputBuffer(inp: InputStream, settleMs: Long = 0L) {
+        val scratch = ByteArray(256)
+        if (settleMs > 0L) {
+            val endAt = SystemClock.elapsedRealtime() + settleMs
+            while (SystemClock.elapsedRealtime() < endAt) {
+                var drainedAny = false
+                while (true) {
+                    val avail = runCatching { inp.available() }.getOrDefault(0)
+                    if (avail <= 0) break
+                    val n = runCatching { inp.read(scratch, 0, minOf(avail, scratch.size)) }.getOrDefault(-1)
+                    if (n <= 0) break
+                    drainedAny = true
+                }
+                if (!drainedAny) {
+                    runCatching { Thread.sleep(10L) }
+                }
+            }
+        }
+        while (true) {
+            val avail = runCatching { inp.available() }.getOrDefault(0)
+            if (avail <= 0) break
+            val n = runCatching { inp.read(scratch, 0, minOf(avail, scratch.size)) }.getOrDefault(-1)
+            if (n <= 0) break
+        }
+    }
+
+    private fun sendCommandAndRead(
+        command: String,
+        waitMs: Long,
+        flushBefore: Boolean = false
+    ): String {
         synchronized(btIoLock) {
             val out = btOutput ?: return "NO_CONN"
             val inp = btInput ?: return "NO_CONN"
             return try {
-                while (inp.available() > 0) {
-                    inp.read()
-                }
-                val payload = (command.trim() + "\r").toByteArray(Charsets.US_ASCII)
+                drainInputBuffer(inp, settleMs = if (flushBefore) 80L else 0L)
+
+                val normalizedCmd = command.trim().uppercase(Locale.US)
+                val payload = (normalizedCmd + "\r").toByteArray(Charsets.US_ASCII)
                 out.write(payload)
                 out.flush()
 
-                val deadline = SystemClock.elapsedRealtime() + waitMs
+                val deadline = SystemClock.elapsedRealtime() + waitMs.coerceAtLeast(80L)
                 val sb = StringBuilder()
+                var sawPrompt = false
+
                 while (SystemClock.elapsedRealtime() < deadline) {
-                    if (inp.available() > 0) {
+                    val avail = inp.available()
+                    if (avail > 0) {
                         val b = inp.read()
                         if (b == -1) break
                         val ch = b.toChar()
-                        if (ch == '>') break
+                        if (ch == '>') {
+                            sawPrompt = true
+                            drainInputBuffer(inp, settleMs = 25L)
+                            break
+                        }
                         sb.append(ch)
                     } else {
                         Thread.sleep(10L)
                     }
                 }
-                val cleaned = sb.toString().replace("\r", "\n").trim().ifEmpty { "NO DATA" }
-                if (cleaned.contains("ERROR", true) || cleaned.contains("UNABLE", true)) {
+
+                if (!sawPrompt) {
+                    drainInputBuffer(inp, settleMs = 120L)
+                }
+
+                val compactCmd = normalizedCmd.replace(" ", "")
+                val cleaned = sb.toString()
+                    .replace("\u0000", "")
+                    .replace("\r", "\n")
+                    .lines()
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                    .map { line ->
+                        when {
+                            line.equals(normalizedCmd, ignoreCase = true) ||
+                                line.equals(compactCmd, ignoreCase = true) -> ""
+                            line.startsWith(normalizedCmd, ignoreCase = true) ->
+                                line.substring(normalizedCmd.length).trim()
+                            line.startsWith(compactCmd, ignoreCase = true) ->
+                                line.substring(compactCmd.length).trim()
+                            else -> line
+                        }
+                    }
+                    .filter { it.isNotEmpty() }
+                    .joinToString("\n")
+                    .ifEmpty { "NO DATA" }
+
+                if (cleaned.contains("STOPPED", ignoreCase = true)) {
+                    drainInputBuffer(inp, settleMs = 100L)
+                }
+
+                if (cleaned.contains("ERROR", true) ||
+                    cleaned.contains("UNABLE", true) ||
+                    cleaned.contains("STOPPED", true)
+                ) {
                     elmErrCount++
                 } else {
                     elmOkCount++
