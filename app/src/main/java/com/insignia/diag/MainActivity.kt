@@ -1,6 +1,7 @@
 package com.insignia.diag
 
 import android.Manifest
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
@@ -26,6 +27,7 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.AccelerateDecelerateInterpolator
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -142,6 +144,7 @@ class MainActivity : AppCompatActivity() {
 
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val clockHandler = Handler(Looper.getMainLooper())
+    private var connectionBlinkAnimator: ValueAnimator? = null
 
     private var bluetoothAdapter: BluetoothAdapter? = null
     private var btSocket: BluetoothSocket? = null
@@ -335,8 +338,6 @@ class MainActivity : AppCompatActivity() {
 
     private val clockRunnable = object : Runnable {
         override fun run() {
-            val nowText = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
-            v<TextView>("tvHeaderClock")?.text = nowText
             if (isDpfRegenActive && dpfRegenStartMs != null) {
                 val elapsedSec = ((SystemClock.elapsedRealtime() - dpfRegenStartMs!!) / 1000L).coerceAtLeast(0L)
                 v<TextView>("tvRegenStatus")?.text =
@@ -491,8 +492,8 @@ class MainActivity : AppCompatActivity() {
             DiagObdQueue.ObdTask("baro", "0133", 240L, DiagObdQueue.Priority.LOW, 10),
             DiagObdQueue.ObdTask("voltage", "AT RV", 190L, DiagObdQueue.Priority.LOW, 6),
             DiagObdQueue.ObdTask("oil", "015C", 240L, DiagObdQueue.Priority.LOW, 6),
-            DiagObdQueue.ObdTask("did_1152", "221152", 240L, DiagObdQueue.Priority.LOW, 8),
-            DiagObdQueue.ObdTask("did_1121", "221121", 240L, DiagObdQueue.Priority.LOW, 8),
+            DiagObdQueue.ObdTask("did_1152", "221152", 220L, DiagObdQueue.Priority.LOW, 8),
+            DiagObdQueue.ObdTask("did_1121", "221121", 220L, DiagObdQueue.Priority.LOW, 8),
             DiagObdQueue.ObdTask("did_3201", "223201", 240L, DiagObdQueue.Priority.LOW, 10),
             DiagObdQueue.ObdTask("did_3202", "223202", 240L, DiagObdQueue.Priority.LOW, 10),
             DiagObdQueue.ObdTask("did_3210", "223210", 240L, DiagObdQueue.Priority.LOW, 10),
@@ -627,6 +628,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        connectionBlinkAnimator?.cancel()
+        connectionBlinkAnimator = null
         clockHandler.removeCallbacks(clockRunnable)
         pollJob?.cancel()
         fastGaugeJob?.cancel()
@@ -2159,8 +2162,6 @@ class MainActivity : AppCompatActivity() {
         v<View>("rootLayout")?.setBackgroundColor(bgScreen)
             ?: window.decorView.setBackgroundColor(bgScreen)
 
-        v<TextView>("tvAppTitle")?.setTextColor(textPrimary)
-        v<TextView>("tvHeaderClock")?.setTextColor(accent)
         v<TextView>("tvPollIntervalValue")?.setTextColor(textPrimary)
         v<TextView>("tvMafFactorValue")?.setTextColor(textPrimary)
         v<TextView>("tvRawLog")?.setTextColor(textPrimary)
@@ -3423,16 +3424,37 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateConnectionUi(connected: Boolean, statusLabel: String) {
         isConnected = connected
-        val modeLabel = when (themeMode) {
-            ThemeMode.AUTO -> "Auto"
-            ThemeMode.LIGHT -> "Jasny"
-            ThemeMode.DARK -> "Ciemny"
+        val dark = isDarkThemeActive()
+
+        connectionBlinkAnimator?.cancel()
+        connectionBlinkAnimator = null
+
+        val statusView = v<TextView>("tvConnectionStatus")
+        if (connected) {
+            statusView?.apply {
+                alpha = 1f
+                text = "● $statusLabel"
+                setTextColor(Color.parseColor(if (dark) "#4ADE80" else "#16A34A"))
+            }
+        } else {
+            statusView?.apply {
+                text = "● $statusLabel"
+                setTextColor(Color.parseColor(if (dark) "#F87171" else "#DC2626"))
+            }
+            if (statusView != null) {
+                connectionBlinkAnimator = ValueAnimator.ofFloat(1f, 0.25f).apply {
+                    duration = 650L
+                    repeatMode = ValueAnimator.REVERSE
+                    repeatCount = ValueAnimator.INFINITE
+                    interpolator = AccelerateDecelerateInterpolator()
+                    addUpdateListener { anim ->
+                        statusView.alpha = anim.animatedValue as Float
+                    }
+                    start()
+                }
+            }
         }
-        val dayNightLabel = if (isDarkThemeActive()) "Noc" else "Dzień"
-        v<TextView>("tvConnectionStatus")?.apply {
-            text = "● $statusLabel · $modeLabel · $dayNightLabel"
-            setTextColor(Color.parseColor(if (connected) "#16A34A" else "#2563EB"))
-        }
+
         v<TextView>("tvBtPanelStatus")?.apply {
             text = "● $statusLabel"
             setTextColor(Color.parseColor(if (connected) "#16A34A" else "#DC2626"))
