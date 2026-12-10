@@ -800,6 +800,13 @@ class MainActivity : AppCompatActivity() {
         fastGaugeJob?.cancel()
         reconnectJob?.cancel()
         manualDisconnect = true
+        runCatching {
+            if (isConnected) {
+                sendCommandAndRead("AT H0", 90L, flushBefore = false)
+                sendCommandAndRead("AT SH 7E0", 90L, flushBefore = false)
+                sendCommandAndRead("AT CRA 7E8", 90L, flushBefore = false)
+            }
+        }
         closeSocketQuietly()
         soundController.release()
         uiScope.cancel()
@@ -1495,8 +1502,6 @@ class MainActivity : AppCompatActivity() {
                         dtcsAll.addAll(parseDtcListFromHex(probe03, 0x43))
                     }
                 }
-
-                restoreDefaultEngineBus()
             }
 
             activeModulesCount = activeList.size
@@ -1514,17 +1519,27 @@ class MainActivity : AppCompatActivity() {
                 appendLog("Skan wielomodułowy: brak odpowiedzi modułów (sprawdź zapłon i obsługę MS-CAN/SW-CAN).")
             }
         } finally {
+            withContext(Dispatchers.IO) {
+                runCatching { restoreDefaultEngineBus() }
+            }
             isScanningMultiModules = false
             v<Button>("btnScanModules")?.isEnabled = isConnected && !modulesScanner.isScanningModules
         }
     }
 
     private fun hasValidObdResponse(raw: String): Boolean {
-        val clean = raw.uppercase(Locale.US).replace(Regex("[^0-9A-F]"), "")
-        if (clean.length < 4) return false
-        if (raw.contains("NO DATA", true) || raw.contains("ERROR", true) || raw.contains("UNABLE", true)) {
+        if (raw.isBlank() ||
+            raw.contains("NO DATA", true) ||
+            raw.contains("ERROR", true) ||
+            raw.contains("UNABLE", true) ||
+            raw.contains("STOPPED", true)
+        ) {
             return false
         }
+        val parsed = ObdFrameParser.parseReply(raw, expectedHeader = null)
+        if (parsed.isNegativeResponse) return false
+        val clean = raw.uppercase(Locale.US).replace(Regex("[^0-9A-F]"), "")
+        if (clean.length < 4) return false
         return clean.contains("41") || clean.contains("62") || clean.contains("43") || clean.contains("47")
     }
 
@@ -1534,31 +1549,39 @@ class MainActivity : AppCompatActivity() {
             return
         }
         uiScope.launch(Dispatchers.IO) {
-            restoreDefaultEngineBus()
-            val hits = mutableListOf<String>()
-            for (did in EXTENDED_A20DTH_DIDS) {
-                val resp = sendCommandAndRead(did, 200L, flushBefore = false)
-                val clean = resp.uppercase(Locale.US).replace(Regex("[^0-9A-F]"), "")
-                if (clean.contains("62") && !clean.startsWith("7F")) {
+            try {
+                restoreDefaultEngineBus()
+                val hits = mutableListOf<String>()
+                for (did in EXTENDED_A20DTH_DIDS) {
+                    val resp = sendCommandAndRead(did, 200L, flushBefore = false)
+                    val parsed = ObdFrameParser.parseReply(resp, expectedHeader = "7E8")
+                    if (parsed.isNegativeResponse) {
+                        Thread.sleep(20L)
+                        continue
+                    }
                     val didCode = did.removePrefix("22")
-                    val payload = parseMode22PayloadBytes(resp, didCode)
-                    val pHex = payload.joinToString(" ") { String.format(Locale.US, "%02X", it) }
-                    val pDec = payload.joinToString(",") { it.toString() }
-                    val u16 = if (payload.size >= 2) (payload[0] * 256) + payload[1] else null
-                    val u16Part = u16?.let { " u16=$it" } ?: ""
-                    hits.add("$did -> ${formatFullRawBytes(resp)} | DATA=[$pHex] (dec=[$pDec]$u16Part)")
+                    val fromParser = ObdFrameParser.extractDidPayload(parsed.payloadBytes, didCode)
+                    val payload = fromParser ?: parseMode22PayloadBytes(resp, didCode)
+                    if (payload.isNotEmpty()) {
+                        val pHex = payload.joinToString(" ") { String.format(Locale.US, "%02X", it) }
+                        val pDec = payload.joinToString(",") { it.toString() }
+                        val u16 = if (payload.size >= 2) (payload[0] * 256) + payload[1] else null
+                        val u16Part = u16?.let { " u16=$it" } ?: ""
+                        hits.add("$did -> ${formatFullRawBytes(resp)} | DATA=[$pHex] (dec=[$pDec]$u16Part)")
+                    }
+                    Thread.sleep(20L)
                 }
-                Thread.sleep(20L)
-            }
-            restoreDefaultEngineBus()
 
-            withContext(Dispatchers.Main) {
-                if (hits.isEmpty()) {
-                    appendLog("Skan Mode 22: brak odpowiedzi 62xx na liście kandydatów (${EXTENDED_A20DTH_DIDS.size} DID).")
-                } else {
-                    appendLog("Skan Mode 22 — aktywne DID-y (${hits.size}/${EXTENDED_A20DTH_DIDS.size}):")
-                    hits.forEach { appendLog("  $it") }
+                withContext(Dispatchers.Main) {
+                    if (hits.isEmpty()) {
+                        appendLog("Skan Mode 22: brak odpowiedzi 62xx na liście kandydatów (${EXTENDED_A20DTH_DIDS.size} DID).")
+                    } else {
+                        appendLog("Skan Mode 22 — aktywne DID-y (${hits.size}/${EXTENDED_A20DTH_DIDS.size}):")
+                        hits.forEach { appendLog("  $it") }
+                    }
                 }
+            } finally {
+                runCatching { restoreDefaultEngineBus() }
             }
         }
     }
@@ -1584,6 +1607,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun parseMode22PayloadBytes(raw: String, didHex: String): List<Int> {
+        val parsed = ObdFrameParser.parseReply(raw, expectedHeader = "7E8")
+        if (!parsed.isNegativeResponse && parsed.payloadBytes.isNotEmpty()) {
+            ObdFrameParser.extractDidPayload(parsed.payloadBytes, didHex)?.let { return it }
+        }
         val cleanHex = raw.uppercase(Locale.US).replace(Regex("[^0-9A-F]"), "")
         val needle = ("62" + didHex).uppercase(Locale.US)
         val idx = cleanHex.indexOf(needle)
@@ -1600,14 +1627,28 @@ class MainActivity : AppCompatActivity() {
     private fun logDidChanges(pairs: List<Pair<String, String>>) {
         for ((did, raw) in pairs) {
             val compact = raw.replace("\n", " ").replace("\r", " ").trim()
-            if (compact.isBlank() || compact == "NO DATA" || compact == "NO_CONN" || compact.startsWith("7F")) {
+            if (compact.isBlank() ||
+                compact == "NO DATA" ||
+                compact == "NO_CONN" ||
+                compact.startsWith("7F") ||
+                compact.contains("7F22", ignoreCase = true)
+            ) {
+                continue
+            }
+            val parsed = ObdFrameParser.parseReply(compact, expectedHeader = "7E8")
+            if (parsed.isNegativeResponse) {
                 continue
             }
             val prev = lastActiveDidRaw[did]
             if (isFullDidTestLoggingEnabled || prev != compact) {
                 lastActiveDidRaw[did] = compact
-                val didCode = did.removePrefix("22")
-                val payload = parseMode22PayloadBytes(compact, didCode)
+                val payload = if (did.startsWith("22")) {
+                    val didCode = did.removePrefix("22")
+                    ObdFrameParser.extractDidPayload(parsed.payloadBytes, didCode)
+                        ?: parseMode22PayloadBytes(compact, didCode)
+                } else {
+                    parsed.payloadBytes
+                }
                 val payloadInfo = if (payload.isNotEmpty()) {
                     val pHex = payload.joinToString(" ") { String.format(Locale.US, "%02X", it) }
                     val pDec = payload.joinToString(",") { it.toString() }
@@ -2781,11 +2822,17 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun parseDiffPressure017AKpa(raw: String): Double? {
+        val decoded = DpfEgtDecoder.decode017ADpDiff(raw)
+        if (decoded != null && decoded.dataBytes.size >= 3) {
+            val hi = decoded.dataBytes[1].toByte().toInt()
+            val lo = decoded.dataBytes[2] and 0xFF
+            val signedRaw = (hi shl 8) or lo
+            return (signedRaw * 0.01).coerceIn(-10.0, 120.0)
+        }
+
         val bytes = extractHexBytesList(raw)
         if (bytes.isEmpty()) return null
 
-        // Format wieloramkowy bez nagłówka: np. 00 90 41 7A 01 <HI> <LO> 00 10 00 00
-        // lub z nagłówkiem: np. 7E 81 00 94 17 A0 10 01 <HI> 07 E8 21 <LO> ...
         for (i in 0 until bytes.size - 3) {
             if (bytes[i] == 0x41 && bytes[i + 1] == 0x7A) {
                 val idxHi = if (i + 3 < bytes.size && bytes[i + 2] == 0x01) i + 3 else i + 2
@@ -2794,7 +2841,6 @@ class MainActivity : AppCompatActivity() {
                     val hi = bytes[idxHi].toByte().toInt()
                     val lo = bytes[idxLo] and 0xFF
                     val signedRaw = (hi shl 8) or lo
-                    // Wartości w jednostkach 0.1 hPa (= 0.01 kPa): np. FF EC (-20) -> -0.20 kPa, 00 1E (30) -> +0.30 kPa
                     return (signedRaw * 0.01).coerceIn(-10.0, 120.0)
                 }
             }
@@ -2829,11 +2875,16 @@ class MainActivity : AppCompatActivity() {
         val m01DiffRaw = obdQueue.responseFor("dpf_diff_017a")
 
         var nextSootPct = lastSootPercent
-        val p3275 = extractHexStreamDataBytes(sootRaw, "62", "3275")
-        if (p3275.isNotEmpty()) {
-            val candidate = p3275.last() and 0xFF
-            if (candidate in 0..100) {
-                nextSootPct = candidate
+        val decodedSoot = DpfEgtDecoder.decode223275Soot(sootRaw)
+        if (decodedSoot?.u16Value != null && decodedSoot.u16Value in 0..100) {
+            nextSootPct = decodedSoot.u16Value
+        } else {
+            val p3275 = extractHexStreamDataBytes(sootRaw, "62", "3275")
+            if (p3275.isNotEmpty()) {
+                val candidate = p3275.last() and 0xFF
+                if (candidate in 0..100) {
+                    nextSootPct = candidate
+                }
             }
         }
 
@@ -2846,15 +2897,20 @@ class MainActivity : AppCompatActivity() {
         }
 
         var nextDistanceKm = lastDpfDistanceKm
-        val p3277 = extractHexStreamDataBytes(distRegenRaw, "62", "3277")
-        if (p3277.size >= 2) {
-            val kmVal = if (p3277.size >= 3) {
-                ((p3277[0] and 0xFF) shl 16) or ((p3277[1] and 0xFF) shl 8) or (p3277[2] and 0xFF)
-            } else {
-                ((p3277[0] and 0xFF) shl 8) or (p3277[1] and 0xFF)
-            }
-            if (kmVal in 0..50000) {
-                nextDistanceKm = kmVal
+        val decodedDist = DpfEgtDecoder.decode223277KmSinceRegen(distRegenRaw)
+        if (decodedDist?.u16Value != null && decodedDist.u16Value in 0..50000) {
+            nextDistanceKm = decodedDist.u16Value
+        } else {
+            val p3277 = extractHexStreamDataBytes(distRegenRaw, "62", "3277")
+            if (p3277.size >= 2) {
+                val kmVal = if (p3277.size >= 3) {
+                    ((p3277[0] and 0xFF) shl 16) or ((p3277[1] and 0xFF) shl 8) or (p3277[2] and 0xFF)
+                } else {
+                    ((p3277[0] and 0xFF) shl 8) or (p3277[1] and 0xFF)
+                }
+                if (kmVal in 0..50000) {
+                    nextDistanceKm = kmVal
+                }
             }
         }
 
