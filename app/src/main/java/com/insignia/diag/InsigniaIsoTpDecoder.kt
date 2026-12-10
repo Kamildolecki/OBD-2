@@ -14,63 +14,80 @@ object InsigniaIsoTpDecoder {
 
     private val nonHex = Regex("[^0-9A-Fa-f]")
 
-    /**
-     * Skleja ramki pojedyncze (7E8 0L ...) oraz wieloramkowe (7E8 10 LL ... + 7E8 21 ...).
-     * Zwraca mapę np. "223275" -> lista ByteArray, "017A" -> lista ByteArray, "017C" -> lista ByteArray.
-     */
     fun extractPayloads(rawResponse: String): Map<String, List<ByteArray>> {
         val lines = rawResponse
             .replace("\r", "\n")
             .lines()
             .map { it.trim().replace(nonHex, "").uppercase() }
-            .filter { it.isNotEmpty() }
+            .filter { it.length >= 4 }
 
         val out = linkedMapOf<String, MutableList<ByteArray>>()
         var i = 0
         while (i < lines.size) {
             val line = lines[i]
-
-            // Single Frame: 7E8 0L 62 XX XX [DATA...]
-            if (line.startsWith("7E80") && line.length >= 11) {
-                val pciLen = line[4].digitToIntOrNull(16) ?: 0
-                val service = line.substring(5, 7)
-                if (service == "62" && pciLen >= 3) {
-                    val did = "22" + line.substring(7, 11)
-                    val dataBytes = (pciLen - 3).coerceAtLeast(0)
-                    val endIdx = (11 + dataBytes * 2).coerceAtMost(line.length)
-                    out.getOrPut(did) { mutableListOf() }.add(hexToBytes(line.substring(11, endIdx)))
-                }
+            val bodyHex = if (line.startsWith("7E8") && line.length >= 5) {
+                line.substring(3)
+            } else {
+                line
             }
 
-            // Multi-Frame First Frame: 7E8 10 LL [62/41] ... + kolejne 7E8 21 ... / 7E8 22 ...
-            if (line.startsWith("7E810") && line.length >= 11) {
-                val totalLen = line.substring(5, 7).toIntOrNull(16) ?: 0
-                val sb = StringBuilder(line.substring(7))
-                var j = i + 1
-                while (j < lines.size && lines[j].startsWith("7E82")) {
-                    if (lines[j].length > 5) {
-                        sb.append(lines[j].substring(5))
+            if (bodyHex.length >= 4) {
+                val pciType = bodyHex[0].digitToIntOrNull(16) ?: -1
+                when (pciType) {
+                    0x0 -> {
+                        // Single Frame: [0L][SID][PID/DID...][DATA...]
+                        val len = bodyHex[1].digitToIntOrNull(16) ?: 0
+                        val dataHex = bodyHex.substring(2).take((len * 2).coerceAtMost(bodyHex.length - 2))
+                        appendDecodedServicePayload(out, dataHex)
                     }
-                    j++
-                }
-                val fullHex = sb.toString()
-                if (totalLen >= 3 && fullHex.length >= 6) {
-                    val service = fullHex.substring(0, 2)
-                    val payloadHex = fullHex.substring(2, (totalLen * 2).coerceAtMost(fullHex.length))
-                    if (service == "62" && payloadHex.length >= 4) {
-                        val did = "22" + payloadHex.substring(0, 4)
-                        out.getOrPut(did) { mutableListOf() }.add(hexToBytes(payloadHex.substring(4)))
-                    } else if (service == "41" && payloadHex.length >= 2) {
-                        val pid = "01" + payloadHex.substring(0, 2)
-                        out.getOrPut(pid) { mutableListOf() }.add(hexToBytes(payloadHex.substring(2)))
+                    0x1 -> {
+                        // First Frame: [1][LL][SID][PID/DID...][DATA...] + kolejne ramki 21..2F
+                        val totalLen = bodyHex.substring(1, 3).toIntOrNull(16) ?: 0
+                        val sb = StringBuilder(bodyHex.substring(3))
+                        var j = i + 1
+                        while (j < lines.size) {
+                            val nextLine = lines[j]
+                            val nextBody = if (nextLine.startsWith("7E8") && nextLine.length >= 3) {
+                                nextLine.substring(3)
+                            } else {
+                                nextLine
+                            }
+                            if (nextBody.length >= 2 && nextBody[0].uppercaseChar() == '2') {
+                                sb.append(nextBody.substring(2))
+                                j++
+                            } else {
+                                break
+                            }
+                        }
+                        val fullHex = sb.toString()
+                        val boundedHex = if (totalLen > 0) {
+                            fullHex.take((totalLen * 2).coerceAtMost(fullHex.length))
+                        } else {
+                            fullHex
+                        }
+                        appendDecodedServicePayload(out, boundedHex)
+                        i = j - 1
                     }
                 }
-                i = j - 1
             }
-
             i++
         }
         return out
+    }
+
+    private fun appendDecodedServicePayload(
+        out: MutableMap<String, MutableList<ByteArray>>,
+        serviceHex: String
+    ) {
+        if (serviceHex.length < 4) return
+        val service = serviceHex.substring(0, 2)
+        if (service == "62" && serviceHex.length >= 6) {
+            val did = "22" + serviceHex.substring(2, 6)
+            out.getOrPut(did) { mutableListOf() }.add(hexToBytes(serviceHex.substring(6)))
+        } else if (service == "41" && serviceHex.length >= 4) {
+            val pid = "01" + serviceHex.substring(2, 4)
+            out.getOrPut(pid) { mutableListOf() }.add(hexToBytes(serviceHex.substring(4)))
+        }
     }
 
     fun decodeSample(key: String, b: ByteArray): DecodedTelemetry? {
@@ -100,7 +117,8 @@ object InsigniaIsoTpDecoder {
             "2232B4" -> DecodedTelemetry(key, "Inj 3 Corr", round2(s8(0) * 0.1), "mm³", hex)
             "2232B5" -> DecodedTelemetry(key, "Inj 4 Corr", round2(s8(0) * 0.1), "mm³", hex)
             "017A" -> if (b.size >= 3) {
-                DecodedTelemetry(key, "DPF Diff Pressure (M01)", round2(((u(1) shl 8) or u(2)) * 0.1), "kPa", hex)
+                val signedVal = (((b[1].toInt() and 0xFF).toByte().toInt()) shl 8) or (b[2].toInt() and 0xFF)
+                DecodedTelemetry(key, "DPF Diff Pressure (M01)", round2(signedVal * 0.01), "kPa", hex)
             } else null
             "017C" -> if (b.size >= 3) {
                 DecodedTelemetry(key, "DPF Temp B1S1 (M01)", round1(((u(1) shl 8) or u(2)) * 0.1 - 40.0), "°C", hex)
