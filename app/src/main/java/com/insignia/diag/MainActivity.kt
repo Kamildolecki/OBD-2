@@ -3524,27 +3524,50 @@ class MainActivity : AppCompatActivity() {
         if (coolantC != null && coolantC >= alertCoolantC && (nowMs - lastAlertCoolantMs) > cooldownMs) {
             lastAlertCoolantMs = nowMs
             soundController.play(SoundEvent.HIGH_THRESHOLD)
-            appendLog("ALERT: Płyn chłodniczy $coolantC °C (próg $alertCoolantC °C).")
+            val msg = "Płyn chłodniczy $coolantC °C (próg $alertCoolantC °C)"
+            appendLog("ALERT: $msg.")
+            notifierAndExport.sendSafetyAlertNotification(
+                alertTitle = "⚠️ Alert temperatury płynu · $coolantC °C",
+                alertBody = "$msg · Sprawdź chłodzenie silnika",
+                alertKey = "coolant_high"
+            )
         }
 
         if (oilC != null && oilC >= alertOilC && (nowMs - lastAlertOilMs) > cooldownMs) {
             lastAlertOilMs = nowMs
             soundController.play(SoundEvent.HIGH_THRESHOLD)
-            appendLog("ALERT: Temp. oleju $oilC °C (próg $alertOilC °C).")
+            val msg = "Temp. oleju $oilC °C (próg $alertOilC °C)"
+            appendLog("ALERT: $msg.")
+            notifierAndExport.sendSafetyAlertNotification(
+                alertTitle = "⚠️ Alert temperatury oleju · $oilC °C",
+                alertBody = "$msg · Ogranicz obciążenie silnika",
+                alertKey = "oil_high"
+            )
         }
 
         if (egtC != null && egtC >= alertEgtC && (nowMs - lastAlertEgtMs) > cooldownMs) {
             lastAlertEgtMs = nowMs
             soundController.play(SoundEvent.HIGH_THRESHOLD)
-            appendLog("ALERT: EGT $egtC °C (próg $alertEgtC °C).")
+            val msg = "EGT $egtC °C (próg $alertEgtC °C)"
+            appendLog("ALERT: $msg.")
+            notifierAndExport.sendSafetyAlertNotification(
+                alertTitle = "🔥 Alert EGT · $egtC °C",
+                alertBody = "$msg · Wysoka temperatura układu wydechowego",
+                alertKey = "egt_high"
+            )
         }
 
         if (voltage != null && voltage < alertVoltageMin && (nowMs - lastAlertVoltMs) > cooldownMs) {
             lastAlertVoltMs = nowMs
             soundController.play(SoundEvent.HIGH_THRESHOLD)
-            appendLog(
-                "ALERT: Niskie napięcie ${"%.1f".format(Locale.US, voltage).replace('.', ',')} V " +
-                    "(< ${"%.1f".format(Locale.US, alertVoltageMin).replace('.', ',')} V)."
+            val voltText = "%.1f V".format(Locale.US, voltage).replace('.', ',')
+            val minVoltText = "%.1f V".format(Locale.US, alertVoltageMin).replace('.', ',')
+            val msg = "Napięcie: $voltText (próg min. $minVoltText)"
+            appendLog("ALERT: $msg.")
+            notifierAndExport.sendSafetyAlertNotification(
+                alertTitle = "🔋 Alert napięcia · $voltText",
+                alertBody = "$msg · Sprawdź ładowanie alternatora i akumulator",
+                alertKey = "voltage_low"
             )
         }
     }
