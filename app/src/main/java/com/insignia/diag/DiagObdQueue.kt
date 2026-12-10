@@ -1,9 +1,11 @@
 package com.insignia.diag
 
 import android.os.SystemClock
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 class DiagObdQueue(
-    private val sendCommand: (command: String, waitMs: Long) -> String
+    private val sendCommand: suspend (command: String, waitMs: Long, forceFlushBefore: Boolean) -> String
 ) {
 
     enum class Priority {
@@ -20,29 +22,31 @@ class DiagObdQueue(
         val intervalCycles: Int,
         var lastResponse: String = "NO DATA",
         var lastPollCycle: Long = -999L,
-        var lastRttMs: Long = 0L
+        var lastRttMs: Long = 0L,
+        var needsFlushBeforeNext: Boolean = false
     )
 
+    private val queueMutex = Mutex()
     private val tasks = mutableListOf<ObdTask>()
     private var cycleCounter: Long = 0L
 
-    fun registerTasks(newTasks: List<ObdTask>) {
+    suspend fun registerTasks(newTasks: List<ObdTask>) = queueMutex.withLock {
         tasks.clear()
         tasks.addAll(newTasks)
         cycleCounter = 0L
     }
 
-    fun responseFor(id: String): String {
-        return tasks.firstOrNull { it.id == id }?.lastResponse ?: "NO DATA"
+    suspend fun responseFor(id: String): String = queueMutex.withLock {
+        tasks.firstOrNull { it.id == id }?.lastResponse ?: "NO DATA"
     }
 
-    fun executeCycle(): Long {
+    suspend fun executeCycle(): Long = queueMutex.withLock {
         cycleCounter += 1L
+        val currentCycle = cycleCounter
         var maxCycleRttMs = 0L
 
         val dueTasks = tasks.filter { task ->
-            val due = (cycleCounter - task.lastPollCycle) >= task.intervalCycles.coerceAtLeast(1)
-            due
+            (currentCycle - task.lastPollCycle) >= task.intervalCycles.coerceAtLeast(1)
         }.sortedBy { task ->
             when (task.priority) {
                 Priority.HIGH -> 0
@@ -52,17 +56,32 @@ class DiagObdQueue(
         }
 
         for (task in dueTasks) {
+            val flushBefore = task.needsFlushBeforeNext
             val t0 = SystemClock.elapsedRealtime()
-            val resp = sendCommand(task.command, task.waitMs)
+            val resp = sendCommand(task.command, task.waitMs, flushBefore)
             val rtt = (SystemClock.elapsedRealtime() - t0).coerceAtLeast(1L)
+
             task.lastResponse = resp
-            task.lastPollCycle = cycleCounter
+            task.lastPollCycle = currentCycle
             task.lastRttMs = rtt
+            task.needsFlushBeforeNext = isUncleanOrErrorResponse(resp)
+
             if (rtt > maxCycleRttMs) {
                 maxCycleRttMs = rtt
             }
         }
 
-        return maxCycleRttMs.coerceAtLeast(1L)
+        maxCycleRttMs.coerceAtLeast(1L)
+    }
+
+    private fun isUncleanOrErrorResponse(resp: String): Boolean {
+        return resp.isBlank() ||
+            resp.contains("NO DATA", ignoreCase = true) ||
+            resp.contains("STOPPED", ignoreCase = true) ||
+            resp.contains("ERROR", ignoreCase = true) ||
+            resp.contains("TIMEOUT", ignoreCase = true) ||
+            resp.contains("UNABLE TO CONNECT", ignoreCase = true) ||
+            resp.contains("BUS INIT", ignoreCase = true) ||
+            resp.contains("brak odpowiedzi", ignoreCase = true)
     }
 }
