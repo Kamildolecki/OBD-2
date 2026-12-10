@@ -13,10 +13,6 @@ data class DecodedReading(
 
 object DpfEgtDecoder {
 
-    /**
-     * Składa linie wieloramkowe z ELM327 (np. "7E81009417A01001E00 7E821000000")
-     * w jeden ciąg bajtów danych UDS/OBD (bez nagłówka 7E8 i bez PCI ISO-TP).
-     */
     fun reassembleMultiframe(rawResponse: String, expectedHeader: String = "7E8"): List<Int> {
         val parsed = ObdFrameParser.parseReply(rawResponse, expectedHeader = expectedHeader)
         if (parsed.isNegativeResponse) return emptyList()
@@ -29,18 +25,25 @@ object DpfEgtDecoder {
         val pidData = ObdFrameParser.extractPidPayload(bytes, "7A") ?: return null
         if (pidData.size < 3) return null
 
-        // Typowy układ dla PID 017A: [subIndex=0x01] [hi] [lo] ...
-        val hi = pidData[1]
-        val lo = pidData[2]
+        // PID 017A: [subIndex=0x01] [hi] [lo] ...
+        val hi = pidData[1] and 0xFF
+        val lo = pidData[2] and 0xFF
         val rawSigned = ((hi shl 8) or lo).toShort().toInt()
-        val kpa = rawSigned * 0.01 // wstępna skala robocza do weryfikacji z logami na postoju/jeździe
+        val kpa01 = rawSigned * 0.01
+        val kpa10 = rawSigned * 0.1
 
         return DecodedReading(
             label = "DPF ciśnienie różnicowe (017A)",
             rawHex = bytes.joinToString(" ") { "%02X".format(Locale.US, it) },
             dataBytes = pidData,
-            u16Value = ((hi shl 8) or lo),
-            formattedValue = String.format(Locale.US, "%.2f kPa (raw=%d)", kpa, rawSigned),
+            u16Value = (hi shl 8) or lo,
+            formattedValue = String.format(
+                Locale.US,
+                "%.2f kPa (×0.1=%.1f kPa, raw=%d)",
+                kpa01,
+                kpa10,
+                rawSigned
+            ),
             needsCalibration = true
         )
     }
@@ -51,9 +54,10 @@ object DpfEgtDecoder {
         val pidData = ObdFrameParser.extractPidPayload(bytes, "7C") ?: return null
         if (pidData.size < 3) return null
 
-        val hi = pidData[1]
-        val lo = pidData[2]
+        val hi = pidData[1] and 0xFF
+        val lo = pidData[2] and 0xFF
         val u16 = (hi shl 8) or lo
+        val tempC = u16 * 0.1 - 40.0
         val hexPair = "%02X %02X".format(Locale.US, hi, lo)
 
         return DecodedReading(
@@ -61,8 +65,8 @@ object DpfEgtDecoder {
             rawHex = bytes.joinToString(" ") { "%02X".format(Locale.US, it) },
             dataBytes = pidData,
             u16Value = u16,
-            formattedValue = "raw16=$u16 (0x$hexPair) — do kalibracji",
-            needsCalibration = true
+            formattedValue = String.format(Locale.US, "%.1f °C (u16=%d, 0x%s)", tempC, u16, hexPair),
+            needsCalibration = false
         )
     }
 
@@ -72,9 +76,10 @@ object DpfEgtDecoder {
         val didData = ObdFrameParser.extractDidPayload(bytes, "303B") ?: return null
         if (didData.size < 2) return null
 
-        val hi = didData[0]
-        val lo = didData[1]
+        val hi = didData[0] and 0xFF
+        val lo = didData[1] and 0xFF
         val u16 = (hi shl 8) or lo
+        val tempC = if (u16 > 1000) u16 * 0.1 - 40.0 else u16.toDouble()
         val hexPair = "%02X %02X".format(Locale.US, hi, lo)
 
         return DecodedReading(
@@ -82,8 +87,8 @@ object DpfEgtDecoder {
             rawHex = bytes.joinToString(" ") { "%02X".format(Locale.US, it) },
             dataBytes = didData,
             u16Value = u16,
-            formattedValue = "raw16=$u16 (0x$hexPair) — do kalibracji",
-            needsCalibration = true
+            formattedValue = String.format(Locale.US, "%.1f °C (u16=%d, 0x%s)", tempC, u16, hexPair),
+            needsCalibration = false
         )
     }
 
@@ -93,7 +98,7 @@ object DpfEgtDecoder {
         val didData = ObdFrameParser.extractDidPayload(bytes, "3275") ?: return null
         if (didData.isEmpty()) return null
 
-        val sootPct = didData[0]
+        val sootPct = didData[0] and 0xFF
         return DecodedReading(
             label = "DPF sadza (223275)",
             rawHex = bytes.joinToString(" ") { "%02X".format(Locale.US, it) },
@@ -110,9 +115,9 @@ object DpfEgtDecoder {
         if (didData.isEmpty()) return null
 
         val km = when {
-            didData.size >= 3 -> (didData[0] shl 16) or (didData[1] shl 8) or didData[2]
-            didData.size == 2 -> (didData[0] shl 8) or didData[1]
-            else -> didData[0]
+            didData.size >= 3 -> ((didData[0] and 0xFF) shl 16) or ((didData[1] and 0xFF) shl 8) or (didData[2] and 0xFF)
+            didData.size == 2 -> ((didData[0] and 0xFF) shl 8) or (didData[1] and 0xFF)
+            else -> didData[0] and 0xFF
         }
         return DecodedReading(
             label = "DPF km od wypalania (223277)",
