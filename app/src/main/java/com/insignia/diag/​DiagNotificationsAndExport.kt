@@ -72,13 +72,14 @@ internal class DiagNotificationsAndExport(
     }
 
     fun formatTripDuration(durationSec: Long): String {
-        val hours = durationSec / 3600L
-        val mins = (durationSec / 60L) % 60L
-        val secs = durationSec % 60L
+        val safeSec = durationSec.coerceAtLeast(0L)
+        val hours = safeSec / 3600L
+        val mins = (safeSec / 60L) % 60L
+        val secs = safeSec % 60L
         return if (hours > 0) {
-            "%d:%02d:%02d".format(hours, mins, secs)
+            "%d:%02d:%02d".format(Locale.US, hours, mins, secs)
         } else {
-            "%02d:%02d".format(mins, secs)
+            "%02d:%02d".format(Locale.US, mins, secs)
         }
     }
 
@@ -94,7 +95,7 @@ internal class DiagNotificationsAndExport(
         if (!canPostNotifications()) return
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
 
-        val distText = "%.1f km".format(tripDistanceKm).replace('.', ',')
+        val distText = "%.1f km".format(Locale.getDefault(), tripDistanceKm).replace('.', ',')
         val sootText = sootPercent?.let { "DPF $it%" } ?: "DPF —"
         val regenText = regenProgress?.let { " · Wypalanie $it%" } ?: ""
 
@@ -129,10 +130,10 @@ internal class DiagNotificationsAndExport(
         if (!canPostNotifications()) return
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
 
-        val distText = "%.1f km".format(trip.distanceKm).replace('.', ',')
+        val distText = "%.1f km".format(Locale.getDefault(), trip.distanceKm).replace('.', ',')
         val timeText = formatTripDuration(trip.durationSec)
-        val fuelText = "%.2f l".format(trip.fuelLiters).replace('.', ',')
-        val avgText = "%.1f l/100".format(trip.avgL100).replace('.', ',')
+        val fuelText = "%.2f l".format(Locale.getDefault(), trip.fuelLiters).replace('.', ',')
+        val avgText = "%.1f l/100".format(Locale.getDefault(), trip.avgL100).replace('.', ',')
 
         val body = "Dystans: $distText · Czas: $timeText · Paliwo: $fuelText ($avgText)"
 
@@ -206,10 +207,10 @@ internal class DiagNotificationsAndExport(
 
     fun saveTripToPhoneFile(index: Int, trip: SavedTrip) {
         val timeFormatted = formatTripDuration(trip.durationSec)
-        val distText = "%.1f km".format(trip.distanceKm).replace('.', ',')
-        val avgText = "%.1f l/100".format(trip.avgL100).replace('.', ',')
-        val fuelText = "%.2f l".format(trip.fuelLiters).replace('.', ',')
-        val safeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+        val distText = "%.1f km".format(Locale.getDefault(), trip.distanceKm).replace('.', ',')
+        val avgText = "%.1f l/100".format(Locale.getDefault(), trip.avgL100).replace('.', ',')
+        val fuelText = "%.2f l".format(Locale.getDefault(), trip.fuelLiters).replace('.', ',')
+        val safeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
         val fileName = "Insignia_Trasa_${index + 1}_$safeStamp.txt"
 
         val content = buildString {
@@ -230,7 +231,7 @@ internal class DiagNotificationsAndExport(
             onLog("Brak tras w historii do eksportu CSV.")
             return
         }
-        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
         val fileName = "Insignia_Trasy_$stamp.csv"
         val csvContent = buildString {
             appendLine("Lp;Data_i_powod;Dystans_km;Spalanie_l_100;Paliwo_l;Czas_sek")
@@ -249,7 +250,7 @@ internal class DiagNotificationsAndExport(
             onLog("Brak wypalań DPF do eksportu.")
             return
         }
-        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
         val fileName = "Insignia_DPF_Wypalania_$stamp.txt"
         val body = buildString {
             appendLine("Insignia Diag (2.0 CDTi A20DTH) - Historia wypalań DPF")
@@ -265,7 +266,7 @@ internal class DiagNotificationsAndExport(
     }
 
     fun saveDtcCodesToFile(codes: List<String>) {
-        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
         val humanStamp = SimpleDateFormat("dd.MM.yyyy HH:mm:ss", Locale.getDefault()).format(Date())
         val fileName = "Insignia_DTC_$stamp.txt"
         val body = buildString {
