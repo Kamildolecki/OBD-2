@@ -35,6 +35,7 @@ internal class DiagModulesScanner(
     private val moduleStatusViews = linkedMapOf<String, TextView>()
     private val moduleSubViews = linkedMapOf<String, TextView>()
 
+    @Volatile
     var isScanningModules: Boolean = false
         private set
 
@@ -320,16 +321,24 @@ internal class DiagModulesScanner(
         if (response.contains("NO DATA", ignoreCase = true) ||
             response.contains("ERROR", ignoreCase = true) ||
             response.contains("UNABLE TO CONNECT", ignoreCase = true) ||
-            response.contains("BUS INIT", ignoreCase = true)
+            response.contains("BUS INIT", ignoreCase = true) ||
+            response.contains("STOPPED", ignoreCase = true)
         ) {
             return false
         }
         val bytes = ObdParsers.extractHexBytes(response)
         if (bytes.isEmpty()) return false
+
+        val positiveServices = setOf(0x41, 0x42, 0x43, 0x47, 0x4A, 0x61, 0x62)
+        val hasNegative = bytes.zipWithNext().any { (a, _) -> a == 0x7F }
+
         if (expectedService != null) {
-            return bytes.any { it == expectedService }
+            return bytes.any { it == expectedService } && !hasNegative
         }
-        return bytes.any { it in listOf(0x41, 0x42, 0x43, 0x47, 0x4A, 0x61, 0x62) }
+        if (hasNegative && bytes.none { it in positiveServices }) {
+            return false
+        }
+        return bytes.any { it in positiveServices }
     }
 
     private fun styleModuleCard(
