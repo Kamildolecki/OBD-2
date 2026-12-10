@@ -1,5 +1,7 @@
 package com.insignia.diag
 
+import android.os.Handler
+import android.os.Looper
 import android.widget.TextView
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -25,13 +27,16 @@ class DiagObdLogHelper(
 
     private val entries = ArrayDeque<LogEntry>()
     private var currentFilter: FilterMode = FilterMode.ALL
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     fun append(message: String, tag: String = "ℹ️") {
         val ts = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
-        if (entries.size >= 160) {
-            entries.removeFirst()
+        synchronized(entries) {
+            if (entries.size >= 160) {
+                entries.removeFirst()
+            }
+            entries.addLast(LogEntry(ts, tag, message))
         }
-        entries.addLast(LogEntry(ts, tag, message))
         render()
     }
 
@@ -51,14 +56,19 @@ class DiagObdLogHelper(
     }
 
     fun clear() {
-        entries.clear()
+        synchronized(entries) {
+            entries.clear()
+        }
         render()
     }
 
     fun render() {
         val view = logView ?: return
-        val filtered = entries.filter { entry ->
-            when (currentFilter) {
+        val snapshot = synchronized(entries) { entries.toList() }
+        val filter = currentFilter
+
+        val filtered = snapshot.filter { entry ->
+            when (filter) {
                 FilterMode.ALL -> true
                 FilterMode.OBD -> entry.tag == "🔌" || entry.message.contains("01") || entry.message.contains("2211")
                 FilterMode.ALERTS -> entry.tag == "⚠️" ||
@@ -68,15 +78,21 @@ class DiagObdLogHelper(
             }
         }
 
-        val prefix = if (currentFilter != FilterMode.ALL) {
-            "[Filtr: ${currentFilter.label}]\n"
+        val prefix = if (filter != FilterMode.ALL) {
+            "[Filtr: ${filter.label}]\n"
         } else {
             ""
         }
-        view.text = if (filtered.isEmpty()) {
+        val outText = if (filtered.isEmpty()) {
             "${prefix}Brak wpisów dla wybranego filtra."
         } else {
             prefix + filtered.joinToString("\n") { it.formatted() }
+        }
+
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            view.text = outText
+        } else {
+            mainHandler.post { view.text = outText }
         }
     }
 }
