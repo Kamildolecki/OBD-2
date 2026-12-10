@@ -164,6 +164,9 @@ class MainActivity : AppCompatActivity() {
     @Volatile
     private var isFullDidTestLoggingEnabled = false
 
+    @Volatile
+    private var autoSavedCurrentSession = false
+
     private var pollJob: Job? = null
     private var fastGaugeJob: Job? = null
     private var reconnectJob: Job? = null
@@ -472,42 +475,42 @@ class MainActivity : AppCompatActivity() {
         }
 
         val queueTasks = mutableListOf(
-            DiagObdQueue.ObdTask("rpm", "010C", 130L, DiagObdQueue.Priority.HIGH, 1),
-            DiagObdQueue.ObdTask("speed", "010D", 130L, DiagObdQueue.Priority.HIGH, 1),
-            DiagObdQueue.ObdTask("map", "010B", 180L, DiagObdQueue.Priority.HIGH, 2),
-            DiagObdQueue.ObdTask("maf", "0110", 180L, DiagObdQueue.Priority.HIGH, 2),
+            DiagObdQueue.ObdTask("rpm", "010C", 120L, DiagObdQueue.Priority.HIGH, 1),
+            DiagObdQueue.ObdTask("speed", "010D", 120L, DiagObdQueue.Priority.HIGH, 1),
+            DiagObdQueue.ObdTask("voltage", "AT RV", 140L, DiagObdQueue.Priority.HIGH, 1),
+            DiagObdQueue.ObdTask("coolant", "0105", 160L, DiagObdQueue.Priority.HIGH, 2),
+            DiagObdQueue.ObdTask("map", "010B", 160L, DiagObdQueue.Priority.HIGH, 2),
+            DiagObdQueue.ObdTask("maf", "0110", 160L, DiagObdQueue.Priority.HIGH, 2),
 
-            DiagObdQueue.ObdTask("coolant", "0105", 220L, DiagObdQueue.Priority.MEDIUM, 4),
-            DiagObdQueue.ObdTask("intake", "010F", 220L, DiagObdQueue.Priority.MEDIUM, 4),
-            DiagObdQueue.ObdTask("rail", "0123", 220L, DiagObdQueue.Priority.MEDIUM, 4),
-            DiagObdQueue.ObdTask("egr", "012C", 220L, DiagObdQueue.Priority.MEDIUM, 4),
+            DiagObdQueue.ObdTask("intake", "010F", 180L, DiagObdQueue.Priority.MEDIUM, 3),
+            DiagObdQueue.ObdTask("rail", "0123", 180L, DiagObdQueue.Priority.MEDIUM, 3),
+            DiagObdQueue.ObdTask("egr", "012C", 180L, DiagObdQueue.Priority.MEDIUM, 4),
+            DiagObdQueue.ObdTask("oil", "015C", 180L, DiagObdQueue.Priority.MEDIUM, 3),
 
-            DiagObdQueue.ObdTask("dpf_soot", "223275", 240L, DiagObdQueue.Priority.MEDIUM, 2),
-            DiagObdQueue.ObdTask("dpf_dist_regen", "223277", 240L, DiagObdQueue.Priority.MEDIUM, 2),
-            DiagObdQueue.ObdTask("dpf_egt", "22303B", 200L, DiagObdQueue.Priority.MEDIUM, 1),
-            DiagObdQueue.ObdTask("dpf_diff_017a", "017A", 220L, DiagObdQueue.Priority.MEDIUM, 1),
+            DiagObdQueue.ObdTask("dpf_soot", "223275", 200L, DiagObdQueue.Priority.MEDIUM, 2),
+            DiagObdQueue.ObdTask("dpf_dist_regen", "223277", 200L, DiagObdQueue.Priority.MEDIUM, 2),
+            DiagObdQueue.ObdTask("dpf_egt", "22303B", 180L, DiagObdQueue.Priority.MEDIUM, 1),
+            DiagObdQueue.ObdTask("dpf_diff_017a", "017A", 200L, DiagObdQueue.Priority.MEDIUM, 1),
 
-            DiagObdQueue.ObdTask("did_1154", "221154", 220L, DiagObdQueue.Priority.MEDIUM, 3),
-            DiagObdQueue.ObdTask("did_1155", "221155", 220L, DiagObdQueue.Priority.MEDIUM, 3),
-            DiagObdQueue.ObdTask("did_1130", "221130", 220L, DiagObdQueue.Priority.MEDIUM, 4),
+            DiagObdQueue.ObdTask("did_1154", "221154", 200L, DiagObdQueue.Priority.MEDIUM, 4),
+            DiagObdQueue.ObdTask("did_1155", "221155", 200L, DiagObdQueue.Priority.MEDIUM, 4),
+            DiagObdQueue.ObdTask("did_1130", "221130", 200L, DiagObdQueue.Priority.MEDIUM, 5),
 
-            DiagObdQueue.ObdTask("fuel", "012F", 240L, DiagObdQueue.Priority.LOW, 10),
-            DiagObdQueue.ObdTask("baro", "0133", 240L, DiagObdQueue.Priority.LOW, 10),
-            DiagObdQueue.ObdTask("voltage", "AT RV", 190L, DiagObdQueue.Priority.LOW, 6),
-            DiagObdQueue.ObdTask("oil", "015C", 240L, DiagObdQueue.Priority.LOW, 6),
-            DiagObdQueue.ObdTask("did_1152", "221152", 220L, DiagObdQueue.Priority.LOW, 8),
-            DiagObdQueue.ObdTask("did_1121", "221121", 220L, DiagObdQueue.Priority.LOW, 8),
-            DiagObdQueue.ObdTask("did_3201", "223201", 240L, DiagObdQueue.Priority.LOW, 10),
-            DiagObdQueue.ObdTask("did_3202", "223202", 240L, DiagObdQueue.Priority.LOW, 10),
-            DiagObdQueue.ObdTask("did_3210", "223210", 240L, DiagObdQueue.Priority.LOW, 10),
-            DiagObdQueue.ObdTask("did_3220", "223220", 240L, DiagObdQueue.Priority.LOW, 10),
-            DiagObdQueue.ObdTask("dpf_since_replace", "223276", 240L, DiagObdQueue.Priority.LOW, 12),
-            DiagObdQueue.ObdTask("dpf_interrupted", "223047", 240L, DiagObdQueue.Priority.LOW, 12)
+            DiagObdQueue.ObdTask("fuel", "012F", 220L, DiagObdQueue.Priority.LOW, 10),
+            DiagObdQueue.ObdTask("baro", "0133", 220L, DiagObdQueue.Priority.LOW, 10),
+            DiagObdQueue.ObdTask("did_1152", "221152", 200L, DiagObdQueue.Priority.LOW, 10),
+            DiagObdQueue.ObdTask("did_1121", "221121", 200L, DiagObdQueue.Priority.LOW, 10),
+            DiagObdQueue.ObdTask("did_3201", "223201", 200L, DiagObdQueue.Priority.LOW, 12),
+            DiagObdQueue.ObdTask("did_3202", "223202", 200L, DiagObdQueue.Priority.LOW, 12),
+            DiagObdQueue.ObdTask("did_3210", "223210", 200L, DiagObdQueue.Priority.LOW, 12),
+            DiagObdQueue.ObdTask("did_3220", "223220", 200L, DiagObdQueue.Priority.LOW, 12),
+            DiagObdQueue.ObdTask("dpf_since_replace", "223276", 220L, DiagObdQueue.Priority.LOW, 14),
+            DiagObdQueue.ObdTask("dpf_interrupted", "223047", 220L, DiagObdQueue.Priority.LOW, 14)
         )
         extraPolledDidKeys.forEach { key ->
             val cmd = "22" + key.removePrefix("did_")
             queueTasks.add(
-                DiagObdQueue.ObdTask(key, cmd, 220L, DiagObdQueue.Priority.LOW, 10)
+                DiagObdQueue.ObdTask(key, cmd, 200L, DiagObdQueue.Priority.LOW, 14)
             )
         }
 
@@ -537,6 +540,17 @@ class MainActivity : AppCompatActivity() {
         ensureBluetoothPermissionsIfNeeded(autoConnectAfterGrant = false)
         applyCustomAppIconToSplash()
         runSplashLoadingAndShowMain()
+    }
+
+    private fun autoSaveLogsIfNeeded(reason: String) {
+        if (autoSavedCurrentSession) return
+        val rawText = v<TextView>("tvRawLog")?.text?.toString()?.trim().orEmpty()
+        if (rawText.isEmpty() || rawText == "Wyczyszczono logi.") return
+        runCatching {
+            val file = DiagObdLogCsvExporter.exportToCsvFile(this, rawText)
+            autoSavedCurrentSession = true
+            appendLog("Auto-zapis CSV ($reason): ${file.name}")
+        }
     }
 
     private fun applyCustomAppIconToSplash() {
@@ -740,7 +754,7 @@ class MainActivity : AppCompatActivity() {
 
         splashAnimator?.cancel()
         splashAnimator = ValueAnimator.ofInt(0, 100).apply {
-            duration = 1550L
+            duration = 1200L
             interpolator = AccelerateDecelerateInterpolator()
             addUpdateListener { anim ->
                 val pct = (anim.animatedValue as Int).coerceIn(0, 100)
@@ -757,12 +771,12 @@ class MainActivity : AppCompatActivity() {
         }
 
         uiScope.launch {
-            delay(1650L)
+            delay(1300L)
             splashAnimator?.cancel()
             splashAnimator = null
             splashOverlay.animate()
                 .alpha(0f)
-                .setDuration(220L)
+                .setDuration(200L)
                 .withEndAction {
                     splashOverlay.visibility = View.GONE
                     splashOverlay.alpha = 1f
@@ -772,6 +786,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        autoSaveLogsIfNeeded("zamknięcie aplikacji")
         splashAnimator?.cancel()
         splashAnimator = null
         connectionBlinkAnimator?.cancel()
@@ -857,6 +872,7 @@ class MainActivity : AppCompatActivity() {
         updateConnectionUi(connected = false, statusLabel = "Rozłączono")
         soundController.play(SoundEvent.BT_DISCONNECTED)
         appendLog("Rozłączono z ELM327.")
+        autoSaveLogsIfNeeded("rozłączenie ręczne")
     }
 
     private fun openEngineHealthDialog() {
@@ -1148,7 +1164,7 @@ class MainActivity : AppCompatActivity() {
             }
             uiScope.launch(Dispatchers.IO) {
                 ensureEngineHeaderActive()
-                val oilRaw = sendCommandAndRead("015C", 240L, flushBefore = false)
+                val oilRaw = sendCommandAndRead("015C", 220L, flushBefore = false)
                 val oilTemp = parsePid0105Temp(oilRaw)
                 if (oilTemp != null) lastOilTempC = oilTemp
                 withContext(Dispatchers.Main) {
@@ -1436,22 +1452,22 @@ class MainActivity : AppCompatActivity() {
         val dtcsAll = mutableListOf<String>()
 
         withContext(Dispatchers.IO) {
-            sendCommandAndRead("AT H1", 150L, flushBefore = true)
-            sendCommandAndRead("AT CRA", 150L, flushBefore = false)
-            sendCommandAndRead("AT AR", 150L, flushBefore = false)
+            sendCommandAndRead("AT H1", 130L, flushBefore = true)
+            sendCommandAndRead("AT CRA", 130L, flushBefore = false)
+            sendCommandAndRead("AT AR", 130L, flushBefore = false)
 
             for (target in INSIGNIA_MODULE_TARGETS) {
-                sendCommandAndRead("AT SP ${target.protocol}", 180L, flushBefore = false)
-                sendCommandAndRead("AT SH ${target.txHeader}", 140L, flushBefore = false)
-                sendCommandAndRead("AT CRA ${target.rxFilter}", 140L, flushBefore = false)
+                sendCommandAndRead("AT SP ${target.protocol}", 160L, flushBefore = false)
+                sendCommandAndRead("AT SH ${target.txHeader}", 130L, flushBefore = false)
+                sendCommandAndRead("AT CRA ${target.rxFilter}", 130L, flushBefore = false)
 
-                val probe0100 = sendCommandAndRead("0100", 240L, flushBefore = false)
+                val probe0100 = sendCommandAndRead("0100", 320L, flushBefore = false)
                 val probe2201 = if (!hasValidObdResponse(probe0100)) {
-                    sendCommandAndRead("220100", 240L, flushBefore = false)
+                    sendCommandAndRead("220100", 320L, flushBefore = false)
                 } else {
                     ""
                 }
-                val probe03 = sendCommandAndRead("03", 240L, flushBefore = false)
+                val probe03 = sendCommandAndRead("03", 320L, flushBefore = false)
 
                 val responded = hasValidObdResponse(probe0100) ||
                     hasValidObdResponse(probe2201) ||
@@ -1463,6 +1479,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
+            sendCommandAndRead("AT SP 6", 160L, flushBefore = false)
             ensureEngineHeaderActive()
         }
 
@@ -1500,7 +1517,7 @@ class MainActivity : AppCompatActivity() {
             ensureEngineHeaderActive()
             val hits = mutableListOf<String>()
             for (did in EXTENDED_A20DTH_DIDS) {
-                val resp = sendCommandAndRead(did, 220L, flushBefore = false)
+                val resp = sendCommandAndRead(did, 200L, flushBefore = false)
                 val clean = resp.uppercase(Locale.US).replace(Regex("[^0-9A-F]"), "")
                 if (clean.contains("62") && !clean.startsWith("7F")) {
                     val didCode = did.removePrefix("22")
@@ -1511,7 +1528,7 @@ class MainActivity : AppCompatActivity() {
                     val u16Part = u16?.let { " u16=$it" } ?: ""
                     hits.add("$did -> ${formatFullRawBytes(resp)} | DATA=[$pHex] (dec=[$pDec]$u16Part)")
                 }
-                Thread.sleep(30L)
+                Thread.sleep(20L)
             }
             ensureEngineHeaderActive()
 
@@ -2543,6 +2560,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         manualDisconnect = false
+        autoSavedCurrentSession = false
         reconnectJob?.cancel()
         pollJob?.cancel()
         fastGaugeJob?.cancel()
@@ -2560,7 +2578,7 @@ class MainActivity : AppCompatActivity() {
                     btSocket = socket
                     btInput = socket.inputStream
                     btOutput = socket.outputStream
-                    btInput?.let { drainInputBuffer(it, settleMs = 100L) }
+                    btInput?.let { drainInputBuffer(it, settleMs = 60L) }
                 }
 
                 isConnected = true
@@ -2573,6 +2591,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 startFastGaugeLoop()
                 startPollingLoop()
+                pollLiveTelemetryOnce()
             } catch (e: Exception) {
                 closeSocketQuietly()
                 isConnected = false
@@ -2586,26 +2605,25 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun initElm327Sequence() {
-        val resetResp = sendCommandAndRead("AT Z", 650L, flushBefore = true)
-        Thread.sleep(220L)
+        val resetResp = sendCommandAndRead("AT Z", 450L, flushBefore = true)
+        Thread.sleep(100L)
         uiScope.launch(Dispatchers.Main) {
             appendLog("AT INIT AT Z -> ${formatFullRawBytes(resetResp)}")
         }
 
         val baseCmds = listOf(
-            "AT E0" to 180L,
-            "AT L0" to 180L,
-            "AT S0" to 180L,
-            "AT AT 1" to 180L,
-            "AT ST 18" to 180L,
-            "AT SP 6" to 320L,
-            "AT SH 7E0" to 220L,
-            "AT CRA 7E8" to 220L,
-            "0100" to 420L,
-            "010C" to 300L,
-            "221154" to 320L,
-            "221155" to 320L,
-            "221130" to 320L
+            "AT E0" to 110L,
+            "AT L0" to 110L,
+            "AT S0" to 110L,
+            "AT AT 1" to 110L,
+            "AT ST 18" to 110L,
+            "AT SP 6" to 160L,
+            "AT SH 7E0" to 120L,
+            "AT CRA 7E8" to 120L,
+            "0100" to 240L,
+            "010C" to 180L,
+            "223275" to 200L,
+            "017A" to 200L
         )
 
         var protocolOk = false
@@ -2618,14 +2636,13 @@ class MainActivity : AppCompatActivity() {
             uiScope.launch(Dispatchers.Main) {
                 appendLog("AT INIT $cmd -> ${formatFullRawBytes(resp)}")
             }
-            Thread.sleep(40L)
         }
 
         if (!protocolOk) {
-            val fallbackResp = sendCommandAndRead("AT SP 0", 380L, flushBefore = false)
-            val headerResp = sendCommandAndRead("AT SH 7E0", 220L, flushBefore = false)
-            val craResp = sendCommandAndRead("AT CRA 7E8", 220L, flushBefore = false)
-            val probeResp = sendCommandAndRead("010C", 400L, flushBefore = false)
+            val fallbackResp = sendCommandAndRead("AT SP 0", 260L, flushBefore = false)
+            val headerResp = sendCommandAndRead("AT SH 7E0", 130L, flushBefore = false)
+            val craResp = sendCommandAndRead("AT CRA 7E8", 130L, flushBefore = false)
+            val probeResp = sendCommandAndRead("010C", 260L, flushBefore = false)
             uiScope.launch(Dispatchers.Main) {
                 appendLog("AT FALLBACK AT SP 0 -> $fallbackResp | SH -> $headerResp | CRA -> $craResp | 010C -> $probeResp")
             }
@@ -2633,8 +2650,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun ensureEngineHeaderActive() {
-        sendCommandAndRead("AT SH 7E0", 130L, flushBefore = false)
-        sendCommandAndRead("AT CRA 7E8", 130L, flushBefore = false)
+        sendCommandAndRead("AT SH 7E0", 110L, flushBefore = false)
+        sendCommandAndRead("AT CRA 7E8", 110L, flushBefore = false)
     }
 
     private fun startFastGaugeLoop() {
@@ -2642,8 +2659,8 @@ class MainActivity : AppCompatActivity() {
         fastGaugeJob = uiScope.launch(Dispatchers.IO) {
             while (isActive && isConnected) {
                 if (!modulesScanner.isScanningModules) {
-                    val rpmRaw = sendCommandAndRead("010C", 130L, flushBefore = false)
-                    val spdRaw = sendCommandAndRead("010D", 130L, flushBefore = false)
+                    val rpmRaw = sendCommandAndRead("010C", 120L, flushBefore = false)
+                    val spdRaw = sendCommandAndRead("010D", 120L, flushBefore = false)
                     val parsedRpm = parsePid010CRpm(rpmRaw)
                     val parsedSpd = parsePid010DSpeed(spdRaw)
                     if (parsedRpm != null) lastRpm = parsedRpm
@@ -2684,7 +2701,7 @@ class MainActivity : AppCompatActivity() {
                         )
                     }
                 }
-                delay(75L)
+                delay(70L)
             }
         }
     }
@@ -2823,8 +2840,14 @@ class MainActivity : AppCompatActivity() {
         if (b017A.size >= 2) {
             val hi = b017A[0].toByte().toInt()
             val lo = b017A[1] and 0xFF
-            val signedDiff = (hi shl 8) or lo
-            val kpaVal = (signedDiff * 0.1).coerceIn(-5.0, 120.0)
+            val signedRaw = (hi shl 8) or lo
+            // W wielu sterownikach 017A bywa zwracane w 0.01 kPa (lub 0.1 hPa), więc przy dużych wartościach > 120 przy 0.1 dzielimy przez 10
+            val scaled01 = signedRaw * 0.1
+            val kpaVal = if (kotlin.math.abs(scaled01) > 120.0) {
+                (signedRaw * 0.01).coerceIn(-5.0, 120.0)
+            } else {
+                scaled01.coerceIn(-5.0, 120.0)
+            }
             nextDiffDouble = kpaVal
             smoothDiffPressureKpa = if (smoothDiffPressureKpa == null) {
                 kpaVal
@@ -3452,7 +3475,7 @@ class MainActivity : AppCompatActivity() {
             val out = btOutput ?: return "NO_CONN"
             val inp = btInput ?: return "NO_CONN"
             return try {
-                drainInputBuffer(inp, settleMs = if (flushBefore) 80L else 0L)
+                drainInputBuffer(inp, settleMs = if (flushBefore) 60L else 0L)
 
                 val normalizedCmd = command.trim().uppercase(Locale.US)
                 val payload = (normalizedCmd + "\r").toByteArray(Charsets.US_ASCII)
@@ -3471,7 +3494,7 @@ class MainActivity : AppCompatActivity() {
                         val ch = b.toChar()
                         if (ch == '>') {
                             sawPrompt = true
-                            drainInputBuffer(inp, settleMs = 25L)
+                            drainInputBuffer(inp, settleMs = 20L)
                             break
                         }
                         sb.append(ch)
@@ -3481,7 +3504,7 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 if (!sawPrompt) {
-                    drainInputBuffer(inp, settleMs = 120L)
+                    drainInputBuffer(inp, settleMs = 90L)
                 }
 
                 val compactCmd = normalizedCmd.replace(" ", "")
@@ -3507,7 +3530,7 @@ class MainActivity : AppCompatActivity() {
                     .ifEmpty { "NO DATA" }
 
                 if (cleaned.contains("STOPPED", ignoreCase = true)) {
-                    drainInputBuffer(inp, settleMs = 100L)
+                    drainInputBuffer(inp, settleMs = 80L)
                 }
 
                 if (cleaned.contains("ERROR", true) ||
@@ -3555,6 +3578,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateConnectionUi(connected: Boolean, statusLabel: String) {
+        val wasConnected = isConnected
         isConnected = connected
         val dark = isDarkThemeActive()
 
@@ -3624,6 +3648,9 @@ class MainActivity : AppCompatActivity() {
         )
 
         if (!connected) {
+            if (wasConnected && !manualDisconnect) {
+                autoSaveLogsIfNeeded("utrata połączenia BT")
+            }
             notifierAndExport.cancelDpfNotification()
             tripController.onBluetoothDisconnected()
             if (isDpfRegenActive) {
