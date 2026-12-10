@@ -58,89 +58,137 @@ object DiagObdLogCsvExporter {
         return out
     }
 
-    private fun extractHexBytesList(text: String): List<Int> {
+    private fun extractDataBytes(text: String): List<Int> {
         val cleaned = text.replace(rttSuffixRegex, "")
-
-        // Jeśli w linii występuje DATA=[...], priorytetowo bierzemy czyste bajty danych z DATA
         dataBracketRegex.find(cleaned)?.let { match ->
             val dataBytes = parseHexStringToBytes(match.groupValues[1])
             if (dataBytes.isNotEmpty()) return dataBytes
         }
+        return emptyList()
+    }
 
-        // W przeciwnym razie, jeśli występuje RAW=[...], bierzemy zawartość RAW
+    private fun extractRawBytes(text: String): List<Int> {
+        val cleaned = text.replace(rttSuffixRegex, "")
         rawBracketRegex.find(cleaned)?.let { match ->
             val rawBytes = parseHexStringToBytes(match.groupValues[1])
             if (rawBytes.isNotEmpty()) return rawBytes
         }
-
         return parseHexStringToBytes(cleaned)
+    }
+
+    private fun computeCleanU16(
+        cmdUpper: String,
+        dataBytes: List<Int>,
+        rawBytes: List<Int>
+    ): Int? {
+        // Dla PID 017A w RAW mamy: [00][90][41][7A][01][hi][lo]...
+        val idx417A = rawBytes.indices.firstOrNull { i ->
+            i + 3 < rawBytes.size &&
+                (rawBytes[i] and 0xFF) == 0x41 &&
+                (rawBytes[i + 1] and 0xFF) == 0x7A
+        }
+        if (cmdUpper.endsWith("017A") && idx417A != null && idx417A + 3 < rawBytes.size) {
+            val hi = rawBytes[idx417A + 2] and 0xFF
+            val lo = rawBytes[idx417A + 3] and 0xFF
+            return (hi shl 8) or lo
+        }
+
+        // Dla czystego DATA=[...] liczymy u16 z pierwszych 2 bajtów danych (np. 22303B -> [0A 83] = 2691)
+        if (dataBytes.size >= 2) {
+            return ((dataBytes[0] and 0xFF) shl 8) or (dataBytes[1] and 0xFF)
+        }
+        if (dataBytes.size == 1) {
+            return dataBytes[0] and 0xFF
+        }
+
+        // Gdy brak DATA=[...], szukamy po odpowiedzi 62 XX YY
+        val idx62 = rawBytes.indices.firstOrNull { i ->
+            i + 4 < rawBytes.size && (rawBytes[i] and 0xFF) == 0x62
+        }
+        if (idx62 != null) {
+            val hi = rawBytes[idx62 + 3] and 0xFF
+            val lo = rawBytes[idx62 + 4] and 0xFF
+            return (hi shl 8) or lo
+        }
+
+        if (rawBytes.size >= 2 && rawBytes.size <= 4) {
+            return ((rawBytes[0] and 0xFF) shl 8) or (rawBytes[1] and 0xFF)
+        }
+        return null
     }
 
     private fun decodeMessageSummary(
         command: String,
-        payloadBytes: List<Int>,
+        dataBytes: List<Int>,
+        rawBytes: List<Int>,
         rawMsg: String
     ): String {
         val cmdUpper = command.uppercase(Locale.US)
-        val hexSpaced = payloadBytes.joinToString(" ") { "%02X".format(Locale.US, it) }
+        val rawHexSpaced = rawBytes.joinToString(" ") { "%02X".format(Locale.US, it) }
+        val dataHexSpaced = dataBytes.joinToString(" ") { "%02X".format(Locale.US, it) }
 
-        // Pojedynczy bajt 0xED w logach DID bez prefiksu 62 wygląda na niepełną/błędną ramkę
-        if (payloadBytes.size == 1 && payloadBytes[0] == 0xED && !hexSpaced.startsWith("62")) {
-            return "Niepełna/błędna ramka (0xED)"
+        if (rawBytes.size == 1 && rawBytes[0] == 0xED) {
+            return "TRUNCATED_ED (niepełna ramka 0xED)"
         }
 
-        if (hexSpaced.isNotEmpty()) {
+        if (rawHexSpaced.isNotEmpty()) {
             when {
-                cmdUpper.endsWith("017A") || hexSpaced.contains("41 7A") -> {
-                    DpfEgtDecoder.decode017ADpDiff(hexSpaced)?.let { return it.formattedValue }
+                cmdUpper.endsWith("017A") || rawHexSpaced.contains("41 7A") -> {
+                    DpfEgtDecoder.decode017ADpDiff(rawHexSpaced)?.let { return it.formattedValue }
                 }
-                cmdUpper.endsWith("017C") || hexSpaced.contains("41 7C") -> {
-                    DpfEgtDecoder.decode017CEgt(hexSpaced)?.let { return it.formattedValue }
+                cmdUpper.endsWith("017C") || rawHexSpaced.contains("41 7C") -> {
+                    DpfEgtDecoder.decode017CEgt(rawHexSpaced)?.let { return it.formattedValue }
                 }
-                cmdUpper.endsWith("22303B") || hexSpaced.contains("62 30 3B") -> {
-                    DpfEgtDecoder.decode22303BEgt(hexSpaced)?.let { return it.formattedValue }
+                cmdUpper.endsWith("22303B") || rawHexSpaced.contains("62 30 3B") -> {
+                    DpfEgtDecoder.decode22303BEgt(rawHexSpaced)?.let { return it.formattedValue }
                 }
-                cmdUpper.endsWith("223275") || hexSpaced.contains("62 32 75") -> {
-                    DpfEgtDecoder.decode223275Soot(hexSpaced)?.let { return it.formattedValue }
+                cmdUpper.endsWith("223275") || rawHexSpaced.contains("62 32 75") -> {
+                    DpfEgtDecoder.decode223275Soot(rawHexSpaced)?.let { return it.formattedValue }
                 }
-                cmdUpper.endsWith("223277") || hexSpaced.contains("62 32 77") -> {
-                    DpfEgtDecoder.decode223277KmSinceRegen(hexSpaced)?.let { return it.formattedValue }
-                }
-            }
-
-            // Bezpośrednie dekodowanie czystych bajtów DATA dla znanych DID-ów
-            if (cmdUpper == "22303B" && payloadBytes.size >= 2) {
-                val u16 = ((payloadBytes[0] and 0xFF) shl 8) or (payloadBytes[1] and 0xFF)
-                val tempC = if (u16 > 1000) u16 * 0.1 - 40.0 else u16.toDouble()
-                return String.format(Locale.US, "EGT / DID 22303B: %.1f °C (u16=%d)", tempC, u16)
-            }
-            if (cmdUpper == "223275" && payloadBytes.isNotEmpty()) {
-                return "DPF sadza (223275): ${payloadBytes[0] and 0xFF}%"
-            }
-            if (cmdUpper == "223277" && payloadBytes.isNotEmpty()) {
-                val km = when {
-                    payloadBytes.size >= 3 ->
-                        ((payloadBytes[0] and 0xFF) shl 16) or ((payloadBytes[1] and 0xFF) shl 8) or (payloadBytes[2] and 0xFF)
-                    payloadBytes.size == 2 ->
-                        ((payloadBytes[0] and 0xFF) shl 8) or (payloadBytes[1] and 0xFF)
-                    else -> payloadBytes[0] and 0xFF
-                }
-                return "DPF km od wypalania (223277): $km km"
-            }
-
-            // Próba przez InsigniaIsoTpDecoder dla standardowych DID/PID
-            val map = InsigniaIsoTpDecoder.extractPayloads(hexSpaced)
-            for ((k, list) in map) {
-                val sample = list.lastOrNull() ?: continue
-                InsigniaIsoTpDecoder.decodeSample(k, sample)?.let { dec ->
-                    return "${dec.label}: ${dec.value} ${dec.unit}".trim()
+                cmdUpper.endsWith("223277") || rawHexSpaced.contains("62 32 77") -> {
+                    DpfEgtDecoder.decode223277KmSinceRegen(rawHexSpaced)?.let { return it.formattedValue }
                 }
             }
         }
 
-        // Jeśli w logu jest już sformatowana wartość (np. "Napięcie: 13,4 V")
+        if (dataBytes.isNotEmpty()) {
+            when (cmdUpper) {
+                "22303B" -> if (dataBytes.size >= 2) {
+                    val u16 = ((dataBytes[0] and 0xFF) shl 8) or (dataBytes[1] and 0xFF)
+                    val tempC = if (u16 > 1000) u16 * 0.1 - 40.0 else u16.toDouble()
+                    return String.format(Locale.US, "EGT (22303B): %.1f °C (u16=%d)", tempC, u16)
+                }
+                "223275" -> return "DPF sadza (223275): ${dataBytes[0] and 0xFF}%"
+                "223277" -> {
+                    val km = when {
+                        dataBytes.size >= 3 ->
+                            ((dataBytes[0] and 0xFF) shl 16) or ((dataBytes[1] and 0xFF) shl 8) or (dataBytes[2] and 0xFF)
+                        dataBytes.size == 2 ->
+                            ((dataBytes[0] and 0xFF) shl 8) or (dataBytes[1] and 0xFF)
+                        else -> dataBytes[0] and 0xFF
+                    }
+                    return "DPF km od wypalania (223277): $km km"
+                }
+                "223201" -> return "DID 223201: ${dataBytes[0] and 0xFF} (0x%02X)".format(Locale.US, dataBytes[0] and 0xFF)
+                "221155" -> return "DID 221155: ${dataBytes[0] and 0xFF} (0x%02X)".format(Locale.US, dataBytes[0] and 0xFF)
+                "221154" -> return "DID 221154: ${dataBytes[0] and 0xFF} (0x%02X)".format(Locale.US, dataBytes[0] and 0xFF)
+                "221130" -> return "DID 221130: ${dataBytes[0] and 0xFF} (0x%02X)".format(Locale.US, dataBytes[0] and 0xFF)
+                "221152" -> return "DID 221152: ${dataBytes[0] and 0xFF} (0x%02X)".format(Locale.US, dataBytes[0] and 0xFF)
+            }
+
+            if (dataHexSpaced.isNotEmpty()) {
+                val map = InsigniaIsoTpDecoder.extractPayloads(dataHexSpaced)
+                for ((k, list) in map) {
+                    val sample = list.lastOrNull() ?: continue
+                    InsigniaIsoTpDecoder.decodeSample(k, sample)?.let { dec ->
+                        return "${dec.label}: ${dec.value} ${dec.unit}".trim()
+                    }
+                }
+            }
+        }
+
         val knownMatch = Regex(
-            "([A-Za-z0-9ąćęłńóśźżĄĆĘŁŃÓŚŹŻ_ /()-]{2,32}:\\s*-?\\d+(?:[.,]\\d+)?\\s*(?:°C|kPa|MPa|mA|%|km|V|rpm)?)"
+            "([A-Za-z0-9ąćęłńóśźżĄĆĘŁŃÓŚŹŻ_ /()-]{2,40}:\\s*-?\\d+(?:[.,]\\d+)?\\s*(?:°C|kPa|MPa|mA|%|km|V|rpm)?)"
         ).find(rawMsg)
         if (knownMatch != null) return knownMatch.groupValues[1].trim()
 
@@ -173,15 +221,14 @@ object DiagObdLogCsvExporter {
                     else -> msg
                 }
 
-                val bytes = extractHexBytesList(payloadSource)
-                val hexBytesStr = bytes.joinToString(" ") { "%02X".format(Locale.US, it) }
-                val u16Val = if (bytes.size >= 2) {
-                    ((bytes[bytes.size - 2] and 0xFF) shl 8) or (bytes[bytes.size - 1] and 0xFF)
-                } else {
-                    null
-                }
+                val dataBytes = extractDataBytes(payloadSource)
+                val rawBytes = extractRawBytes(payloadSource)
+                val bytesForHexCol = if (rawBytes.isNotEmpty()) rawBytes else dataBytes
+                val hexBytesStr = bytesForHexCol.joinToString(" ") { "%02X".format(Locale.US, it) }
+
+                val u16Val = computeCleanU16(command, dataBytes, rawBytes)
                 val u16Str = u16Val?.toString().orEmpty()
-                val decodedStr = decodeMessageSummary(command, bytes, msg)
+                val decodedStr = decodeMessageSummary(command, dataBytes, rawBytes, msg)
 
                 appendLine(
                     listOf(
