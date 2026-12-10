@@ -211,6 +211,7 @@ internal class DiagModulesScanner(
         } finally {
             withContext(Dispatchers.IO) {
                 runCatching {
+                    sendRawCommand("AT SP 6", 350L)
                     sendRawCommand("AT SH 7E0", 400L)
                     sendRawCommand("AT CRA 7E8", 400L)
                 }
