@@ -44,7 +44,6 @@ private class UniversalA20DthScanner(
     private data class DidSpec(val did: String, val label: String, val group: ScanProfile)
 
     private val specs: List<DidSpec> = listOf(
-        // DPF & EGT
         DidSpec("223275", "DPF sadza (%)", ScanProfile.DPF_EGT),
         DidSpec("223276", "DPF km od wymiany", ScanProfile.DPF_EGT),
         DidSpec("223277", "DPF km od wypalania", ScanProfile.DPF_EGT),
@@ -60,7 +59,6 @@ private class UniversalA20DthScanner(
         DidSpec("223210", "DPF regeneracja / stan 3210", ScanProfile.DPF_EGT),
         DidSpec("223220", "DPF / sadza 3220", ScanProfile.DPF_EGT),
 
-        // Silnik, doładowanie, paliwo, EGR, temperatury
         DidSpec("010C", "Obroty silnika RPM", ScanProfile.ENGINE),
         DidSpec("010D", "Prędkość pojazdu km/h", ScanProfile.ENGINE),
         DidSpec("010B", "Doładowanie / MAP kPa", ScanProfile.ENGINE),
@@ -662,25 +660,29 @@ object DpfDiscoveryDialog {
                 progressBar.max = total.coerceAtLeast(1)
                 progressBar.progress = 0
 
-                val found = scanner.scan(selectedProfile, stepDelayMs = 55L) { current, totalCount, hit ->
-                    progressBar.max = totalCount.coerceAtLeast(1)
-                    progressBar.progress = current
-                    if (hit != null) {
-                        hits.add(hit)
-                        tvHits.text = hits.joinToString("\n") { formatHitLine(it) }
+                try {
+                    val found = scanner.scan(selectedProfile, stepDelayMs = 55L) { current, totalCount, hit ->
+                        progressBar.max = totalCount.coerceAtLeast(1)
+                        progressBar.progress = current
+                        if (hit != null) {
+                            hits.add(hit)
+                            tvHits.text = hits.joinToString("\n") { formatHitLine(it) }
+                        }
+                        tvProgress.text = "Postęp: $current / $totalCount komend · Trafienia: ${hits.size}"
                     }
-                    tvProgress.text = "Postęp: $current / $totalCount komend · Trafienia: ${hits.size}"
-                }
 
-                btnStartStop.text = "▶ Start skan"
-                if (found.isNotEmpty()) {
-                    val txtFile = saveTxtToFile()
-                    val csvFile = saveCsvToFile()
-                    tvStatus.text = "Gotowe (${found.size} trafień) · TXT + CSV w „${DiagPublicStorageHelper.DPF_SCANNER_FOLDER_NAME}”"
-                    onLog("Skaner A20DTH zakończony: ${found.size} trafień, zapisano ${txtFile.name} oraz ${csvFile.name}.")
-                } else {
-                    tvStatus.text = "Zakończono: brak odpowiedzi z ECU (0 trafień)"
-                    onLog("Skaner A20DTH zakończony: 0 trafień.")
+                    btnStartStop.text = "▶ Start skan"
+                    if (found.isNotEmpty()) {
+                        val txtFile = saveTxtToFile()
+                        val csvFile = saveCsvToFile()
+                        tvStatus.text = "Gotowe (${found.size} trafień) · TXT + CSV w „${DiagPublicStorageHelper.DPF_SCANNER_FOLDER_NAME}”"
+                        onLog("Skaner A20DTH zakończony: ${found.size} trafień, zapisano ${txtFile.name} oraz ${csvFile.name}.")
+                    } else {
+                        tvStatus.text = "Zakończono: brak odpowiedzi z ECU (0 trafień)"
+                        onLog("Skaner A20DTH zakończony: 0 trafień.")
+                    }
+                } finally {
+                    btnStartStop.text = "▶ Start skan"
                 }
             }
         }
