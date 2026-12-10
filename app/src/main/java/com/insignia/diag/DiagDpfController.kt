@@ -5,11 +5,11 @@ import android.content.SharedPreferences
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
-import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
@@ -34,8 +34,77 @@ internal class DiagDpfController(
     val dpfRegenHistory: List<DpfRegenRecord>
         get() = history
 
+    private var currentSootPercent: Int? = null
+    private var currentDistanceKm: Int? = null
+    private var currentEgtC: Int? = null
+    private var currentDiffPressureKpa: Double? = null
+    private var currentRegenActive: Boolean = false
+
     private lateinit var tvDpfStatsSummary: TextView
     private lateinit var btnShowDpfRegenHistory: Button
+
+    private inline fun <reified T : View> findView(resName: String): T? {
+        val id = context.resources.getIdentifier(resName, "id", context.packageName)
+        if (id == 0) return null
+        val root = (context as? MainActivity)?.findViewById<View>(android.R.id.content)
+        return root?.findViewById(id) as? T
+    }
+
+    fun updateLiveTelemetry(
+        sootPercent: Int?,
+        distanceSinceRegenKm: Int?,
+        egtTempC: Int?,
+        diffPressureKpa: Double?,
+        regenActive: Boolean
+    ) {
+        if (sootPercent != null) currentSootPercent = sootPercent.coerceIn(0, 100)
+        if (distanceSinceRegenKm != null) currentDistanceKm = distanceSinceRegenKm.coerceAtLeast(0)
+        if (egtTempC != null) currentEgtC = egtTempC
+        if (diffPressureKpa != null) currentDiffPressureKpa = diffPressureKpa
+        currentRegenActive = regenActive
+        applyLiveCards()
+    }
+
+    private fun applyLiveCards() {
+        val dark = isDarkTheme()
+        val valueColor = Color.parseColor(if (dark) "#F8FAFC" else "#0F172A")
+
+        findView<TextView>("tvDpfSootValue")?.apply {
+            text = currentSootPercent?.let { "$it%" } ?: "— %"
+            setTextColor(valueColor)
+        }
+
+        findView<ProgressBar>("dpfBigBar")?.apply {
+            max = 100
+            progress = (currentSootPercent ?: 0).coerceIn(0, 100)
+        }
+
+        findView<TextView>("tvDpfDistanceValue")?.apply {
+            text = currentDistanceKm?.let { "$it km" } ?: "— km"
+            setTextColor(valueColor)
+        }
+
+        findView<TextView>("tvDpfTempValue")?.apply {
+            text = currentEgtC?.let { "$it °C" } ?: "— °C"
+            setTextColor(valueColor)
+        }
+
+        findView<TextView>("tvDpfDiffValue")?.apply {
+            text = currentDiffPressureKpa?.let {
+                "${"%.1f".format(Locale.US, it).replace('.', ',')} kPa"
+            } ?: "— kPa"
+            setTextColor(valueColor)
+        }
+
+        findView<TextView>("tvDpfStateSubtitle")?.apply {
+            text = when {
+                currentRegenActive -> "🔥 Wypalanie w toku — nie gaś silnika"
+                currentSootPercent == null && currentEgtC == null -> "Oczekiwanie na odczyt"
+                (currentSootPercent ?: 0) >= 85 -> "⚠️ Wysoki poziom sadzy — planowane wypalanie"
+                else -> "Stan prawidłowy"
+            }
+        }
+    }
 
     fun loadHistory() {
         history.clear()
@@ -98,6 +167,7 @@ internal class DiagDpfController(
     }
 
     fun updateStatsUi() {
+        applyLiveCards()
         if (!::tvDpfStatsSummary.isInitialized || !::btnShowDpfRegenHistory.isInitialized) return
         val dark = isDarkTheme()
         val primary = Color.parseColor(if (dark) "#F9FAFB" else "#111827")
