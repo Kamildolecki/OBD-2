@@ -4,7 +4,9 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Environment
@@ -23,9 +25,16 @@ internal class DiagNotificationsAndExport(
         const val CHANNEL_LIVE_ID = "insignia_live_status_channel"
         const val CHANNEL_TRIP_ID = "insignia_trip_channel"
         const val CHANNEL_DPF_ID = "insignia_dpf_channel"
+        const val CHANNEL_ALERT_ID = "insignia_safety_alerts_channel"
+
         const val NOTIF_ID_LIVE_STATUS = 1001
         const val NOTIF_ID_DPF_REGEN = 2001
-        private var nextTripNotifId = 3000
+        const val NOTIF_ID_DPF_FINISHED = 2002
+        const val NOTIF_ID_SAFETY_ALERT = 4001
+
+        private const val TRIP_NOTIF_ID_MIN = 3000
+        private const val TRIP_NOTIF_ID_MAX = 3999
+        private var nextTripNotifId = TRIP_NOTIF_ID_MIN
     }
 
     fun createNotificationChannels() {
@@ -35,9 +44,10 @@ internal class DiagNotificationsAndExport(
         val liveChannel = NotificationChannel(
             CHANNEL_LIVE_ID,
             "Status połączenia i jazdy",
-            NotificationManager.IMPORTANCE_DEFAULT
+            NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = "Stałe powiadomienie o połączeniu aplikacji z autem podczas jazdy"
+            description = "Stałe powiadomienie o połączeniu z adapterem OBD, trasie i stanie DPF"
+            setShowBadge(false)
         }
 
         val tripChannel = NotificationChannel(
@@ -45,7 +55,7 @@ internal class DiagNotificationsAndExport(
             "Trasy i spalanie",
             NotificationManager.IMPORTANCE_DEFAULT
         ).apply {
-            description = "Powiadomienia o przejechanej trasie: kilometry, czas i spalone paliwo"
+            description = "Powiadomienia o zakończonej trasie: dystans, czas, spalanie i paliwo"
         }
 
         val dpfChannel = NotificationChannel(
@@ -53,12 +63,21 @@ internal class DiagNotificationsAndExport(
             "Regeneracja filtra DPF",
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "Powiadomienia o zapełnieniu filtra DPF i postępie wypalania"
+            description = "Powiadomienia o rozpoczęciu, postępie i zakończeniu wypalania DPF"
+        }
+
+        val alertChannel = NotificationChannel(
+            CHANNEL_ALERT_ID,
+            "Alerty parametrów silnika i napięcia",
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "Alerty przekroczenia temperatur (płyn, olej, EGT) oraz spadku napięcia"
         }
 
         manager.createNotificationChannel(liveChannel)
         manager.createNotificationChannel(tripChannel)
         manager.createNotificationChannel(dpfChannel)
+        manager.createNotificationChannel(alertChannel)
     }
 
     fun canPostNotifications(): Boolean {
@@ -83,6 +102,14 @@ internal class DiagNotificationsAndExport(
         }
     }
 
+    private fun buildLaunchAppPendingIntent(requestCode: Int): PendingIntent? {
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        return PendingIntent.getActivity(context, requestCode, intent, flags)
+    }
+
     @SuppressLint("MissingPermission")
     fun updateLiveConnectionNotification(
         connected: Boolean,
@@ -95,20 +122,22 @@ internal class DiagNotificationsAndExport(
         if (!canPostNotifications()) return
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
 
-        val distText = "%.1f km".format(Locale.getDefault(), tripDistanceKm).replace('.', ',')
-        val sootText = sootPercent?.let { "DPF $it%" } ?: "DPF —"
-        val regenText = regenProgress?.let { " · Wypalanie $it%" } ?: ""
+        val safeSpeed = speedKmh.coerceAtLeast(0)
+        val safeDist = tripDistanceKm.coerceAtLeast(0.0)
+        val distText = "%.1f km".format(Locale.getDefault(), safeDist).replace('.', ',')
+        val sootText = sootPercent?.coerceIn(0, 100)?.let { "DPF $it%" } ?: "DPF —"
+        val regenText = regenProgress?.coerceIn(0, 100)?.let { " · Wypalanie $it%" } ?: ""
 
         val title = if (connected) {
-            "Połączono z autem · $deviceLabel"
+            "Połączono · $deviceLabel"
         } else {
-            "Aplikacja niepołączona · Oczekiwanie na BT"
+            "Rozłączono · Oczekiwanie na OBD"
         }
 
         val text = if (connected) {
-            "Jazda aktywna ($speedKmh km/h) · Trasa: $distText · $sootText$regenText"
+            "$safeSpeed km/h · Trasa: $distText · $sootText$regenText"
         } else {
-            "Dotknij aplikację, aby połączyć z adapterem OBD"
+            "Dotknij, aby otworzyć Insignia Diag i połączyć z adapterem"
         }
 
         val notification = NotificationCompat.Builder(context, CHANNEL_LIVE_ID)
@@ -116,7 +145,8 @@ internal class DiagNotificationsAndExport(
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setContentIntent(buildLaunchAppPendingIntent(NOTIF_ID_LIVE_STATUS))
+            .setPriority(NotificationCompat.PRIORITY_LOW)
             .setOnlyAlertOnce(true)
             .setOngoing(connected)
             .setAutoCancel(!connected)
@@ -130,24 +160,28 @@ internal class DiagNotificationsAndExport(
         if (!canPostNotifications()) return
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
 
-        val distText = "%.1f km".format(Locale.getDefault(), trip.distanceKm).replace('.', ',')
+        val distText = "%.1f km".format(Locale.getDefault(), trip.distanceKm.coerceAtLeast(0.0)).replace('.', ',')
         val timeText = formatTripDuration(trip.durationSec)
-        val fuelText = "%.2f l".format(Locale.getDefault(), trip.fuelLiters).replace('.', ',')
-        val avgText = "%.1f l/100".format(Locale.getDefault(), trip.avgL100).replace('.', ',')
+        val fuelText = "%.2f l".format(Locale.getDefault(), trip.fuelLiters.coerceAtLeast(0.0)).replace('.', ',')
+        val avgText = "%.1f l/100".format(Locale.getDefault(), trip.avgL100.coerceAtLeast(0.0)).replace('.', ',')
 
-        val body = "Dystans: $distText · Czas: $timeText · Paliwo: $fuelText ($avgText)"
+        val body = "Dystans: $distText · Czas: $timeText · Spalanie: $avgText ($fuelText)"
+
+        val id = nextTripNotifId++
+        if (nextTripNotifId > TRIP_NOTIF_ID_MAX) {
+            nextTripNotifId = TRIP_NOTIF_ID_MIN
+        }
 
         val notification = NotificationCompat.Builder(context, CHANNEL_TRIP_ID)
             .setSmallIcon(R.drawable.ic_launcher_ps_car_fg)
-            .setContentTitle("Trasa zakończona · $distText")
+            .setContentTitle("Trasa zapisana · $distText")
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setContentIntent(buildLaunchAppPendingIntent(id))
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setAutoCancel(true)
             .build()
 
-        val id = nextTripNotifId++
-        if (nextTripNotifId > 3999) nextTripNotifId = 3000
         manager.notify(id, notification)
     }
 
@@ -160,17 +194,19 @@ internal class DiagNotificationsAndExport(
         if (!canPostNotifications()) return
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
 
-        val sootLabel = sootPercent?.let { "$it%" } ?: "—"
+        val sootLabel = sootPercent?.coerceIn(0, 100)?.let { "$it%" } ?: "—"
         val progressClamped = regenProgressPercent.coerceIn(0, 100)
-        val egtLabel = egtTempC?.let { " · $it°C" } ?: ""
+        val egtLabel = egtTempC?.let { " · EGT $it °C" } ?: ""
 
-        val text = "Zapełnienie DPF: $sootLabel · Wypalanie: $progressClamped%$egtLabel"
+        val title = "Wypalanie DPF: $progressClamped% · Sadza: $sootLabel"
+        val text = "Postęp: $progressClamped% · Zapełnienie DPF: $sootLabel$egtLabel · Nie gaś silnika"
 
         val notification = NotificationCompat.Builder(context, CHANNEL_DPF_ID)
             .setSmallIcon(R.drawable.ic_launcher_ps_car_fg)
-            .setContentTitle("Wypalanie DPF: $progressClamped% (zapełnienie $sootLabel)")
+            .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(buildLaunchAppPendingIntent(NOTIF_ID_DPF_REGEN))
             .setProgress(100, progressClamped, false)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setOnlyAlertOnce(true)
@@ -186,23 +222,52 @@ internal class DiagNotificationsAndExport(
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         manager.cancel(NOTIF_ID_DPF_REGEN)
 
-        val sootLabel = sootPercent?.let { "$it%" } ?: "—"
-        val text = "Wypalanie zakończone (100%) · Aktualne zapełnienie DPF: $sootLabel"
+        val sootLabel = sootPercent?.coerceIn(0, 100)?.let { "$it%" } ?: "—"
+        val title = "Wypalanie DPF zakończone · Sadza: $sootLabel"
+        val text = "Proces regeneracji zakończony · Aktualne zapełnienie DPF: $sootLabel"
 
         val notification = NotificationCompat.Builder(context, CHANNEL_DPF_ID)
             .setSmallIcon(R.drawable.ic_launcher_ps_car_fg)
-            .setContentTitle("Wypalanie DPF zakończone · Zapełnienie $sootLabel")
+            .setContentTitle(title)
             .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(buildLaunchAppPendingIntent(NOTIF_ID_DPF_FINISHED))
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setAutoCancel(true)
             .build()
 
-        manager.notify(NOTIF_ID_DPF_REGEN + 1, notification)
+        manager.notify(NOTIF_ID_DPF_FINISHED, notification)
     }
 
     fun cancelDpfNotification() {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         manager.cancel(NOTIF_ID_DPF_REGEN)
+    }
+
+    @SuppressLint("MissingPermission")
+    fun sendSafetyAlertNotification(
+        alertTitle: String,
+        alertBody: String,
+        alertKey: String
+    ) {
+        if (!canPostNotifications()) return
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+
+        val stableSubId = (alertKey.hashCode() and 0x7FFF)
+        val notifId = NOTIF_ID_SAFETY_ALERT + stableSubId
+
+        val notification = NotificationCompat.Builder(context, CHANNEL_ALERT_ID)
+            .setSmallIcon(R.drawable.ic_launcher_ps_car_fg)
+            .setContentTitle(alertTitle)
+            .setContentText(alertBody)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(alertBody))
+            .setContentIntent(buildLaunchAppPendingIntent(notifId))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setAutoCancel(true)
+            .build()
+
+        manager.notify(notifId, notification)
     }
 
     fun saveTripToPhoneFile(index: Int, trip: SavedTrip) {
