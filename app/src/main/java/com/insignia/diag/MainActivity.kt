@@ -631,7 +631,6 @@ class MainActivity : AppCompatActivity() {
             id = View.generateViewId()
             max = 100
             progress = 0
-            indeterminate = false
             isIndeterminate = false
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
