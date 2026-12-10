@@ -116,10 +116,15 @@ object InsigniaIsoTpDecoder {
             "2232B3" -> DecodedTelemetry(key, "Inj 2 Corr", round2(s8(0) * 0.1), "mm³", hex)
             "2232B4" -> DecodedTelemetry(key, "Inj 3 Corr", round2(s8(0) * 0.1), "mm³", hex)
             "2232B5" -> DecodedTelemetry(key, "Inj 4 Corr", round2(s8(0) * 0.1), "mm³", hex)
-            "017A" -> if (b.size >= 3) {
-                val signedVal = (((b[1].toInt() and 0xFF).toByte().toInt()) shl 8) or (b[2].toInt() and 0xFF)
+            "017A" -> {
+                val (hiIdx, loIdx) = when {
+                    b.size >= 4 && u(0) == 0x01 -> 1 to 2
+                    b.size >= 3 -> 1 to 2
+                    else -> return null
+                }
+                val signedVal = (((u(hiIdx).toByte().toInt()) shl 8) or u(loIdx))
                 DecodedTelemetry(key, "DPF Diff Pressure (M01)", round2(signedVal * 0.01), "kPa", hex)
-            } else null
+            }
             "017C" -> if (b.size >= 3) {
                 DecodedTelemetry(key, "DPF Temp B1S1 (M01)", round1(((u(1) shl 8) or u(2)) * 0.1 - 40.0), "°C", hex)
             } else null
