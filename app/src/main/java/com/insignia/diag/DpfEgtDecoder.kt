@@ -15,17 +15,41 @@ object DpfEgtDecoder {
 
     fun reassembleMultiframe(rawResponse: String, expectedHeader: String = "7E8"): List<Int> {
         val parsed = ObdFrameParser.parseReply(rawResponse, expectedHeader = expectedHeader)
-        if (parsed.isNegativeResponse) return emptyList()
-        return parsed.payloadBytes
+        if (!parsed.isNegativeResponse && parsed.payloadBytes.isNotEmpty()) {
+            return parsed.payloadBytes
+        }
+        // Fallback dla surowych zrzutów zawierających bezpośrednio sekwencję 41 7A / 41 7C / 62 ...
+        val fallback = ObdParsers.extractHexBytes(rawResponse)
+        return if (fallback.isNotEmpty()) fallback else emptyList()
+    }
+
+    private fun extractPid7ABytes(bytes: List<Int>): List<Int>? {
+        ObdFrameParser.extractPidPayload(bytes, "7A")?.let { return it }
+        for (i in 0 until bytes.size - 2) {
+            if ((bytes[i] and 0xFF) == 0x41 && (bytes[i + 1] and 0xFF) == 0x7A) {
+                return bytes.subList(i + 2, bytes.size)
+            }
+        }
+        return null
+    }
+
+    private fun extractPid7CBytes(bytes: List<Int>): List<Int>? {
+        ObdFrameParser.extractPidPayload(bytes, "7C")?.let { return it }
+        for (i in 0 until bytes.size - 2) {
+            if ((bytes[i] and 0xFF) == 0x41 && (bytes[i + 1] and 0xFF) == 0x7C) {
+                return bytes.subList(i + 2, bytes.size)
+            }
+        }
+        return null
     }
 
     fun decode017ADpDiff(rawResponse: String): DecodedReading? {
         val bytes = reassembleMultiframe(rawResponse, expectedHeader = "7E8")
         if (bytes.isEmpty()) return null
-        val pidData = ObdFrameParser.extractPidPayload(bytes, "7A") ?: return null
+        val pidData = extractPid7ABytes(bytes) ?: return null
         if (pidData.size < 3) return null
 
-        // PID 017A: [subIndex=0x01] [hi] [lo] ...
+        // PID 017A: [subIndex] [hi] [lo] ...
         val hi = pidData[1] and 0xFF
         val lo = pidData[2] and 0xFF
         val rawSigned = ((hi shl 8) or lo).toShort().toInt()
@@ -51,7 +75,7 @@ object DpfEgtDecoder {
     fun decode017CEgt(rawResponse: String): DecodedReading? {
         val bytes = reassembleMultiframe(rawResponse, expectedHeader = "7E8")
         if (bytes.isEmpty()) return null
-        val pidData = ObdFrameParser.extractPidPayload(bytes, "7C") ?: return null
+        val pidData = extractPid7CBytes(bytes) ?: return null
         if (pidData.size < 3) return null
 
         val hi = pidData[1] and 0xFF
