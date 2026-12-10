@@ -77,6 +77,7 @@ internal object DiagUiHelpers {
             (10 * density).toInt(),
             (8 * density).toInt()
         )
+        seekBar.invalidate()
     }
 
     fun setPanelVisibilityAnimated(view: View, show: Boolean) {
