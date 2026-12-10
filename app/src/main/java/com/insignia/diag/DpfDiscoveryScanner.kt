@@ -34,22 +34,26 @@ class DpfDiscoveryScanner(
         val batches = buildCandidateBatches()
         val hits = mutableListOf<DpfDiscoveryHit>()
 
-        batches.forEachIndexed { idx, cmd ->
-            val resp = sendRawCommand(cmd, 320L).trim()
-            val upper = resp.uppercase()
-            val valid = upper.isNotEmpty() &&
-                upper != "NO DATA" &&
-                upper != "NO_CONN" &&
-                !upper.contains("7F22") &&
-                !upper.contains("ERROR") &&
-                !upper.contains("?") &&
-                (upper.contains("62") || upper.contains("7E8"))
+        try {
+            batches.forEachIndexed { idx, cmd ->
+                val resp = sendRawCommand(cmd, 320L).trim()
+                val upper = resp.uppercase()
+                val valid = upper.isNotEmpty() &&
+                    upper != "NO DATA" &&
+                    upper != "NO_CONN" &&
+                    !upper.contains("7F22") &&
+                    !upper.contains("ERROR") &&
+                    !upper.contains("?") &&
+                    (upper.contains("62") || upper.contains("7E8"))
 
-            val hit = if (valid) DpfDiscoveryHit(cmd, resp) else null
-            if (hit != null) hits.add(hit)
+                val hit = if (valid) DpfDiscoveryHit(cmd, resp) else null
+                if (hit != null) hits.add(hit)
 
-            onProgress?.invoke(idx + 1, batches.size, hit)
-            delay(stepDelayMs)
+                onProgress?.invoke(idx + 1, batches.size, hit)
+                delay(stepDelayMs)
+            }
+        } finally {
+            runCatching { sendRawCommand("AT AR", 200L) }
         }
 
         return hits
