@@ -18,7 +18,6 @@ object DpfEgtDecoder {
         if (!parsed.isNegativeResponse && parsed.payloadBytes.isNotEmpty()) {
             return parsed.payloadBytes
         }
-        // Fallback dla surowych zrzutów zawierających bezpośrednio sekwencję 41 7A / 41 7C / 62 ...
         val fallback = ObdParsers.extractHexBytes(rawResponse)
         return if (fallback.isNotEmpty()) fallback else emptyList()
     }
@@ -63,7 +62,7 @@ object DpfEgtDecoder {
             u16Value = (hi shl 8) or lo,
             formattedValue = String.format(
                 Locale.US,
-                "%.2f kPa (×0.1=%.1f kPa, raw=%d)",
+                "DPF ΔP (017A): %.2f kPa (×0.1=%.1f kPa, raw=%d)",
                 kpa01,
                 kpa10,
                 rawSigned
@@ -89,7 +88,7 @@ object DpfEgtDecoder {
             rawHex = bytes.joinToString(" ") { "%02X".format(Locale.US, it) },
             dataBytes = pidData,
             u16Value = u16,
-            formattedValue = String.format(Locale.US, "%.1f °C (u16=%d, 0x%s)", tempC, u16, hexPair),
+            formattedValue = String.format(Locale.US, "EGT (017C): %.1f °C (u16=%d, 0x%s)", tempC, u16, hexPair),
             needsCalibration = false
         )
     }
@@ -111,7 +110,7 @@ object DpfEgtDecoder {
             rawHex = bytes.joinToString(" ") { "%02X".format(Locale.US, it) },
             dataBytes = didData,
             u16Value = u16,
-            formattedValue = String.format(Locale.US, "%.1f °C (u16=%d, 0x%s)", tempC, u16, hexPair),
+            formattedValue = String.format(Locale.US, "EGT (22303B): %.1f °C (u16=%d, 0x%s)", tempC, u16, hexPair),
             needsCalibration = false
         )
     }
@@ -128,7 +127,7 @@ object DpfEgtDecoder {
             rawHex = bytes.joinToString(" ") { "%02X".format(Locale.US, it) },
             dataBytes = didData,
             u16Value = sootPct,
-            formattedValue = "$sootPct%"
+            formattedValue = "DPF sadza (223275): $sootPct%"
         )
     }
 
@@ -139,8 +138,10 @@ object DpfEgtDecoder {
         if (didData.isEmpty()) return null
 
         val km = when {
-            didData.size >= 3 -> ((didData[0] and 0xFF) shl 16) or ((didData[1] and 0xFF) shl 8) or (didData[2] and 0xFF)
-            didData.size == 2 -> ((didData[0] and 0xFF) shl 8) or (didData[1] and 0xFF)
+            didData.size >= 3 ->
+                ((didData[0] and 0xFF) shl 16) or ((didData[1] and 0xFF) shl 8) or (didData[2] and 0xFF)
+            didData.size == 2 ->
+                ((didData[0] and 0xFF) shl 8) or (didData[1] and 0xFF)
             else -> didData[0] and 0xFF
         }
         return DecodedReading(
@@ -148,7 +149,7 @@ object DpfEgtDecoder {
             rawHex = bytes.joinToString(" ") { "%02X".format(Locale.US, it) },
             dataBytes = didData,
             u16Value = km.coerceAtMost(Int.MAX_VALUE),
-            formattedValue = "$km km"
+            formattedValue = "DPF km od wypalania (223277): $km km"
         )
     }
 }
