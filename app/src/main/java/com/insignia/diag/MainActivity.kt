@@ -30,6 +30,7 @@ import android.view.ViewGroup
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.SeekBar
@@ -534,7 +535,17 @@ class MainActivity : AppCompatActivity() {
 
         clockHandler.post(clockRunnable)
         ensureBluetoothPermissionsIfNeeded(autoConnectAfterGrant = false)
+        applyCustomAppIconToSplash()
         runSplashLoadingAndShowMain()
+    }
+
+    private fun applyCustomAppIconToSplash() {
+        val iconResId = resources.getIdentifier("ic_insignia_app_icon", "drawable", packageName)
+        if (iconResId == 0) return
+
+        listOf("ivSplashIcon", "imgSplashLogo", "ivAppIcon").forEach { viewName ->
+            v<ImageView>(viewName)?.setImageResource(iconResId)
+        }
     }
 
     private fun normalizeMainTilesGrid() {
