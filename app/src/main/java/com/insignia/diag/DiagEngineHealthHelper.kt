@@ -90,14 +90,14 @@ class DiagEngineHealthHelper(
     fun buildReportText(s: EngineHealthSnapshot): String {
         val ts = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date())
         val (verdict, _) = evaluateAssessment(s)
-        val boostStr = s.boostBar?.let { "%.2f bar".format(it).replace('.', ',') } ?: "—"
-        val mafStr = s.mafGs?.let { "%.1f g/s".format(it).replace('.', ',') } ?: "—"
+        val boostStr = s.boostBar?.let { "%.2f bar".format(Locale.getDefault(), it).replace('.', ',') } ?: "—"
+        val mafStr = s.mafGs?.let { "%.1f g/s".format(Locale.getDefault(), it).replace('.', ',') } ?: "—"
         val railStr = s.railBar?.let { "${it.toInt()} bar" } ?: "—"
         val egrStr = s.egrPct?.let { "${it.toInt()}%" } ?: "—"
         val iatStr = s.intakeTempC?.let { "$it °C" } ?: "—"
         val mapBaroStr = "${s.mapKpa?.let { "$it kPa" } ?: "—"} / ${s.baroKpa?.let { "$it kPa" } ?: "—"}"
-        val voltStr = s.voltageV?.let { "%.1f V".format(it).replace('.', ',') } ?: "—"
-        val crankStr = s.minCrankVoltageV?.let { "%.1f V".format(it).replace('.', ',') } ?: "—"
+        val voltStr = s.voltageV?.let { "%.1f V".format(Locale.getDefault(), it).replace('.', ',') } ?: "—"
+        val crankStr = s.minCrankVoltageV?.let { "%.1f V".format(Locale.getDefault(), it).replace('.', ',') } ?: "—"
 
         return buildString {
             appendLine("=== KONDYCJA SILNIKA A20DTH ($ts) ===")
@@ -259,15 +259,15 @@ class DiagEngineHealthHelper(
             tvStatusLine.setTextColor(if (isWarning) warnOrange else okGreen)
             tvLastRefreshLine.text = "Ostatni odczyt ELM327: ${formatLastElmRefresh(s.lastElmUpdateMs)}"
 
-            tvBoostVal.text = s.boostBar?.let { "%.2f bar".format(it).replace('.', ',') } ?: "—"
+            tvBoostVal.text = s.boostBar?.let { "%.2f bar".format(Locale.getDefault(), it).replace('.', ',') } ?: "—"
             tvMapBaroVal.text = "${s.mapKpa?.let { "$it kPa" } ?: "—"} / ${s.baroKpa?.let { "$it kPa" } ?: "—"}"
-            tvMafVal.text = s.mafGs?.let { "%.1f g/s".format(it).replace('.', ',') } ?: "—"
+            tvMafVal.text = s.mafGs?.let { "%.1f g/s".format(Locale.getDefault(), it).replace('.', ',') } ?: "—"
             tvEgrIatVal.text = "${s.egrPct?.let { "${it.toInt()}%" } ?: "—"} · ${s.intakeTempC?.let { "$it °C" } ?: "—"}"
 
             tvRailVal.text = s.railBar?.let { "${it.toInt()} bar" } ?: "—"
             tvCoolantOilVal.text = "${s.coolantC?.let { "$it °C" } ?: "—"} / ${s.oilTempC?.let { "$it °C" } ?: "—"}"
-            tvVoltCrankVal.text = "${s.voltageV?.let { "%.1f V".format(it).replace('.', ',') } ?: "—"} / " +
-                "${s.minCrankVoltageV?.let { "%.1f V".format(it).replace('.', ',') } ?: "—"}"
+            tvVoltCrankVal.text = "${s.voltageV?.let { "%.1f V".format(Locale.getDefault(), it).replace('.', ',') } ?: "—"} / " +
+                "${s.minCrankVoltageV?.let { "%.1f V".format(Locale.getDefault(), it).replace('.', ',') } ?: "—"}"
 
             currentReportText = buildReportText(s)
         }
