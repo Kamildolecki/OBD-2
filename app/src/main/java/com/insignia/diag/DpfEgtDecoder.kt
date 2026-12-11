@@ -48,7 +48,6 @@ object DpfEgtDecoder {
         val pidData = extractPid7ABytes(bytes) ?: return null
         if (pidData.size < 3) return null
 
-        // PID 017A: [subIndex] [hi] [lo] ...
         val hi = pidData[1] and 0xFF
         val lo = pidData[2] and 0xFF
         val rawSigned = ((hi shl 8) or lo).toShort().toInt()
@@ -102,7 +101,11 @@ object DpfEgtDecoder {
         val hi = didData[0] and 0xFF
         val lo = didData[1] and 0xFF
         val u16 = (hi shl 8) or lo
-        val tempC = if (u16 > 1000) u16 * 0.1 - 40.0 else u16.toDouble()
+        val tempC = when {
+            u16 > 1500 -> u16 * 0.1 - 40.0
+            u16 > 950 -> u16 * 0.1
+            else -> u16.toDouble()
+        }
         val hexPair = "%02X %02X".format(Locale.US, hi, lo)
 
         return DecodedReading(
@@ -121,7 +124,7 @@ object DpfEgtDecoder {
         val didData = ObdFrameParser.extractDidPayload(bytes, "3275") ?: return null
         if (didData.isEmpty()) return null
 
-        val sootPct = didData[0] and 0xFF
+        val sootPct = (didData[0] and 0xFF).coerceIn(0, 100)
         return DecodedReading(
             label = "DPF sadza (223275)",
             rawHex = bytes.joinToString(" ") { "%02X".format(Locale.US, it) },
