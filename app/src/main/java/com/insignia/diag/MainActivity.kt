@@ -60,6 +60,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -1219,8 +1220,8 @@ class MainActivity : AppCompatActivity() {
             isConnected = { isConnected },
             isDarkTheme = { isDarkThemeActive() },
             sendRawCommand = { cmd, wait ->
-                busMutex.withLock {
-                    withContext(Dispatchers.IO) {
+                runBlocking(Dispatchers.IO) {
+                    busMutex.withLock {
                         sendCommandAndRead(cmd, wait, flushBefore = false)
                     }
                 }
