@@ -28,6 +28,7 @@ class DiagObdLogHelper(
     private val entries = ArrayDeque<LogEntry>()
     private var currentFilter: FilterMode = FilterMode.ALL
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val obdCmdRegex = Regex("\\b(01|03|04|07|09|22)[0-9A-Fa-f]{2,6}\\b")
 
     fun append(message: String, tag: String = "ℹ️") {
         val ts = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
@@ -70,7 +71,7 @@ class DiagObdLogHelper(
         val filtered = snapshot.filter { entry ->
             when (filter) {
                 FilterMode.ALL -> true
-                FilterMode.OBD -> entry.tag == "🔌" || entry.message.contains("01") || entry.message.contains("2211")
+                FilterMode.OBD -> entry.tag == "🔌" || obdCmdRegex.containsMatchIn(entry.message)
                 FilterMode.ALERTS -> entry.tag == "⚠️" ||
                     entry.message.contains("ALERT", true) ||
                     entry.message.contains("Błąd", true) ||
