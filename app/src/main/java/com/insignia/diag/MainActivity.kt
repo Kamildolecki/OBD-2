@@ -499,7 +499,7 @@ class MainActivity : AppCompatActivity() {
 
         applyTintedRoundedSurface(
             target = block,
-            fillHex = if (dark) "#0F172A" else "#F8FAFC",
+            fillHex = if (dark) "#111827" else "#FFFFFF",
             strokeHex = if (dark) "#334155" else "#CBD5E1",
             radiusDp = 12f,
             strokeWidthDp = 1f
@@ -509,8 +509,8 @@ class MainActivity : AppCompatActivity() {
         val subColor = Color.parseColor(if (dark) "#94A3B8" else "#475569")
         val activeBlue = "#2563EB"
         val activeBorder = "#1D4ED8"
-        val inactiveBg = if (dark) "#1A2438" else "#F1F5F9"
-        val inactiveBorder = if (dark) "#2E3E5C" else "#CBD5E1"
+        val inactiveBg = if (dark) "#1E293B" else "#F8FAFC"
+        val inactiveBorder = if (dark) "#334155" else "#CBD5E1"
         val inactiveText = Color.parseColor(if (dark) "#CBD5E1" else "#374151")
 
         block.findViewWithTag<TextView>("voltage_calibration_title")?.setTextColor(titleColor)
@@ -661,6 +661,7 @@ class MainActivity : AppCompatActivity() {
             tag = "brightness_content_box"
             orientation = LinearLayout.VERTICAL
             visibility = if (isBrightnessGroupExpanded) View.VISIBLE else View.GONE
+            setPadding(dp(12f), dp(10f), dp(12f), dp(12f))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -805,14 +806,23 @@ class MainActivity : AppCompatActivity() {
         val dark = isDarkThemeActive()
         val activeBlue = "#2563EB"
         val activeBorder = "#1D4ED8"
-        val inactiveBg = if (dark) "#1A2438" else "#F1F5F9"
-        val inactiveBorder = if (dark) "#2E3E5C" else "#CBD5E1"
+        val inactiveBg = if (dark) "#1E293B" else "#F8FAFC"
+        val inactiveBorder = if (dark) "#334155" else "#CBD5E1"
         val inactiveText = Color.parseColor(if (dark) "#CBD5E1" else "#374151")
         val primaryText = Color.parseColor(if (dark) "#F8FAFC" else "#0F172A")
         val secondaryText = Color.parseColor(if (dark) "#94A3B8" else "#475569")
 
         val headerBar = block.findViewWithTag<LinearLayout>("brightness_header_bar")
         styleBlueSettingsTab(headerBar, dark)
+
+        val contentBox = block.findViewWithTag<LinearLayout>("brightness_content_box")
+        applyTintedRoundedSurface(
+            target = contentBox,
+            fillHex = if (dark) "#111827" else "#FFFFFF",
+            strokeHex = if (dark) "#334155" else "#CBD5E1",
+            radiusDp = 12f,
+            strokeWidthDp = 1f
+        )
 
         block.findViewWithTag<TextView>("brightness_header_summary")?.apply {
             text = "Jasność: $screenBrightnessPct% · Tryb nocny: ${if (nightDimEnabled) "WŁ" else "WYŁ"}"
@@ -1185,7 +1195,7 @@ class MainActivity : AppCompatActivity() {
         val metricsCard = block.findViewWithTag<LinearLayout>("elm_metrics_card")
         applyTintedRoundedSurface(
             target = metricsCard,
-            fillHex = if (dark) "#0F172A" else "#F8FAFC",
+            fillHex = if (dark) "#111827" else "#FFFFFF",
             strokeHex = if (dark) "#334155" else "#CBD5E1",
             radiusDp = 12f,
             strokeWidthDp = 1f
@@ -1193,8 +1203,8 @@ class MainActivity : AppCompatActivity() {
 
         val primaryText = Color.parseColor(if (dark) "#F8FAFC" else "#0F172A")
         val secondaryText = Color.parseColor(if (dark) "#CBD5E1" else "#334155")
-        val inactiveBg = if (dark) "#1A2438" else "#F1F5F9"
-        val inactiveBorder = if (dark) "#2E3E5C" else "#CBD5E1"
+        val inactiveBg = if (dark) "#111827" else "#FFFFFF"
+        val inactiveBorder = if (dark) "#334155" else "#CBD5E1"
         val inactiveText = Color.parseColor(if (dark) "#CBD5E1" else "#374151")
 
         // 1. Pasek jakości / stabilności łącza (0..100%)
@@ -3555,8 +3565,8 @@ class MainActivity : AppCompatActivity() {
         val enabled = soundController.soundsEnabled
         val activeBlue = "#2563EB"
         val activeBorder = "#1D4ED8"
-        val inactiveBg = if (dark) "#1A2438" else "#F1F5F9"
-        val inactiveBorder = if (dark) "#2E3E5C" else "#CBD5E1"
+        val inactiveBg = if (dark) "#111827" else "#FFFFFF"
+        val inactiveBorder = if (dark) "#334155" else "#CBD5E1"
         val inactiveText = Color.parseColor(if (dark) "#CBD5E1" else "#374151")
 
         v<TextView>("tvSoundSummarySub")?.text =
@@ -3587,8 +3597,8 @@ class MainActivity : AppCompatActivity() {
         val dark = isDarkThemeActive()
         val activeBlue = "#2563EB"
         val activeBorder = "#1D4ED8"
-        val inactiveBg = if (dark) "#1A2438" else "#F1F5F9"
-        val inactiveBorder = if (dark) "#2E3E5C" else "#CBD5E1"
+        val inactiveBg = if (dark) "#111827" else "#FFFFFF"
+        val inactiveBorder = if (dark) "#334155" else "#CBD5E1"
         val inactiveText = Color.parseColor(if (dark) "#CBD5E1" else "#374151")
 
         val dayNightText = if (isAutoDaytimeNow()) "Dzień" else "Noc"
@@ -3768,7 +3778,9 @@ class MainActivity : AppCompatActivity() {
         val dark = isDarkThemeActive()
         val bgScreen = Color.parseColor(if (dark) "#0B0F17" else "#F4F6F8")
         val bgCard = if (dark) "#111827" else "#FFFFFF"
-        val stroke = if (dark) "#293548" else "#E2E8F0"
+        val settingsPanelBg = if (dark) "#1E293B" else "#E2E8F0"
+        val settingsInnerCardBg = if (dark) "#111827" else "#FFFFFF"
+        val stroke = if (dark) "#293548" else "#CBD5E1"
         val textPrimary = Color.parseColor(if (dark) "#F9FAFB" else "#0F172A")
         val accent = Color.parseColor(if (dark) "#38BDF8" else "#2563EB")
 
@@ -3799,11 +3811,21 @@ class MainActivity : AppCompatActivity() {
 
         applyTintedRoundedSurface(
             target = v<View>("layoutSettingsPanel"),
-            fillHex = if (dark) "#1E293B" else "#F8FAFC",
+            fillHex = settingsPanelBg,
             strokeHex = stroke,
             radiusDp = 16f,
-            strokeWidthDp = 1f
+            strokeWidthDp = 1.2f
         )
+
+        listOf("layoutThemeGroupContent", "layoutSoundGroupContent", "layoutObdAlertsGroupContent").forEach { groupId ->
+            applyTintedRoundedSurface(
+                target = v<View>(groupId),
+                fillHex = settingsInnerCardBg,
+                strokeHex = stroke,
+                radiusDp = 12f,
+                strokeWidthDp = 1f
+            )
+        }
 
         applyTintedRoundedSurface(
             target = v<View>("btnToggleSettings"),
