@@ -29,19 +29,12 @@
                 android:paddingHorizontal="14dp"
                 android:paddingVertical="10dp">
 
-                <View
-                    android:id="@+id/viewConnectionIndicator"
-                    android:layout_width="10dp"
-                    android:layout_height="10dp"
-                    android:layout_marginEnd="8dp"
-                    android:background="@drawable/bg_card_rounded" />
-
                 <TextView
                     android:id="@+id/tvConnectionStatus"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="Nie połączono"
+                    android:text="● Nie połączono"
                     android:textColor="#DC2626"
                     android:textSize="16sp"
                     android:textStyle="bold" />
@@ -110,7 +103,7 @@
                         android:layout_height="42dp"
                         android:backgroundTint="#F59E0B"
                         android:paddingHorizontal="14dp"
-                        android:text="Połącz"
+                        android:text="• POŁĄCZ BT"
                         android:textColor="#FFFFFF"
                         android:textSize="12sp"
                         android:textStyle="bold" />
@@ -181,61 +174,6 @@
                         android:textColor="#111827"
                         android:textSize="12sp"
                         android:textStyle="bold" />
-                </LinearLayout>
-
-                <!-- INTERFEJS ELM327 -->
-                <LinearLayout
-                    android:id="@+id/layoutElmInterfaceGroup"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="14dp"
-                    android:background="#F8FAFC"
-                    android:orientation="vertical"
-                    android:padding="10dp">
-
-                    <TextView
-                        android:id="@+id/tvElmInterfaceLabel"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="INTERFEJS ELM327"
-                        android:textColor="#6B7280"
-                        android:textSize="11sp"
-                        android:textStyle="bold" />
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
-
-                        <TextView
-                            android:id="@+id/tvElmInterfaceValue"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_marginEnd="8dp"
-                            android:layout_weight="1"
-                            android:background="#FFFFFF"
-                            android:clickable="true"
-                            android:focusable="true"
-                            android:paddingHorizontal="12dp"
-                            android:paddingVertical="10dp"
-                            android:text="vLinker BLE / ELM327 ▾"
-                            android:textColor="#111827"
-                            android:textSize="12sp"
-                            android:textStyle="bold" />
-
-                        <Button
-                            android:id="@+id/btnSelectElmInterface"
-                            android:layout_width="wrap_content"
-                            android:layout_height="40dp"
-                            android:backgroundTint="#DBEAFE"
-                            android:paddingHorizontal="12dp"
-                            android:text="ZMIEŃ"
-                            android:textColor="#1D4ED8"
-                            android:textSize="11sp"
-                            android:textStyle="bold" />
-                    </LinearLayout>
                 </LinearLayout>
 
                 <!-- PODGRUPA 1 (WSUWANA): MOTYW APLIKACJI -->
@@ -646,7 +584,7 @@
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- Wiersz 1: Obroty silnika + Prędkość -->
+            <!-- Wiersz 1: Obroty silnika + Prędkość (czysty styl zegarów jak na referencji) -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
