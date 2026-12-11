@@ -13,6 +13,7 @@ import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.Typeface
 import android.graphics.drawable.ClipDrawable
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
@@ -85,8 +86,6 @@ class MainActivity : AppCompatActivity() {
         private const val PREF_VOLTAGE_OFFSET_V = "voltage_offset_v"
         private const val PREF_CHART_STYLE = "chart_style_mode"
         private const val PREF_SOUND_VOLUME = "sound_volume_pct"
-        private const val PREF_MAIN_TILES_ORDER = "main_tiles_order_v1"
-        private const val PREF_MAIN_TILES_HIDDEN = "main_tiles_hidden_v1"
         private const val PREF_OIL_DISTANCE_KM = "oil_distance_km"
         private const val PREF_OIL_INTERVAL_KM = "oil_interval_km"
         private const val PREF_SCREEN_BRIGHTNESS = "screen_brightness_pct"
@@ -170,20 +169,11 @@ class MainActivity : AppCompatActivity() {
     private var btOutput: OutputStream? = null
     private val btIoLock = Any()
 
-    @Volatile
-    private var isConnected = false
-
-    @Volatile
-    private var manualDisconnect = false
-
-    @Volatile
-    private var isScanningMultiModules = false
-
-    @Volatile
-    private var isFullDidTestLoggingEnabled = false
-
-    @Volatile
-    private var autoSavedCurrentSession = false
+    @Volatile private var isConnected = false
+    @Volatile private var manualDisconnect = false
+    @Volatile private var isScanningMultiModules = false
+    @Volatile private var isFullDidTestLoggingEnabled = false
+    @Volatile private var autoSavedCurrentSession = false
 
     private var pollJob: Job? = null
     private var fastGaugeJob: Job? = null
@@ -322,13 +312,9 @@ class MainActivity : AppCompatActivity() {
         return (elmOkCount.toDouble() / total.toDouble()) * 100.0
     }
 
-    private fun roundTenths(value: Double): Double {
-        return (value * 10.0).roundToInt() / 10.0
-    }
+    private fun roundTenths(value: Double): Double = (value * 10.0).roundToInt() / 10.0
 
-    private fun getVoltageOffsetV(): Double {
-        return roundTenths(voltageOffsetV).coerceIn(-3.0, 3.0)
-    }
+    private fun getVoltageOffsetV(): Double = roundTenths(voltageOffsetV).coerceIn(-3.0, 3.0)
 
     private fun setVoltageOffsetV(offsetV: Double) {
         val clamped = roundTenths(offsetV).coerceIn(-3.0, 3.0)
@@ -388,39 +374,40 @@ class MainActivity : AppCompatActivity() {
         val block = LinearLayout(this).apply {
             tag = "voltage_calibration_block"
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
+            setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                topMargin = dp(10f)
+                topMargin = dp(8f)
             }
         }
 
         val tvTitle = TextView(this).apply {
             tag = "voltage_calibration_title"
-            text = "🔋 Korekta odczytu napięcia (AT RV)"
+            text = "🔋 Korekta napięcia (AT RV)"
             textSize = 13f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
         }
 
         val tvInfo = TextView(this).apply {
             tag = "voltage_calibration_info"
-            textSize = 12f
+            textSize = 11.5f
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                topMargin = dp(4f)
+                topMargin = dp(3f)
             }
         }
 
         val btnRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             weightSum = 3f
+            gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
+                dp(42f)
             ).apply {
                 topMargin = dp(8f)
             }
@@ -438,9 +425,11 @@ class MainActivity : AppCompatActivity() {
             text = "-0,1 V"
             textSize = 12f
             isAllCaps = false
-            minHeight = dp(40f)
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+            minHeight = dp(42f)
+            minimumHeight = dp(42f)
+            setPadding(dp(6f), 0, dp(6f), 0)
+            setTypeface(typeface, Typeface.BOLD)
+            layoutParams = LinearLayout.LayoutParams(0, dp(42f), 1f).apply {
                 marginEnd = dp(4f)
             }
             setOnClickListener { applyStep(-0.1) }
@@ -451,9 +440,11 @@ class MainActivity : AppCompatActivity() {
             text = "0,0 V"
             textSize = 12f
             isAllCaps = false
-            minHeight = dp(40f)
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+            minHeight = dp(42f)
+            minimumHeight = dp(42f)
+            setPadding(dp(6f), 0, dp(6f), 0)
+            setTypeface(typeface, Typeface.BOLD)
+            layoutParams = LinearLayout.LayoutParams(0, dp(42f), 1f).apply {
                 marginStart = dp(4f)
                 marginEnd = dp(4f)
             }
@@ -470,9 +461,11 @@ class MainActivity : AppCompatActivity() {
             text = "+0,1 V"
             textSize = 12f
             isAllCaps = false
-            minHeight = dp(40f)
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+            minHeight = dp(42f)
+            minimumHeight = dp(42f)
+            setPadding(dp(6f), 0, dp(6f), 0)
+            setTypeface(typeface, Typeface.BOLD)
+            layoutParams = LinearLayout.LayoutParams(0, dp(42f), 1f).apply {
                 marginStart = dp(4f)
             }
             setOnClickListener { applyStep(0.1) }
@@ -500,18 +493,18 @@ class MainActivity : AppCompatActivity() {
         applyTintedRoundedSurface(
             target = block,
             fillHex = if (dark) "#111827" else "#FFFFFF",
-            strokeHex = if (dark) "#334155" else "#CBD5E1",
-            radiusDp = 12f,
+            strokeHex = if (dark) "#293548" else "#E2E8F0",
+            radiusDp = 14f,
             strokeWidthDp = 1f
         )
 
         val titleColor = Color.parseColor(if (dark) "#F8FAFC" else "#0F172A")
-        val subColor = Color.parseColor(if (dark) "#94A3B8" else "#475569")
+        val subColor = Color.parseColor(if (dark) "#94A3B8" else "#64748B")
         val activeBlue = "#2563EB"
-        val activeBorder = "#1D4ED8"
-        val inactiveBg = if (dark) "#1E293B" else "#F8FAFC"
-        val inactiveBorder = if (dark) "#334155" else "#CBD5E1"
-        val inactiveText = Color.parseColor(if (dark) "#CBD5E1" else "#374151")
+        val activeBorder = "#2563EB"
+        val inactiveBg = if (dark) "#162032" else "#F8FAFC"
+        val inactiveBorder = if (dark) "#293548" else "#E2E8F0"
+        val inactiveText = Color.parseColor(if (dark) "#E2E8F0" else "#334155")
 
         block.findViewWithTag<TextView>("voltage_calibration_title")?.setTextColor(titleColor)
 
@@ -536,7 +529,8 @@ class MainActivity : AppCompatActivity() {
                     target = this,
                     fillHex = if (highlight) activeBlue else inactiveBg,
                     strokeHex = if (highlight) activeBorder else inactiveBorder,
-                    radiusDp = 10f
+                    radiusDp = 12f,
+                    strokeWidthDp = 1f
                 )
                 setTextColor(if (highlight) Color.WHITE else inactiveText)
             }
@@ -545,30 +539,31 @@ class MainActivity : AppCompatActivity() {
 
     private fun setKeepScreenOn(keepOn: Boolean) {
         runOnUiThread {
-            if (keepOn) {
-                window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            } else {
-                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            runCatching {
+                if (keepOn) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
             }
         }
     }
 
     private fun getSystemBrightnessPct(): Int {
         val sysVal = runCatching {
-            Settings.System.getInt(
-                contentResolver,
-                Settings.System.SCREEN_BRIGHTNESS
-            )
+            Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS)
         }.getOrNull() ?: 180
         return ((sysVal / 255f) * 100f).toInt().coerceIn(5, 100)
     }
 
     private fun applyWindowBrightness(pct: Int) {
-        val clamped = pct.coerceIn(5, 100)
-        screenBrightnessPct = clamped
-        val attrs = window.attributes
-        attrs.screenBrightness = (clamped / 100f).coerceIn(0.05f, 1.0f)
-        window.attributes = attrs
+        runCatching {
+            val clamped = pct.coerceIn(5, 100)
+            screenBrightnessPct = clamped
+            val attrs = window.attributes
+            attrs.screenBrightness = (clamped / 100f).coerceIn(0.05f, 1.0f)
+            window.attributes = attrs
+        }
     }
 
     private fun toggleNightBrightnessMode() {
@@ -605,7 +600,7 @@ class MainActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                topMargin = dp(10f)
+                topMargin = dp(8f)
             }
         }
 
@@ -630,13 +625,13 @@ class MainActivity : AppCompatActivity() {
         val tvTitle = TextView(this).apply {
             tag = "brightness_header_title"
             text = "☀️ JASNOŚĆ EKRANU"
-            textSize = 13.5f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            textSize = 13f
+            setTypeface(typeface, Typeface.BOLD)
         }
 
         val tvSummary = TextView(this).apply {
             tag = "brightness_header_summary"
-            textSize = 12f
+            textSize = 11.5f
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -648,8 +643,8 @@ class MainActivity : AppCompatActivity() {
         val tvArrow = TextView(this).apply {
             tag = "brightness_header_arrow"
             text = if (isBrightnessGroupExpanded) "▲" else "▼"
-            textSize = 13f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            textSize = 12f
+            setTypeface(typeface, Typeface.BOLD)
         }
 
         titleCol.addView(tvTitle)
@@ -661,46 +656,51 @@ class MainActivity : AppCompatActivity() {
             tag = "brightness_content_box"
             orientation = LinearLayout.VERTICAL
             visibility = if (isBrightnessGroupExpanded) View.VISIBLE else View.GONE
-            setPadding(dp(12f), dp(10f), dp(12f), dp(12f))
+            setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                topMargin = dp(8f)
+                topMargin = dp(6f)
             }
         }
 
         val btnRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             weightSum = 2f
+            gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
+                dp(42f)
             )
         }
 
         val btnNight = Button(this).apply {
             tag = "btn_brightness_night"
-            text = "🌙 PRZYCISK NOCNY"
-            textSize = 12f
+            text = "🌙 TRYB NOCNY"
+            textSize = 11.5f
             isAllCaps = true
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-            minHeight = dp(44f)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                rightMargin = dp(5f)
+            setTypeface(typeface, Typeface.BOLD)
+            minHeight = dp(42f)
+            minimumHeight = dp(42f)
+            setPadding(dp(8f), 0, dp(8f), 0)
+            layoutParams = LinearLayout.LayoutParams(0, dp(42f), 1f).apply {
+                rightMargin = dp(4f)
             }
             setOnClickListener { toggleNightBrightnessMode() }
         }
 
         val btnDay85 = Button(this).apply {
             tag = "btn_brightness_day_reset"
-            text = "☀️ PEŁNA / 85%"
-            textSize = 12f
+            text = "☀️ DZIENNY 85%"
+            textSize = 11.5f
             isAllCaps = true
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-            minHeight = dp(44f)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                leftMargin = dp(5f)
+            setTypeface(typeface, Typeface.BOLD)
+            minHeight = dp(42f)
+            minimumHeight = dp(42f)
+            setPadding(dp(8f), 0, dp(8f), 0)
+            layoutParams = LinearLayout.LayoutParams(0, dp(42f), 1f).apply {
+                leftMargin = dp(4f)
             }
             setOnClickListener {
                 nightDimEnabled = false
@@ -721,22 +721,22 @@ class MainActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                topMargin = dp(12f)
-                bottomMargin = dp(6f)
+                topMargin = dp(10f)
+                bottomMargin = dp(4f)
             }
         }
 
         val tvSliderLabel = TextView(this).apply {
             tag = "brightness_slider_label"
-            textSize = 13f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            textSize = 12.5f
+            setTypeface(typeface, Typeface.BOLD)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
 
         val tvSliderHint = TextView(this).apply {
             tag = "brightness_slider_hint"
             text = "Nocny: 12%"
-            textSize = 12f
+            textSize = 11.5f
         }
 
         labelRow.addView(tvSliderLabel)
@@ -748,7 +748,7 @@ class MainActivity : AppCompatActivity() {
             progress = (screenBrightnessPct - 5).coerceIn(0, 95)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(28f)
+                dp(26f)
             )
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
@@ -805,12 +805,12 @@ class MainActivity : AppCompatActivity() {
 
         val dark = isDarkThemeActive()
         val activeBlue = "#2563EB"
-        val activeBorder = "#1D4ED8"
-        val inactiveBg = if (dark) "#1E293B" else "#F8FAFC"
-        val inactiveBorder = if (dark) "#334155" else "#CBD5E1"
-        val inactiveText = Color.parseColor(if (dark) "#CBD5E1" else "#374151")
+        val activeBorder = "#2563EB"
+        val inactiveBg = if (dark) "#162032" else "#F8FAFC"
+        val inactiveBorder = if (dark) "#293548" else "#E2E8F0"
+        val inactiveText = Color.parseColor(if (dark) "#E2E8F0" else "#334155")
         val primaryText = Color.parseColor(if (dark) "#F8FAFC" else "#0F172A")
-        val secondaryText = Color.parseColor(if (dark) "#94A3B8" else "#475569")
+        val secondaryText = Color.parseColor(if (dark) "#94A3B8" else "#64748B")
 
         val headerBar = block.findViewWithTag<LinearLayout>("brightness_header_bar")
         styleBlueSettingsTab(headerBar, dark)
@@ -819,8 +819,8 @@ class MainActivity : AppCompatActivity() {
         applyTintedRoundedSurface(
             target = contentBox,
             fillHex = if (dark) "#111827" else "#FFFFFF",
-            strokeHex = if (dark) "#334155" else "#CBD5E1",
-            radiusDp = 12f,
+            strokeHex = if (dark) "#293548" else "#E2E8F0",
+            radiusDp = 14f,
             strokeWidthDp = 1f
         )
 
@@ -837,12 +837,13 @@ class MainActivity : AppCompatActivity() {
         block.findViewWithTag<TextView>("brightness_slider_hint")?.setTextColor(secondaryText)
 
         block.findViewWithTag<Button>("btn_brightness_night")?.apply {
-            text = if (nightDimEnabled) "🌙 NOCNY: WŁĄCZONY" else "🌙 PRZYCISK NOCNY"
+            text = if (nightDimEnabled) "🌙 NOCNY: WŁ" else "🌙 TRYB NOCNY"
             applyTintedRoundedSurface(
                 target = this,
                 fillHex = if (nightDimEnabled) activeBlue else inactiveBg,
                 strokeHex = if (nightDimEnabled) activeBorder else inactiveBorder,
-                radiusDp = 10f
+                radiusDp = 12f,
+                strokeWidthDp = 1f
             )
             setTextColor(if (nightDimEnabled) Color.WHITE else inactiveText)
         }
@@ -853,7 +854,8 @@ class MainActivity : AppCompatActivity() {
                 target = this,
                 fillHex = if (is85) activeBlue else inactiveBg,
                 strokeHex = if (is85) activeBorder else inactiveBorder,
-                radiusDp = 10f
+                radiusDp = 12f,
+                strokeWidthDp = 1f
             )
             setTextColor(if (is85) Color.WHITE else inactiveText)
         }
@@ -874,7 +876,7 @@ class MainActivity : AppCompatActivity() {
     ) {
         val density = resources.displayMetrics.density
         val clamped = percent.coerceIn(0, 100)
-        val heightPx = (16f * density).toInt().coerceAtLeast(14)
+        val heightPx = (12f * density).toInt().coerceAtLeast(10)
         val lp = bar.layoutParams
         if (lp != null && lp.height != heightPx) {
             lp.height = heightPx
@@ -882,8 +884,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         val radiusPx = heightPx / 2f
-        val trackHex = if (dark) "#1E293B" else "#E2E8F0"
-        val borderHex = if (dark) "#475569" else "#CBD5E1"
+        val trackHex = if (dark) "#1E293B" else "#F1F5F9"
+        val borderHex = if (dark) "#334155" else "#E2E8F0"
 
         val bg = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
@@ -926,7 +928,7 @@ class MainActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                topMargin = dp(10f)
+                topMargin = dp(8f)
             }
         }
 
@@ -951,13 +953,13 @@ class MainActivity : AppCompatActivity() {
         val tvTitle = TextView(this).apply {
             tag = "elm_header_title"
             text = "🔌 INTERFEJS ELM327"
-            textSize = 13.5f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            textSize = 13f
+            setTypeface(typeface, Typeface.BOLD)
         }
 
         val tvSummary = TextView(this).apply {
             tag = "elm_header_summary"
-            textSize = 12f
+            textSize = 11.5f
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -969,8 +971,8 @@ class MainActivity : AppCompatActivity() {
         val tvArrow = TextView(this).apply {
             tag = "elm_header_arrow"
             text = if (isElmInterfaceGroupExpanded) "▲" else "▼"
-            textSize = 13f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            textSize = 12f
+            setTypeface(typeface, Typeface.BOLD)
         }
 
         titleCol.addView(tvTitle)
@@ -986,29 +988,25 @@ class MainActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                topMargin = dp(8f)
+                topMargin = dp(6f)
             }
         }
 
         val metricsCard = LinearLayout(this).apply {
             tag = "elm_metrics_card"
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(12f), dp(10f), dp(12f), dp(12f))
+            setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
         }
 
-        fun addMetricRow(
-            labelTag: String,
-            barTag: String,
-            topGapDp: Float
-        ): Pair<TextView, ProgressBar> {
+        fun addMetricRow(labelTag: String, barTag: String, topGapDp: Float) {
             val tv = TextView(this).apply {
                 tag = labelTag
                 textSize = 12f
-                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setTypeface(typeface, Typeface.BOLD)
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
@@ -1023,19 +1021,18 @@ class MainActivity : AppCompatActivity() {
                 isIndeterminate = false
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
-                    dp(16f)
+                    dp(12f)
                 ).apply {
                     topMargin = dp(4f)
                 }
             }
             metricsCard.addView(tv)
             metricsCard.addView(bar)
-            return tv to bar
         }
 
         addMetricRow("elm_bar_signal_label", "elm_bar_signal", 0f)
-        addMetricRow("elm_bar_rtt_label", "elm_bar_rtt", 10f)
-        addMetricRow("elm_bar_volt_label", "elm_bar_volt", 10f)
+        addMetricRow("elm_bar_rtt_label", "elm_bar_rtt", 8f)
+        addMetricRow("elm_bar_volt_label", "elm_bar_volt", 8f)
 
         val tvCountersAndAdapter = TextView(this).apply {
             tag = "elm_metric_adapter"
@@ -1044,7 +1041,7 @@ class MainActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                topMargin = dp(10f)
+                topMargin = dp(8f)
             }
         }
         metricsCard.addView(tvCountersAndAdapter)
@@ -1052,9 +1049,10 @@ class MainActivity : AppCompatActivity() {
         val btnRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             weightSum = 2f
+            gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
+                dp(42f)
             ).apply {
                 topMargin = dp(8f)
             }
@@ -1065,9 +1063,11 @@ class MainActivity : AppCompatActivity() {
             text = "⚡ TEST RTT (010C)"
             textSize = 11.5f
             isAllCaps = true
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             minHeight = dp(42f)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+            minimumHeight = dp(42f)
+            setPadding(dp(8f), 0, dp(8f), 0)
+            layoutParams = LinearLayout.LayoutParams(0, dp(42f), 1f).apply {
                 rightMargin = dp(4f)
             }
             setOnClickListener {
@@ -1096,9 +1096,11 @@ class MainActivity : AppCompatActivity() {
             text = "🔄 REINICJALIZACJA"
             textSize = 11.5f
             isAllCaps = true
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             minHeight = dp(42f)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+            minimumHeight = dp(42f)
+            setPadding(dp(8f), 0, dp(8f), 0)
+            layoutParams = LinearLayout.LayoutParams(0, dp(42f), 1f).apply {
                 leftMargin = dp(4f)
             }
             setOnClickListener {
@@ -1123,11 +1125,13 @@ class MainActivity : AppCompatActivity() {
             text = "🧹 ZERUJ STATYSTYKI ŁĄCZA"
             textSize = 11.5f
             isAllCaps = true
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-            minHeight = dp(40f)
+            setTypeface(typeface, Typeface.BOLD)
+            minHeight = dp(42f)
+            minimumHeight = dp(42f)
+            setPadding(dp(8f), 0, dp(8f), 0)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
+                dp(42f)
             ).apply {
                 topMargin = dp(6f)
             }
@@ -1196,18 +1200,17 @@ class MainActivity : AppCompatActivity() {
         applyTintedRoundedSurface(
             target = metricsCard,
             fillHex = if (dark) "#111827" else "#FFFFFF",
-            strokeHex = if (dark) "#334155" else "#CBD5E1",
-            radiusDp = 12f,
+            strokeHex = if (dark) "#293548" else "#E2E8F0",
+            radiusDp = 14f,
             strokeWidthDp = 1f
         )
 
         val primaryText = Color.parseColor(if (dark) "#F8FAFC" else "#0F172A")
-        val secondaryText = Color.parseColor(if (dark) "#CBD5E1" else "#334155")
+        val secondaryText = Color.parseColor(if (dark) "#94A3B8" else "#64748B")
         val inactiveBg = if (dark) "#111827" else "#FFFFFF"
-        val inactiveBorder = if (dark) "#334155" else "#CBD5E1"
-        val inactiveText = Color.parseColor(if (dark) "#CBD5E1" else "#374151")
+        val inactiveBorder = if (dark) "#293548" else "#E2E8F0"
+        val inactiveText = Color.parseColor(if (dark) "#E2E8F0" else "#334155")
 
-        // 1. Pasek jakości / stabilności łącza (0..100%)
         val signalBarPct = when {
             !isConnected -> 0
             stabilityPct == null -> 35
@@ -1235,7 +1238,6 @@ class MainActivity : AppCompatActivity() {
             styleElmMetricBar(bar, signalBarPct, signalColorHex, dark)
         }
 
-        // 2. Pasek opóźnienia RTT (im krótszy RTT, tym pełniejszy pasek; skala 20..600 ms)
         val rttForBar = (lastElmRttMs ?: avgRtt)
         val rttBarPct = if (isConnected && rttForBar != null) {
             (((600L - rttForBar.coerceIn(20L, 600L)) / 580.0) * 100.0).toInt().coerceIn(5, 100)
@@ -1258,7 +1260,6 @@ class MainActivity : AppCompatActivity() {
             styleElmMetricBar(bar, rttBarPct, rttColorHex, dark)
         }
 
-        // 3. Pasek napięcia zasilania ELM327 / akumulatora (skala 11,0 V .. 15,0 V)
         val voltVal = lastVoltageV
         val voltBarPct = if (voltVal != null) {
             (((voltVal - 11.0) / 4.0) * 100.0).toInt().coerceIn(0, 100)
@@ -1268,7 +1269,7 @@ class MainActivity : AppCompatActivity() {
         val voltColorHex = when {
             voltVal == null -> if (dark) "#64748B" else "#94A3B8"
             voltVal >= 13.5 -> if (dark) "#4ADE80" else "#16A34A"
-            voltVal >= 12.2 -> if (dark) "#38BDF8" else "#0284C7"
+            voltVal >= 12.2 -> if (dark) "#38BDF8" else "#2563EB"
             else -> if (dark) "#F87171" else "#DC2626"
         }
         val voltText = voltVal?.let {
@@ -1308,7 +1309,8 @@ class MainActivity : AppCompatActivity() {
                     target = this,
                     fillHex = inactiveBg,
                     strokeHex = inactiveBorder,
-                    radiusDp = 10f
+                    radiusDp = 12f,
+                    strokeWidthDp = 1f
                 )
                 setTextColor(inactiveText)
             }
@@ -1345,21 +1347,23 @@ class MainActivity : AppCompatActivity() {
         val clamped = value.coerceIn(minValue, maxValue)
 
         if (gaugeView is ArcGaugeView) {
-            gaugeView.setDarkMode(dark)
-            val isRpm = gaugeView.id == resources.getIdentifier("gaugeRpm", "id", packageName)
-            val activeHex = if (isRpm) {
-                if (dark) "#FBBF24" else "#F59E0B"
-            } else {
-                if (dark) "#38BDF8" else "#0EA5E9"
+            runCatching {
+                gaugeView.setDarkMode(dark)
+                val isRpm = gaugeView.id == resources.getIdentifier("gaugeRpm", "id", packageName)
+                val activeHex = if (isRpm) {
+                    if (dark) "#FBBF24" else "#F59E0B"
+                } else {
+                    if (dark) "#38BDF8" else "#2563EB"
+                }
+                gaugeView.configure(
+                    min = minValue,
+                    max = maxValue,
+                    activeHex = activeHex,
+                    dangerZone = isRpm
+                )
+                gaugeView.setValue(clamped)
+                gaugeView.invalidate()
             }
-            gaugeView.configure(
-                min = minValue,
-                max = maxValue,
-                activeHex = activeHex,
-                dangerZone = isRpm
-            )
-            gaugeView.setValue(clamped)
-            gaugeView.invalidate()
             return
         }
 
@@ -1427,7 +1431,9 @@ class MainActivity : AppCompatActivity() {
                     Manifest.permission.POST_NOTIFICATIONS
                 ) != PackageManager.PERMISSION_GRANTED
             ) {
-                requestNotificationsPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                runCatching {
+                    requestNotificationsPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
             }
         }
     }
@@ -1461,7 +1467,7 @@ class MainActivity : AppCompatActivity() {
             context = this,
             onLog = { appendLog(it) }
         )
-        notifierAndExport.createNotificationChannels()
+        runCatching { notifierAndExport.createNotificationChannels() }
 
         sessionSummaryHelper = DiagSessionSummaryHelper(
             context = this,
@@ -1485,10 +1491,12 @@ class MainActivity : AppCompatActivity() {
             prefs = prefs,
             scope = uiScope
         ).apply {
-            loadSettings()
-            setVolumePercent(soundVolumePct, updateEnabledFromVolume = false)
-            soundVolumePct = soundVolumePercent.coerceIn(0, 100)
-            rebuildToneGenerator()
+            runCatching {
+                loadSettings()
+                setVolumePercent(soundVolumePct, updateEnabledFromVolume = false)
+                soundVolumePct = soundController.soundVolumePercent
+                rebuildToneGenerator()
+            }
         }
 
         tripController = DiagTripController(
@@ -1504,7 +1512,7 @@ class MainActivity : AppCompatActivity() {
             onLog = { appendLog(it) }
         ).apply {
             dieselMafFuelFactor = this@MainActivity.dieselMafFuelFactor
-            loadTripHistory()
+            runCatching { loadTripHistory() }
         }
         lastAccumulatedTripKmForOil = tripController.tripDistanceKm
 
@@ -1514,8 +1522,10 @@ class MainActivity : AppCompatActivity() {
             notifierAndExport = notifierAndExport,
             isDarkTheme = { isDarkThemeActive() }
         ).apply {
-            loadHistory()
-            v<LinearLayout>("layoutDpfSectionContent")?.let { attachToGroup(it) }
+            runCatching {
+                loadHistory()
+                v<LinearLayout>("layoutDpfSectionContent")?.let { attachToGroup(it) }
+            }
         }
 
         modulesScanner = DiagModulesScanner(
@@ -1525,22 +1535,25 @@ class MainActivity : AppCompatActivity() {
             isDarkTheme = { isDarkThemeActive() },
             onLog = { appendLog(it) }
         ).apply {
-            buildModuleCards()
+            runCatching { buildModuleCards() }
         }
 
-        tileEditor = DiagTileEditor(
-            context = this,
-            prefs = prefs,
-            mainContainer = binding.mainContentContainer,
-            anchorBeforeView = v<View>("btnToggleTripSection"),
-            isDarkTheme = { isDarkThemeActive() },
-            onLayoutChanged = {
-                normalizeMainTilesGrid()
-                applyThemeAdaptiveTextAndFrames(isDarkThemeActive())
-            },
-            onLog = { appendLog(it) }
-        ).apply {
-            initAndAttach()
+        val anchorView = v<View>("btnToggleTripSection")
+        if (anchorView != null) {
+            tileEditor = DiagTileEditor(
+                context = this,
+                prefs = prefs,
+                mainContainer = binding.mainContentContainer,
+                anchorBeforeView = anchorView,
+                isDarkTheme = { isDarkThemeActive() },
+                onLayoutChanged = {
+                    normalizeMainTilesGrid()
+                    applyThemeAdaptiveTextAndFrames(isDarkThemeActive())
+                },
+                onLog = { appendLog(it) }
+            ).apply {
+                runCatching { initAndAttach() }
+            }
         }
 
         val queueTasks = mutableListOf(
@@ -1667,12 +1680,12 @@ class MainActivity : AppCompatActivity() {
 
         val dialogBgColor = Color.parseColor(if (dark) "#111827" else "#FFFFFF")
         val buttonPanelBgColor = Color.parseColor(if (dark) "#0F172A" else "#F8FAFC")
-        val fieldBgColor = Color.parseColor(if (dark) "#1E293B" else "#F1F5F9")
-        val borderColor = Color.parseColor(if (dark) "#334155" else "#CBD5E1")
+        val fieldBgColor = Color.parseColor(if (dark) "#162032" else "#F8FAFC")
+        val borderColor = Color.parseColor(if (dark) "#293548" else "#E2E8F0")
         val titleColor = Color.parseColor(if (dark) "#F8FAFC" else "#0F172A")
         val labelColor = Color.parseColor(if (dark) "#CBD5E1" else "#334155")
-        val hintColor = Color.parseColor(if (dark) "#64748B" else "#64748B")
-        val accentColor = Color.parseColor(if (dark) "#38BDF8" else "#0284C7")
+        val hintColor = Color.parseColor("#64748B")
+        val accentColor = Color.parseColor(if (dark) "#38BDF8" else "#2563EB")
         val resetColor = Color.parseColor(if (dark) "#F87171" else "#DC2626")
         val cancelColor = Color.parseColor(if (dark) "#CBD5E1" else "#334155")
 
@@ -1682,7 +1695,7 @@ class MainActivity : AppCompatActivity() {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = 18f * density
                 setColor(dialogBgColor)
-                setStroke((1.2f * density).toInt().coerceAtLeast(1), borderColor)
+                setStroke((1f * density).toInt().coerceAtLeast(1), borderColor)
             }
             clipToOutline = true
         }
@@ -1700,14 +1713,14 @@ class MainActivity : AppCompatActivity() {
         val tvTitle = TextView(this).apply {
             text = "🛢️ Licznik przebiegu oleju"
             textSize = 18f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             setTextColor(titleColor)
         }
 
         val lblKm = TextView(this).apply {
             text = "Przejechane na oleju (km):"
             textSize = 13f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             setTextColor(labelColor)
             setPadding(0, (14f * density).toInt(), 0, (6f * density).toInt())
         }
@@ -1736,7 +1749,7 @@ class MainActivity : AppCompatActivity() {
         val lblInterval = TextView(this).apply {
             text = "Interwał wymiany oleju (km, np. 15000 lub 30000):"
             textSize = 13f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             setTextColor(labelColor)
             setPadding(0, (14f * density).toInt(), 0, (6f * density).toInt())
         }
@@ -1810,24 +1823,20 @@ class MainActivity : AppCompatActivity() {
 
         dialog.setOnShowListener {
             dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-
-            val parentPanel = dialog.findViewById<View>(androidx.appcompat.R.id.parentPanel)
-            parentPanel?.setBackgroundColor(Color.TRANSPARENT)
-
-            val buttonPanel = dialog.findViewById<View>(androidx.appcompat.R.id.buttonPanel)
-            buttonPanel?.setBackgroundColor(buttonPanelBgColor)
+            dialog.findViewById<View>(androidx.appcompat.R.id.parentPanel)?.setBackgroundColor(Color.TRANSPARENT)
+            dialog.findViewById<View>(androidx.appcompat.R.id.buttonPanel)?.setBackgroundColor(buttonPanelBgColor)
 
             dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.apply {
                 setTextColor(accentColor)
                 isAllCaps = false
                 maxLines = 1
-                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setTypeface(typeface, Typeface.BOLD)
             }
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.apply {
                 setTextColor(resetColor)
                 isAllCaps = false
                 maxLines = 1
-                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setTypeface(typeface, Typeface.BOLD)
             }
             dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.apply {
                 setTextColor(cancelColor)
@@ -1855,9 +1864,9 @@ class MainActivity : AppCompatActivity() {
 
         val dark = isDarkThemeActive()
         val density = resources.displayMetrics.density
-        val radiusPx = 20f * density
-        val borderColor = Color.parseColor(if (dark) "#293548" else "#CBD5E1")
-        val badgeBg = Color.parseColor(if (dark) "#131D2E" else "#FFFFFF")
+        val radiusPx = 18f * density
+        val borderColor = Color.parseColor(if (dark) "#293548" else "#E2E8F0")
+        val badgeBg = Color.parseColor(if (dark) "#111827" else "#FFFFFF")
         val padPx = (4f * density).toInt()
 
         listOf("ivSplashIcon", "imgSplashLogo", "ivAppIcon").forEach { viewName ->
@@ -1869,7 +1878,7 @@ class MainActivity : AppCompatActivity() {
                     shape = GradientDrawable.RECTANGLE
                     cornerRadius = radiusPx
                     setColor(badgeBg)
-                    setStroke((1.5f * density).toInt().coerceAtLeast(1), borderColor)
+                    setStroke((1f * density).toInt().coerceAtLeast(1), borderColor)
                 }
                 clipToOutline = true
                 outlineProvider = ViewOutlineProvider.BACKGROUND
@@ -1975,7 +1984,7 @@ class MainActivity : AppCompatActivity() {
             isIndeterminate = false
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                (16f * density).toInt().coerceAtLeast(14)
+                (14f * density).toInt().coerceAtLeast(12)
             ).apply {
                 topMargin = (10f * density).toInt()
             }
@@ -1997,11 +2006,11 @@ class MainActivity : AppCompatActivity() {
     private fun styleSplashProgressBar(bar: ProgressBar, dark: Boolean, percent: Int) {
         val density = resources.displayMetrics.density
         val clamped = percent.coerceIn(0, 100)
-        val heightPx = (16f * density).toInt().coerceAtLeast(14)
+        val heightPx = (14f * density).toInt().coerceAtLeast(12)
         val radiusPx = heightPx / 2f
 
-        val trackHex = if (dark) "#1E293B" else "#E2E8F0"
-        val borderHex = if (dark) "#334155" else "#CBD5E1"
+        val trackHex = if (dark) "#1E293B" else "#F1F5F9"
+        val borderHex = if (dark) "#293548" else "#E2E8F0"
         val fillHex = if (dark) "#38BDF8" else "#2563EB"
 
         val bg = GradientDrawable().apply {
@@ -2033,11 +2042,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun styleSplashOverlayTileLook(splashOverlay: ViewGroup, dark: Boolean) {
-        val overlayBgColor = Color.parseColor(if (dark) "#0B1220" else "#F1F5F9")
-        val cardHex = if (dark) "#131D2E" else "#FFFFFF"
+        val overlayBgColor = Color.parseColor(if (dark) "#0B0F17" else "#F4F6F8")
+        val cardHex = if (dark) "#111827" else "#FFFFFF"
         val borderHex = if (dark) "#293548" else "#E2E8F0"
         val textPrimary = Color.parseColor(if (dark) "#F8FAFC" else "#0F172A")
-        val textSecondary = Color.parseColor(if (dark) "#94A3B8" else "#475569")
+        val textSecondary = Color.parseColor(if (dark) "#94A3B8" else "#64748B")
         val statusColor = Color.parseColor(if (dark) "#CBD5E1" else "#334155")
         val accentColor = Color.parseColor(if (dark) "#38BDF8" else "#2563EB")
 
@@ -2080,7 +2089,7 @@ class MainActivity : AppCompatActivity() {
 
         splashAnimator?.cancel()
         splashAnimator = ValueAnimator.ofInt(0, 100).apply {
-            duration = 1200L
+            duration = 1100L
             interpolator = AccelerateDecelerateInterpolator()
             addUpdateListener { anim ->
                 val pct = (anim.animatedValue as Int).coerceIn(0, 100)
@@ -2101,17 +2110,22 @@ class MainActivity : AppCompatActivity() {
         }
 
         uiScope.launch {
-            delay(1300L)
+            delay(1200L)
             splashAnimator?.cancel()
             splashAnimator = null
-            splashOverlay.animate()
-                .alpha(0f)
-                .setDuration(200L)
-                .withEndAction {
-                    splashOverlay.visibility = View.GONE
-                    splashOverlay.alpha = 1f
-                }
-                .start()
+            runCatching {
+                splashOverlay.animate()
+                    .alpha(0f)
+                    .setDuration(180L)
+                    .withEndAction {
+                        splashOverlay.visibility = View.GONE
+                        splashOverlay.alpha = 1f
+                    }
+                    .start()
+            }.onFailure {
+                splashOverlay.visibility = View.GONE
+                splashOverlay.alpha = 1f
+            }
         }
     }
 
@@ -2131,7 +2145,7 @@ class MainActivity : AppCompatActivity() {
         isConnected = false
         elmSessionStartMs = null
         closeSocketQuietly()
-        soundController.release()
+        runCatching { soundController.release() }
         uiScope.cancel()
         super.onDestroy()
     }
@@ -2199,11 +2213,12 @@ class MainActivity : AppCompatActivity() {
             text = if (chartStyleMode == 0) "Wykresy: Linia" else "Wykresy: Słupek"
             applyTintedRoundedSurface(
                 target = this,
-                fillHex = if (dark) "#1E3A8A" else "#DBEAFE",
-                strokeHex = if (dark) "#60A5FA" else "#93C5FD",
-                radiusDp = 10f
+                fillHex = if (dark) "#172554" else "#EFF6FF",
+                strokeHex = if (dark) "#2563EB" else "#BFDBFE",
+                radiusDp = 12f,
+                strokeWidthDp = 1f
             )
-            setTextColor(Color.parseColor(if (dark) "#EFF6FF" else "#1D4ED8"))
+            setTextColor(Color.parseColor(if (dark) "#DBEAFE" else "#1D4ED8"))
         }
     }
 
@@ -2287,22 +2302,25 @@ class MainActivity : AppCompatActivity() {
         val diagContent = v<LinearLayout>("layoutModulesSectionContent")
         val allModulesTab = v<LinearLayout>("layoutAllModulesTab")
         val dark = isDarkThemeActive()
-        val accentHex = "#2563EB"
-        val strokeHex = if (dark) "#60A5FA" else "#1D4ED8"
+        val fillHex = if (dark) "#172554" else "#EFF6FF"
+        val strokeHex = if (dark) "#2563EB" else "#BFDBFE"
+        val textColor = Color.parseColor(if (dark) "#DBEAFE" else "#1D4ED8")
         val density = resources.displayMetrics.density
 
         fun makeDpfScanBtn(tagName: String): Button = Button(this).apply {
             tag = tagName
             text = "🔍 SKANER DID DPF"
-            textSize = 12.5f
+            textSize = 12f
+            minHeight = (42f * density).toInt()
+            minimumHeight = (42f * density).toInt()
             isEnabled = true
-            setTextColor(Color.WHITE)
+            setTextColor(textColor)
             applyTintedRoundedSurface(
                 target = this,
-                fillHex = accentHex,
+                fillHex = fillHex,
                 strokeHex = strokeHex,
-                radiusDp = 10f,
-                strokeWidthDp = 1.5f
+                radiusDp = 12f,
+                strokeWidthDp = 1f
             )
             setOnClickListener { openDpfDiscoveryDialog() }
         }
@@ -2311,7 +2329,7 @@ class MainActivity : AppCompatActivity() {
             val btnDiag = makeDpfScanBtn("btn_scan_dpf_diag").apply {
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
+                    (42f * density).toInt()
                 ).apply {
                     bottomMargin = (8f * density).toInt()
                 }
@@ -2323,7 +2341,7 @@ class MainActivity : AppCompatActivity() {
             val btnMod = makeDpfScanBtn("btn_scan_dpf_modules").apply {
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
+                    (42f * density).toInt()
                 ).apply {
                     topMargin = (6f * density).toInt()
                     bottomMargin = (8f * density).toInt()
@@ -2336,7 +2354,7 @@ class MainActivity : AppCompatActivity() {
             val btnTop = makeDpfScanBtn("btn_scan_dpf_section").apply {
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
+                    (42f * density).toInt()
                 ).apply {
                     bottomMargin = (8f * density).toInt()
                 }
@@ -2362,7 +2380,7 @@ class MainActivity : AppCompatActivity() {
                 weightSum = 2f
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
+                    (42f * density).toInt()
                 ).apply {
                     bottomMargin = (8f * density).toInt()
                 }
@@ -2373,7 +2391,8 @@ class MainActivity : AppCompatActivity() {
                 text = "📊 EKSPORTUJ LOGI CSV"
                 textSize = 11.5f
                 isAllCaps = true
-                minHeight = (40f * density).toInt()
+                minHeight = (42f * density).toInt()
+                minimumHeight = (42f * density).toInt()
                 setOnClickListener {
                     val currentText = rawLogView.text?.toString().orEmpty()
                     val file = DiagObdLogCsvExporter.exportToCsvFile(this@MainActivity, currentText)
@@ -2386,7 +2405,8 @@ class MainActivity : AppCompatActivity() {
                 text = "📤 WYŚLIJ CSV"
                 textSize = 11.5f
                 isAllCaps = true
-                minHeight = (40f * density).toInt()
+                minHeight = (42f * density).toInt()
+                minimumHeight = (42f * density).toInt()
                 setOnClickListener {
                     val currentText = rawLogView.text?.toString().orEmpty()
                     val file = DiagObdLogCsvExporter.exportToCsvFile(this@MainActivity, currentText)
@@ -2394,10 +2414,10 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            bar.addView(btnCsv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            bar.addView(btnCsv, LinearLayout.LayoutParams(0, (42f * density).toInt(), 1f))
             bar.addView(
                 btnShare,
-                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                LinearLayout.LayoutParams(0, (42f * density).toInt(), 1f).apply {
                     leftMargin = (6f * density).toInt()
                 }
             )
@@ -2409,14 +2429,14 @@ class MainActivity : AppCompatActivity() {
             btnShare = existingBar.findViewWithTag("btn_share_obd_csv") ?: return
         }
 
-        val fillHex = if (dark) "#1E293B" else "#F1F5F9"
-        val strokeHex = if (dark) "#64748B" else "#94A3B8"
+        val fillHex = if (dark) "#162032" else "#F8FAFC"
+        val strokeHex = if (dark) "#293548" else "#E2E8F0"
         val textColor = Color.parseColor(if (dark) "#F8FAFC" else "#0F172A")
 
-        applyTintedRoundedSurface(btnCsv, fillHex, strokeHex, radiusDp = 10f, strokeWidthDp = 1.5f)
+        applyTintedRoundedSurface(btnCsv, fillHex, strokeHex, radiusDp = 12f, strokeWidthDp = 1f)
         btnCsv.setTextColor(textColor)
 
-        applyTintedRoundedSurface(btnShare, fillHex, strokeHex, radiusDp = 10f, strokeWidthDp = 1.5f)
+        applyTintedRoundedSurface(btnShare, fillHex, strokeHex, radiusDp = 12f, strokeWidthDp = 1f)
         btnShare.setTextColor(textColor)
     }
 
@@ -2845,6 +2865,127 @@ class MainActivity : AppCompatActivity() {
         ensureElmInterfaceSectionInSettings()
     }
 
+    private fun normalizeSettingsProportions(dark: Boolean) {
+        val density = resources.displayMetrics.density
+        fun dp(v: Float): Int = (v * density).toInt()
+
+        val settingsPanel = v<ViewGroup>("layoutSettingsPanel") ?: return
+        settingsPanel.setPadding(dp(12f), dp(12f), dp(12f), dp(12f))
+
+        listOf(
+            "layoutThemeGroupContent",
+            "layoutSoundGroupContent",
+            "layoutObdAlertsGroupContent"
+        ).forEach { groupId ->
+            v<ViewGroup>(groupId)?.apply {
+                setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
+                val lp = layoutParams
+                if (lp is ViewGroup.MarginLayoutParams) {
+                    lp.topMargin = dp(6f)
+                    lp.bottomMargin = dp(2f)
+                    layoutParams = lp
+                }
+            }
+        }
+
+        listOf("btnToggleThemeGroup", "btnToggleSoundGroup", "btnToggleObdAlertsGroup").forEach { tabId ->
+            v<View>(tabId)?.apply {
+                setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
+                val lp = layoutParams
+                if (lp is ViewGroup.MarginLayoutParams) {
+                    lp.topMargin = dp(8f)
+                    layoutParams = lp
+                }
+            }
+        }
+
+        val btnFill = if (dark) "#162032" else "#F8FAFC"
+        val btnStroke = if (dark) "#293548" else "#E2E8F0"
+        val btnText = Color.parseColor(if (dark) "#E2E8F0" else "#334155")
+
+        listOf("btnThemeLight", "btnThemeDark", "btnThemeAuto").forEach { btnId ->
+            v<Button>(btnId)?.apply {
+                minHeight = dp(42f)
+                minimumHeight = dp(42f)
+                textSize = 11.5f
+                setPadding(dp(6f), 0, dp(6f), 0)
+                val lp = layoutParams
+                if (lp is LinearLayout.LayoutParams) {
+                    lp.height = dp(42f)
+                    layoutParams = lp
+                }
+            }
+        }
+
+        listOf("btnMuteSound", "btnToggleSoundAlerts").forEach { btnId ->
+            v<Button>(btnId)?.apply {
+                minHeight = dp(42f)
+                minimumHeight = dp(42f)
+                textSize = 11.5f
+                setPadding(dp(8f), 0, dp(8f), 0)
+                val lp = layoutParams
+                if (lp is LinearLayout.LayoutParams) {
+                    lp.height = dp(42f)
+                    layoutParams = lp
+                }
+            }
+        }
+
+        v<Button>("btnToggleChartStyle")?.apply {
+            minHeight = dp(42f)
+            minimumHeight = dp(42f)
+            textSize = 12f
+            setPadding(dp(10f), 0, dp(10f), 0)
+            val lp = layoutParams
+            if (lp is ViewGroup.MarginLayoutParams) {
+                lp.topMargin = dp(8f)
+                layoutParams = lp
+            }
+        }
+
+        listOf("btnSelectBtDevice", "btnDisconnectBtQuick").forEach { btnId ->
+            v<Button>(btnId)?.apply {
+                minHeight = dp(42f)
+                minimumHeight = dp(42f)
+                textSize = 11.5f
+                setPadding(dp(8f), 0, dp(8f), 0)
+                applyTintedRoundedSurface(this, btnFill, btnStroke, radiusDp = 12f, strokeWidthDp = 1f)
+                setTextColor(btnText)
+            }
+        }
+
+        v<Button>("btnConnectBt")?.apply {
+            minHeight = dp(42f)
+            minimumHeight = dp(42f)
+            textSize = 11.5f
+            setPadding(dp(8f), 0, dp(8f), 0)
+        }
+
+        val thresholdChipBg = if (dark) "#162032" else "#F8FAFC"
+        val thresholdChipBorder = if (dark) "#293548" else "#E2E8F0"
+        val thresholdChipText = Color.parseColor(if (dark) "#F8FAFC" else "#0F172A")
+        listOf(
+            "tvAlertCoolantValue",
+            "tvAlertOilValue",
+            "tvAlertEgtValue",
+            "tvAlertVoltageValue"
+        ).forEach { chipId ->
+            v<TextView>(chipId)?.apply {
+                minHeight = dp(34f)
+                gravity = Gravity.CENTER
+                setPadding(dp(10f), dp(5f), dp(10f), dp(5f))
+                applyTintedRoundedSurface(
+                    target = this,
+                    fillHex = thresholdChipBg,
+                    strokeHex = thresholdChipBorder,
+                    radiusDp = 10f,
+                    strokeWidthDp = 1f
+                )
+                setTextColor(thresholdChipText)
+            }
+        }
+    }
+
     private suspend fun scanInsigniaModulesMultiProtocol() {
         if (!isConnected) {
             appendLog("Brak połączenia ELM327 do skanowania modułów.")
@@ -3232,7 +3373,7 @@ class MainActivity : AppCompatActivity() {
     private fun styleDpfBigBar(dark: Boolean) {
         val bar = v<ProgressBar>("dpfBigBar") ?: return
         val density = resources.displayMetrics.density
-        val targetHeightPx = (24f * density).toInt().coerceAtLeast(20)
+        val targetHeightPx = (20f * density).toInt().coerceAtLeast(18)
         val lp = bar.layoutParams
         if (lp != null && lp.height != targetHeightPx) {
             lp.height = targetHeightPx
@@ -3241,17 +3382,17 @@ class MainActivity : AppCompatActivity() {
 
         val pct = (lastSootPercent ?: bar.progress).coerceIn(0, 100)
         val radiusPx = targetHeightPx / 2f
-        val trackColor = Color.parseColor(if (dark) "#1E293B" else "#E2E8F0")
+        val trackColor = Color.parseColor(if (dark) "#1E293B" else "#F1F5F9")
         val fillColor = Color.parseColor(
             when {
                 isDpfRegenActive -> "#F59E0B"
                 pct >= 85 -> "#DC2626"
                 pct >= 70 -> "#EA580C"
-                dark -> "#22C55E"
-                else -> "#16A34A"
+                dark -> "#38BDF8"
+                else -> "#2563EB"
             }
         )
-        val borderColor = Color.parseColor(if (dark) "#475569" else "#CBD5E1")
+        val borderColor = Color.parseColor(if (dark) "#293548" else "#E2E8F0")
 
         val bgDrawable = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
@@ -3281,7 +3422,7 @@ class MainActivity : AppCompatActivity() {
     private fun styleOilIntervalBar(dark: Boolean) {
         val bar = v<ProgressBar>("progressOilLife") ?: return
         val density = resources.displayMetrics.density
-        val targetHeightPx = (28f * density).toInt().coerceAtLeast(24)
+        val targetHeightPx = (22f * density).toInt().coerceAtLeast(18)
         val lp = bar.layoutParams
         if (lp != null && lp.height != targetHeightPx) {
             lp.height = targetHeightPx
@@ -3290,19 +3431,19 @@ class MainActivity : AppCompatActivity() {
 
         val currentProgress = (lastOilLifePct ?: bar.progress).coerceIn(0, 100)
         val pillRadiusPx = targetHeightPx / 2f
-        val trackFillColor = Color.parseColor(if (dark) "#1E293B" else "#E2E8F0")
+        val trackFillColor = Color.parseColor(if (dark) "#1E293B" else "#F1F5F9")
         val progressFillColor = when {
             currentProgress >= 90 -> Color.parseColor(if (dark) "#EF4444" else "#DC2626")
             currentProgress >= 75 -> Color.parseColor(if (dark) "#F59E0B" else "#D97706")
-            else -> Color.parseColor(if (dark) "#38BDF8" else "#0284C7")
+            else -> Color.parseColor(if (dark) "#38BDF8" else "#2563EB")
         }
-        val borderColor = Color.parseColor(if (dark) "#475569" else "#94A3B8")
+        val borderColor = Color.parseColor(if (dark) "#293548" else "#E2E8F0")
 
         val bgPill = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = pillRadiusPx
             setColor(trackFillColor)
-            setStroke((1.2f * density).toInt().coerceAtLeast(1), borderColor)
+            setStroke((1f * density).toInt().coerceAtLeast(1), borderColor)
         }
         val fgPill = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
@@ -3325,27 +3466,30 @@ class MainActivity : AppCompatActivity() {
 
     private fun styleBrightGreenSeekBar(seekBar: SeekBar?, dark: Boolean) {
         if (seekBar == null) return
-        val brightGreen = ColorStateList.valueOf(Color.parseColor(if (dark) "#4ADE80" else "#22C55E"))
-        val trackBg = ColorStateList.valueOf(Color.parseColor(if (dark) "#334155" else "#CBD5E1"))
-        seekBar.progressTintList = brightGreen
-        seekBar.thumbTintList = brightGreen
+        val accentHex = if (dark) "#38BDF8" else "#2563EB"
+        val tint = ColorStateList.valueOf(Color.parseColor(accentHex))
+        val trackBg = ColorStateList.valueOf(Color.parseColor(if (dark) "#293548" else "#E2E8F0"))
+        seekBar.progressTintList = tint
+        seekBar.thumbTintList = tint
         seekBar.progressBackgroundTintList = trackBg
-        DiagUiHelpers.styleModernSeekBar(seekBar, Color.parseColor(if (dark) "#4ADE80" else "#22C55E"), dark)
-        seekBar.progressTintList = brightGreen
-        seekBar.thumbTintList = brightGreen
+        runCatching {
+            DiagUiHelpers.styleModernSeekBar(seekBar, Color.parseColor(accentHex), dark)
+        }
+        seekBar.progressTintList = tint
+        seekBar.thumbTintList = tint
     }
 
     private fun styleBlueSettingsTab(tabView: View?, dark: Boolean) {
         if (tabView == null) return
         applyTintedRoundedSurface(
             target = tabView,
-            fillHex = if (dark) "#1E3A8A" else "#DBEAFE",
-            strokeHex = if (dark) "#3B82F6" else "#93C5FD",
-            radiusDp = 12f,
+            fillHex = if (dark) "#162032" else "#FFFFFF",
+            strokeHex = if (dark) "#293548" else "#E2E8F0",
+            radiusDp = 14f,
             strokeWidthDp = 1f
         )
-        val titleColor = Color.parseColor(if (dark) "#EFF6FF" else "#1E3A8A")
-        val subtitleColor = Color.parseColor(if (dark) "#BFDBFE" else "#1D4ED8")
+        val titleColor = Color.parseColor(if (dark) "#F8FAFC" else "#0F172A")
+        val subtitleColor = Color.parseColor(if (dark) "#94A3B8" else "#64748B")
 
         fun tintChildren(group: ViewGroup, isFirstTitle: Boolean) {
             for (i in 0 until group.childCount) {
@@ -3394,7 +3538,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun styleCardCleanReference(target: View?, bgHex: String, borderHex: String, radiusDp: Float = 16f) {
         if (target == null) return
-        DiagUiHelpers.styleRoundedCard(target, Color.parseColor(bgHex), Color.parseColor(borderHex), radiusDp = radiusDp)
+        runCatching {
+            DiagUiHelpers.styleRoundedCard(target, Color.parseColor(bgHex), Color.parseColor(borderHex), radiusDp = radiusDp)
+        }
         applyTintedRoundedSurface(
             target = target,
             fillHex = bgHex,
@@ -3406,7 +3552,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyThemeAdaptiveTextAndFrames(dark: Boolean) {
         val bannerTitleHex = if (dark) "#F8FAFC" else "#0F172A"
-        val bannerArrowHex = if (dark) "#CBD5E1" else "#475569"
+        val bannerArrowHex = if (dark) "#94A3B8" else "#64748B"
         val valueColor = Color.parseColor(if (dark) "#F8FAFC" else "#0F172A")
         val subColor = Color.parseColor(if (dark) "#94A3B8" else "#64748B")
         val cardBgHex = if (dark) "#111827" else "#FFFFFF"
@@ -3483,10 +3629,21 @@ class MainActivity : AppCompatActivity() {
             v<TextView>(id)?.setTextColor(subColor)
         }
 
+        v<TextView>("tvGearBadge")?.apply {
+            applyTintedRoundedSurface(
+                target = this,
+                fillHex = if (dark) "#172554" else "#EFF6FF",
+                strokeHex = if (dark) "#2563EB" else "#BFDBFE",
+                radiusDp = 8f,
+                strokeWidthDp = 1f
+            )
+            setTextColor(Color.parseColor(if (dark) "#93C5FD" else "#1D4ED8"))
+        }
+
         v<View>("btnToggleTripHistory")?.let { histBanner ->
             applyTintedRoundedSurface(
                 target = histBanner,
-                fillHex = if (dark) "#1E293B" else "#F8FAFC",
+                fillHex = if (dark) "#162032" else "#F8FAFC",
                 strokeHex = cardFrameHex,
                 radiusDp = 12f,
                 strokeWidthDp = 1f
@@ -3507,18 +3664,18 @@ class MainActivity : AppCompatActivity() {
             setTextColor(valueColor)
             applyTintedRoundedSurface(
                 target = this,
-                fillHex = if (dark) "#0F172A" else "#F8FAFC",
+                fillHex = if (dark) "#162032" else "#F8FAFC",
                 strokeHex = cardFrameHex,
                 radiusDp = 12f,
                 strokeWidthDp = 1f
             )
         }
         v<TextView>("tvDayNightBadge")?.apply {
-            setTextColor(Color.parseColor(if (dark) "#FDE047" else "#92400E"))
+            setTextColor(Color.parseColor(if (dark) "#93C5FD" else "#1D4ED8"))
             applyTintedRoundedSurface(
                 target = this,
-                fillHex = if (dark) "#0F172A" else "#FEF9C3",
-                strokeHex = if (dark) "#334155" else "#FDE047",
+                fillHex = if (dark) "#172554" else "#EFF6FF",
+                strokeHex = if (dark) "#2563EB" else "#BFDBFE",
                 radiusDp = 12f,
                 strokeWidthDp = 1f
             )
@@ -3533,7 +3690,7 @@ class MainActivity : AppCompatActivity() {
             v<View>(id)?.let { btnView ->
                 applyTintedRoundedSurface(
                     target = btnView,
-                    fillHex = if (dark) "#1E293B" else "#F8FAFC",
+                    fillHex = if (dark) "#162032" else "#F8FAFC",
                     strokeHex = cardFrameHex,
                     radiusDp = 12f,
                     strokeWidthDp = 1f
@@ -3564,10 +3721,10 @@ class MainActivity : AppCompatActivity() {
         val dark = isDarkThemeActive()
         val enabled = soundController.soundsEnabled
         val activeBlue = "#2563EB"
-        val activeBorder = "#1D4ED8"
-        val inactiveBg = if (dark) "#111827" else "#FFFFFF"
-        val inactiveBorder = if (dark) "#334155" else "#CBD5E1"
-        val inactiveText = Color.parseColor(if (dark) "#CBD5E1" else "#374151")
+        val activeBorder = "#2563EB"
+        val inactiveBg = if (dark) "#162032" else "#F8FAFC"
+        val inactiveBorder = if (dark) "#293548" else "#E2E8F0"
+        val inactiveText = Color.parseColor(if (dark) "#E2E8F0" else "#334155")
 
         v<TextView>("tvSoundSummarySub")?.text =
             if (enabled) "Dźwięk · Głośność: $soundVolumePct%" else "Wyciszono · Głośność: $soundVolumePct%"
@@ -3578,7 +3735,8 @@ class MainActivity : AppCompatActivity() {
                 target = this,
                 fillHex = if (!enabled) activeBlue else inactiveBg,
                 strokeHex = if (!enabled) activeBorder else inactiveBorder,
-                radiusDp = 10f
+                radiusDp = 12f,
+                strokeWidthDp = 1f
             )
             setTextColor(if (!enabled) Color.WHITE else inactiveText)
         }
@@ -3587,7 +3745,8 @@ class MainActivity : AppCompatActivity() {
                 target = this,
                 fillHex = if (enabled) activeBlue else inactiveBg,
                 strokeHex = if (enabled) activeBorder else inactiveBorder,
-                radiusDp = 10f
+                radiusDp = 12f,
+                strokeWidthDp = 1f
             )
             setTextColor(if (enabled) Color.WHITE else inactiveText)
         }
@@ -3596,10 +3755,10 @@ class MainActivity : AppCompatActivity() {
     private fun updateThemeButtonsUi() {
         val dark = isDarkThemeActive()
         val activeBlue = "#2563EB"
-        val activeBorder = "#1D4ED8"
-        val inactiveBg = if (dark) "#111827" else "#FFFFFF"
-        val inactiveBorder = if (dark) "#334155" else "#CBD5E1"
-        val inactiveText = Color.parseColor(if (dark) "#CBD5E1" else "#374151")
+        val activeBorder = "#2563EB"
+        val inactiveBg = if (dark) "#162032" else "#F8FAFC"
+        val inactiveBorder = if (dark) "#293548" else "#E2E8F0"
+        val inactiveText = Color.parseColor(if (dark) "#E2E8F0" else "#334155")
 
         val dayNightText = if (isAutoDaytimeNow()) "Dzień" else "Noc"
         v<TextView>("tvThemeScheduleHint")?.text =
@@ -3620,7 +3779,8 @@ class MainActivity : AppCompatActivity() {
                     target = this,
                     fillHex = if (sel) activeBlue else inactiveBg,
                     strokeHex = if (sel) activeBorder else inactiveBorder,
-                    radiusDp = 10f
+                    radiusDp = 12f,
+                    strokeWidthDp = 1f
                 )
                 setTextColor(if (sel) Color.WHITE else inactiveText)
             }
@@ -3633,19 +3793,19 @@ class MainActivity : AppCompatActivity() {
         v<View>("layoutAllModulesTab")?.visibility = if (isAllModulesTabSelected) View.VISIBLE else View.GONE
 
         val activeBg = "#2563EB"
-        val activeBorder = "#1D4ED8"
-        val inactiveBg = if (dark) "#1E293B" else "#E5E7EB"
-        val inactiveBorder = if (dark) "#334155" else "#CBD5E1"
-        val inactiveText = Color.parseColor(if (dark) "#CBD5E1" else "#374151")
+        val activeBorder = "#2563EB"
+        val inactiveBg = if (dark) "#162032" else "#F8FAFC"
+        val inactiveBorder = if (dark) "#293548" else "#E2E8F0"
+        val inactiveText = Color.parseColor(if (dark) "#E2E8F0" else "#334155")
 
         v<Button>("btnTabDtcSensors")?.apply {
             val sel = !isAllModulesTabSelected
-            applyTintedRoundedSurface(this, if (sel) activeBg else inactiveBg, if (sel) activeBorder else inactiveBorder, 10f)
+            applyTintedRoundedSurface(this, if (sel) activeBg else inactiveBg, if (sel) activeBorder else inactiveBorder, 12f)
             setTextColor(if (sel) Color.WHITE else inactiveText)
         }
         v<Button>("btnTabAllModules")?.apply {
             val sel = isAllModulesTabSelected
-            applyTintedRoundedSurface(this, if (sel) activeBg else inactiveBg, if (sel) activeBorder else inactiveBorder, 10f)
+            applyTintedRoundedSurface(this, if (sel) activeBg else inactiveBg, if (sel) activeBorder else inactiveBorder, 12f)
             setTextColor(if (sel) Color.WHITE else inactiveText)
         }
     }
@@ -3653,10 +3813,10 @@ class MainActivity : AppCompatActivity() {
     private fun updateChartChipStyles() {
         val dark = isDarkThemeActive()
         val activeBg = "#2563EB"
-        val activeBorder = "#1D4ED8"
-        val inactiveBg = if (dark) "#1E293B" else "#E5E7EB"
-        val inactiveBorder = if (dark) "#334155" else "#CBD5E1"
-        val inactiveText = Color.parseColor(if (dark) "#CBD5E1" else "#374151")
+        val activeBorder = "#2563EB"
+        val inactiveBg = if (dark) "#162032" else "#F8FAFC"
+        val inactiveBorder = if (dark) "#293548" else "#E2E8F0"
+        val inactiveText = Color.parseColor(if (dark) "#E2E8F0" else "#334155")
 
         val chipIds = listOf(
             "btnChartSpeed" to ChartMetric.SPEED,
@@ -3676,7 +3836,7 @@ class MainActivity : AppCompatActivity() {
                     target = this,
                     fillHex = if (selected) activeBg else inactiveBg,
                     strokeHex = if (selected) activeBorder else inactiveBorder,
-                    radiusDp = 10f
+                    radiusDp = 12f
                 )
                 setTextColor(if (selected) Color.WHITE else inactiveText)
             }
@@ -3758,7 +3918,7 @@ class MainActivity : AppCompatActivity() {
         fillHex: String,
         strokeHex: String,
         radiusDp: Float = 16f,
-        strokeWidthDp: Float = 1.2f
+        strokeWidthDp: Float = 1.0f
     ) {
         if (target == null) return
         if (target is Button) {
@@ -3778,10 +3938,10 @@ class MainActivity : AppCompatActivity() {
         val dark = isDarkThemeActive()
         val bgScreen = Color.parseColor(if (dark) "#0B0F17" else "#F4F6F8")
         val bgCard = if (dark) "#111827" else "#FFFFFF"
-        val settingsPanelBg = if (dark) "#1E293B" else "#E2E8F0"
+        val settingsPanelBg = if (dark) "#162032" else "#F8FAFC"
         val settingsInnerCardBg = if (dark) "#111827" else "#FFFFFF"
-        val stroke = if (dark) "#293548" else "#CBD5E1"
-        val textPrimary = Color.parseColor(if (dark) "#F9FAFB" else "#0F172A")
+        val stroke = if (dark) "#293548" else "#E2E8F0"
+        val textPrimary = Color.parseColor(if (dark) "#F8FAFC" else "#0F172A")
         val accent = Color.parseColor(if (dark) "#38BDF8" else "#2563EB")
 
         v<View>("rootLayout")?.setBackgroundColor(bgScreen)
@@ -3814,7 +3974,7 @@ class MainActivity : AppCompatActivity() {
             fillHex = settingsPanelBg,
             strokeHex = stroke,
             radiusDp = 16f,
-            strokeWidthDp = 1.2f
+            strokeWidthDp = 1f
         )
 
         listOf("layoutThemeGroupContent", "layoutSoundGroupContent", "layoutObdAlertsGroupContent").forEach { groupId ->
@@ -3822,95 +3982,61 @@ class MainActivity : AppCompatActivity() {
                 target = v<View>(groupId),
                 fillHex = settingsInnerCardBg,
                 strokeHex = stroke,
-                radiusDp = 12f,
+                radiusDp = 14f,
                 strokeWidthDp = 1f
             )
         }
 
         applyTintedRoundedSurface(
             target = v<View>("btnToggleSettings"),
-            fillHex = if (dark) "#1E3A8A" else "#FFFFFF",
-            strokeHex = if (dark) "#3B82F6" else "#CBD5E1",
-            radiusDp = 12f,
+            fillHex = bgCard,
+            strokeHex = stroke,
+            radiusDp = 14f,
             strokeWidthDp = 1f
         )
-        v<TextView>("btnToggleSettings")?.setTextColor(Color.parseColor(if (dark) "#EFF6FF" else "#0F172A"))
+        v<TextView>("btnToggleSettings")?.setTextColor(textPrimary)
 
         applyTintedRoundedSurface(
             target = v<View>("tvSelectedBtDevice"),
-            fillHex = if (dark) "#0F172A" else "#F8FAFC",
+            fillHex = settingsPanelBg,
             strokeHex = stroke,
             radiusDp = 12f,
             strokeWidthDp = 1f
         )
         applyTintedRoundedSurface(
             target = v<View>("btnSelectBtDevice"),
-            fillHex = if (dark) "#1E3A8A" else "#DBEAFE",
-            strokeHex = if (dark) "#60A5FA" else "#93C5FD",
+            fillHex = if (dark) "#172554" else "#EFF6FF",
+            strokeHex = if (dark) "#2563EB" else "#BFDBFE",
             radiusDp = 12f,
             strokeWidthDp = 1f
         )
-        v<Button>("btnSelectBtDevice")?.setTextColor(Color.parseColor(if (dark) "#EFF6FF" else "#1D4ED8"))
+        v<Button>("btnSelectBtDevice")?.setTextColor(Color.parseColor(if (dark) "#DBEAFE" else "#1D4ED8"))
 
         applyTintedRoundedSurface(
             target = v<View>("btnDisconnectBtQuick"),
-            fillHex = if (dark) "#334155" else "#F8FAFC",
+            fillHex = settingsPanelBg,
             strokeHex = stroke,
             radiusDp = 12f,
             strokeWidthDp = 1f
         )
-        v<Button>("btnDisconnectBtQuick")?.setTextColor(Color.parseColor(if (dark) "#F1F5F9" else "#334155"))
+        v<Button>("btnDisconnectBtQuick")?.setTextColor(textPrimary)
 
-        applyTintedRoundedSurface(
-            target = v<View>("tvDayNightBadge"),
-            fillHex = if (dark) "#0F172A" else "#F8FAFC",
-            strokeHex = stroke,
-            radiusDp = 12f,
-            strokeWidthDp = 1f
-        )
-
-        applyTintedRoundedSurface(
-            target = v<View>("btnToggleDpfSection"),
-            fillHex = if (dark) "#0F2942" else "#EFF6FF",
-            strokeHex = if (dark) "#1D4ED8" else "#BFDBFE",
-            radiusDp = 16f,
-            strokeWidthDp = 1.2f
-        )
-        applyTintedRoundedSurface(
-            target = v<View>("btnToggleTripSection"),
-            fillHex = if (dark) "#2E260C" else "#FFFBEB",
-            strokeHex = if (dark) "#A16207" else "#FDE68A",
-            radiusDp = 16f,
-            strokeWidthDp = 1.2f
-        )
-        applyTintedRoundedSurface(
-            target = v<View>("btnToggleOilSection"),
-            fillHex = if (dark) "#331B0B" else "#FFF7ED",
-            strokeHex = if (dark) "#C2410C" else "#FED7AA",
-            radiusDp = 16f,
-            strokeWidthDp = 1.2f
-        )
-        applyTintedRoundedSurface(
-            target = v<View>("btnToggleModulesSection"),
-            fillHex = if (dark) "#241438" else "#FAF5FF",
-            strokeHex = if (dark) "#7E22CE" else "#E9D5FF",
-            radiusDp = 16f,
-            strokeWidthDp = 1.2f
-        )
-        applyTintedRoundedSurface(
-            target = v<View>("btnToggleChartsSection"),
-            fillHex = if (dark) "#0E2439" else "#F0F9FF",
-            strokeHex = if (dark) "#0284C7" else "#BAE6FD",
-            radiusDp = 16f,
-            strokeWidthDp = 1.2f
-        )
-        applyTintedRoundedSurface(
-            target = v<View>("btnToggleLogsSection"),
-            fillHex = if (dark) "#111827" else "#F8FAFC",
-            strokeHex = if (dark) "#334155" else "#CBD5E1",
-            radiusDp = 16f,
-            strokeWidthDp = 1.2f
-        )
+        listOf(
+            "btnToggleDpfSection",
+            "btnToggleTripSection",
+            "btnToggleOilSection",
+            "btnToggleModulesSection",
+            "btnToggleChartsSection",
+            "btnToggleLogsSection"
+        ).forEach { secId ->
+            applyTintedRoundedSurface(
+                target = v<View>(secId),
+                fillHex = bgCard,
+                strokeHex = stroke,
+                radiusDp = 16f,
+                strokeWidthDp = 1f
+            )
+        }
 
         listOf("btnToggleThemeGroup", "btnToggleSoundGroup", "btnToggleObdAlertsGroup").forEach { id ->
             styleBlueSettingsTab(v<View>(id), dark)
@@ -3918,6 +4044,7 @@ class MainActivity : AppCompatActivity() {
         ensureBrightnessSectionInSettings()
         ensureVoltageCalibrationInSettings()
         ensureElmInterfaceSectionInSettings()
+        normalizeSettingsProportions(dark)
         syncVoltageCalibrationUi()
         syncElmInterfaceSectionUi()
 
@@ -3938,17 +4065,15 @@ class MainActivity : AppCompatActivity() {
         refreshSelectedChartView()
         applyThemeAdaptiveTextAndFrames(dark)
 
-        dpfController.updateStatsUi()
-        tripController.updateTripUi()
-        tripController.renderTripHistory()
-        updateOilUi(oilTemp = lastOilTempC, oilLifePct = lastOilLifePct)
-        modulesScanner.refreshModuleCardsTheme()
+        runCatching {
+            dpfController.updateStatsUi()
+            tripController.updateTripUi()
+            tripController.renderTripHistory()
+            updateOilUi(oilTemp = lastOilTempC, oilLifePct = lastOilLifePct)
+            modulesScanner.refreshModuleCardsTheme()
+        }
         attachDpfScanButton()
         attachObdLogCsvButton()
-        updateConnectionUi(
-            connected = isConnected,
-            statusLabel = if (isConnected) "Połączono" else "Nie połączono"
-        )
     }
 
     private fun ensureBluetoothPermissionsIfNeeded(autoConnectAfterGrant: Boolean) {
@@ -3967,7 +4092,9 @@ class MainActivity : AppCompatActivity() {
         if (missing.isEmpty()) {
             if (autoConnectAfterGrant) connectBluetooth()
         } else {
-            requestBtPermissionsLauncher.launch(missing.toTypedArray())
+            runCatching {
+                requestBtPermissionsLauncher.launch(missing.toTypedArray())
+            }
         }
     }
 
@@ -4805,7 +4932,7 @@ class MainActivity : AppCompatActivity() {
                 when {
                     computedPct >= 90 -> Color.parseColor(if (dark) "#F87171" else "#DC2626")
                     computedPct >= 75 -> Color.parseColor(if (dark) "#FBBF24" else "#D97706")
-                    else -> Color.parseColor(if (dark) "#38BDF8" else "#0284C7")
+                    else -> Color.parseColor(if (dark) "#38BDF8" else "#2563EB")
                 }
             )
         }
@@ -4828,7 +4955,7 @@ class MainActivity : AppCompatActivity() {
             regenTv.setTextColor(Color.parseColor("#EA580C"))
         } else {
             regenTv.text = "● Nieaktywna"
-            regenTv.setTextColor(Color.parseColor("#16A34A"))
+            regenTv.setTextColor(Color.parseColor("#2563EB"))
         }
     }
 
@@ -4854,13 +4981,13 @@ class MainActivity : AppCompatActivity() {
             val banner = v<TextView>("tvDtcStatusBanner")
             if (found.isEmpty()) {
                 banner?.text = "✅ Kody DTC: brak zapisanych błędów w ECU (0)"
-                banner?.setBackgroundColor(Color.parseColor("#DCFCE7"))
-                banner?.setTextColor(Color.parseColor("#166534"))
+                banner?.setBackgroundColor(Color.parseColor("#EFF6FF"))
+                banner?.setTextColor(Color.parseColor("#1D4ED8"))
                 appendLog("Skanowanie DTC zakończone: brak błędów.")
             } else {
                 banner?.text = "⚠️ Wykryto kody DTC (${found.size}): ${found.joinToString(", ")} (dotknij, aby otworzyć)"
-                banner?.setBackgroundColor(Color.parseColor("#FEE2E2"))
-                banner?.setTextColor(Color.parseColor("#991B1B"))
+                banner?.setBackgroundColor(Color.parseColor("#FEF2F2"))
+                banner?.setTextColor(Color.parseColor("#B91C1C"))
                 soundController.play(SoundEvent.HIGH_THRESHOLD)
                 appendLog("Wykryto kody DTC: ${found.joinToString(", ")}")
             }
@@ -4951,8 +5078,8 @@ class MainActivity : AppCompatActivity() {
                         detectedDtcCodes = emptyList()
                         v<TextView>("tvDtcStatusBanner")?.apply {
                             text = "✅ Wysłano komendę kasowania DTC (04). Zeskanuj ponownie, aby potwierdzić."
-                            setBackgroundColor(Color.parseColor("#DCFCE7"))
-                            setTextColor(Color.parseColor("#166534"))
+                            setBackgroundColor(Color.parseColor("#EFF6FF"))
+                            setTextColor(Color.parseColor("#1D4ED8"))
                         }
                         appendLog("Wysłano kasowanie DTC (04): $resp")
                     }
@@ -5211,16 +5338,16 @@ class MainActivity : AppCompatActivity() {
                 text = "● $statusLabel"
                 setTextColor(Color.parseColor(if (dark) "#F87171" else "#DC2626"))
             }
-            if (statusView != null) {
-                connectionBlinkAnimator = ValueAnimator.ofFloat(1f, 0.25f).apply {
-                    duration = 650L
+            if (statusView != null && !isFinishing && !isDestroyed) {
+                connectionBlinkAnimator = ValueAnimator.ofFloat(1f, 0.35f).apply {
+                    duration = 700L
                     repeatMode = ValueAnimator.REVERSE
                     repeatCount = ValueAnimator.INFINITE
                     interpolator = AccelerateDecelerateInterpolator()
                     addUpdateListener { anim ->
                         statusView.alpha = anim.animatedValue as Float
                     }
-                    start()
+                    runCatching { start() }
                 }
             }
         }
@@ -5243,30 +5370,34 @@ class MainActivity : AppCompatActivity() {
             text = if (connected) "• POŁĄCZONO" else "• POŁĄCZ BT"
             applyTintedRoundedSurface(
                 target = this,
-                fillHex = if (connected) "#16A34A" else "#F59E0B",
-                strokeHex = if (connected) "#15803D" else "#D97706",
-                radiusDp = 10f,
-                strokeWidthDp = 1.5f
+                fillHex = if (connected) "#16A34A" else "#2563EB",
+                strokeHex = if (connected) "#15803D" else "#2563EB",
+                radiusDp = 12f,
+                strokeWidthDp = 1f
             )
             setTextColor(Color.WHITE)
         }
         v<Button>("btnScanModules")?.isEnabled = connected && !isBusyScanner()
 
-        notifierAndExport.updateLiveConnectionNotification(
-            connected = connected,
-            deviceLabel = selectedDeviceName ?: selectedDeviceAddress ?: "ELM327",
-            speedKmh = smoothSpeedKmh.toInt(),
-            tripDistanceKm = tripController.tripDistanceKm,
-            sootPercent = lastSootPercent,
-            regenProgress = if (isDpfRegenActive) computeRegenProgress(lastSootPercent) else null
-        )
+        runCatching {
+            notifierAndExport.updateLiveConnectionNotification(
+                connected = connected,
+                deviceLabel = selectedDeviceName ?: selectedDeviceAddress ?: "ELM327",
+                speedKmh = smoothSpeedKmh.toInt(),
+                tripDistanceKm = tripController.tripDistanceKm,
+                sootPercent = lastSootPercent,
+                regenProgress = if (isDpfRegenActive) computeRegenProgress(lastSootPercent) else null
+            )
+        }
 
         if (!connected) {
             updateOilMileageFromTrip()
             saveOilMileagePrefs()
             lastAccumulatedTripKmForOil = tripController.tripDistanceKm.coerceAtLeast(0.0)
-            notifierAndExport.cancelDpfNotification()
-            tripController.onBluetoothDisconnected()
+            runCatching {
+                notifierAndExport.cancelDpfNotification()
+                tripController.onBluetoothDisconnected()
+            }
             if (isDpfRegenActive) {
                 dpfController.recordCompletedRegen(
                     startSootPercent = dpfRegenStartSoot,
