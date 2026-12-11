@@ -5,11 +5,13 @@ import android.annotation.SuppressLint
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Environment
+import android.provider.MediaStore
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -399,6 +401,26 @@ internal class DiagNotificationsAndExport(
     }
 
     private fun writeReportFile(fileName: String, content: String, successPrefix: String, errorPrefix: String) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try {
+                val mime = if (fileName.endsWith(".csv", ignoreCase = true)) "text/csv" else "text/plain"
+                val values = ContentValues().apply {
+                    put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+                    put(MediaStore.Downloads.MIME_TYPE, mime)
+                    put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                }
+                val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                if (uri != null) {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(content.toByteArray(Charsets.UTF_8))
+                    }
+                    onLog("$successPrefix w Pobrane: $fileName")
+                    return
+                }
+            } catch (_: Exception) {
+            }
+        }
+
         try {
             val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
             if (downloadsDir != null && (downloadsDir.exists() || downloadsDir.mkdirs())) {
@@ -409,6 +431,7 @@ internal class DiagNotificationsAndExport(
             }
         } catch (_: Exception) {
         }
+
         try {
             val fallbackDir = context.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS) ?: context.filesDir
             val outFile = File(fallbackDir, fileName)
