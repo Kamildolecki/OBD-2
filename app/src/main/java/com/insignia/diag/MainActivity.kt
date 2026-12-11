@@ -23,9 +23,11 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.Process
 import android.os.SystemClock
 import android.provider.Settings
 import android.text.InputType
+import android.util.Log
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -72,6 +74,8 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val PREFS_NAME = "insignia_diag_prefs"
+        private const val CRASH_PREFS_NAME = "insignia_crash_debug"
+        private const val KEY_LAST_CRASH = "last_crash_trace"
         private const val PREF_DEVICE_ADDR = "bt_device_addr"
         private const val PREF_DEVICE_NAME = "bt_device_name"
         private const val PREF_POLL_MS = "poll_interval_ms"
@@ -287,6 +291,52 @@ class MainActivity : AppCompatActivity() {
     private var lastAlertEgtMs: Long = 0L
     private var lastAlertVoltMs: Long = 0L
 
+    private fun installCrashHandlerAndCheckPrevious() {
+        val crashPrefs = getSharedPreferences(CRASH_PREFS_NAME, Context.MODE_PRIVATE)
+        val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            runCatching {
+                val trace = Log.getStackTraceString(throwable)
+                crashPrefs.edit().putString(KEY_LAST_CRASH, trace).commit()
+            }
+            previousHandler?.uncaughtException(thread, throwable)
+            Process.killProcess(Process.myPid())
+        }
+    }
+
+    private fun renderSavedCrashIfPresent(): Boolean {
+        val crashPrefs = getSharedPreferences(CRASH_PREFS_NAME, Context.MODE_PRIVATE)
+        val savedTrace = crashPrefs.getString(KEY_LAST_CRASH, null) ?: return false
+        crashPrefs.edit().remove(KEY_LAST_CRASH).apply()
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#0B0F17"))
+            setPadding(36, 64, 36, 48)
+        }
+        val title = TextView(this).apply {
+            text = "Wykryto błąd przy uruchomieniu aplikacji:"
+            textSize = 16f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(Color.parseColor("#F87171"))
+        }
+        val body = TextView(this).apply {
+            text = savedTrace
+            textSize = 11f
+            typeface = Typeface.MONOSPACE
+            setTextColor(Color.parseColor("#F8FAFC"))
+            setTextIsSelectable(true)
+            setPadding(0, 24, 0, 0)
+        }
+        root.addView(title)
+        root.addView(body)
+        setContentView(ScrollView(this).apply {
+            setBackgroundColor(Color.parseColor("#0B0F17"))
+            addView(root)
+        })
+        return true
+    }
+
     private fun recordElmRttSample(rttMs: Long) {
         val safeRtt = rttMs.coerceAtLeast(1L)
         lastElmRttMs = safeRtt
@@ -501,7 +551,6 @@ class MainActivity : AppCompatActivity() {
         val titleColor = Color.parseColor(if (dark) "#F8FAFC" else "#0F172A")
         val subColor = Color.parseColor(if (dark) "#94A3B8" else "#64748B")
         val activeBlue = "#2563EB"
-        val activeBorder = "#2563EB"
         val inactiveBg = if (dark) "#162032" else "#F8FAFC"
         val inactiveBorder = if (dark) "#293548" else "#E2E8F0"
         val inactiveText = Color.parseColor(if (dark) "#E2E8F0" else "#334155")
@@ -528,7 +577,7 @@ class MainActivity : AppCompatActivity() {
                 applyTintedRoundedSurface(
                     target = this,
                     fillHex = if (highlight) activeBlue else inactiveBg,
-                    strokeHex = if (highlight) activeBorder else inactiveBorder,
+                    strokeHex = if (highlight) activeBlue else inactiveBorder,
                     radiusDp = 12f,
                     strokeWidthDp = 1f
                 )
@@ -805,7 +854,6 @@ class MainActivity : AppCompatActivity() {
 
         val dark = isDarkThemeActive()
         val activeBlue = "#2563EB"
-        val activeBorder = "#2563EB"
         val inactiveBg = if (dark) "#162032" else "#F8FAFC"
         val inactiveBorder = if (dark) "#293548" else "#E2E8F0"
         val inactiveText = Color.parseColor(if (dark) "#E2E8F0" else "#334155")
@@ -841,7 +889,7 @@ class MainActivity : AppCompatActivity() {
             applyTintedRoundedSurface(
                 target = this,
                 fillHex = if (nightDimEnabled) activeBlue else inactiveBg,
-                strokeHex = if (nightDimEnabled) activeBorder else inactiveBorder,
+                strokeHex = if (nightDimEnabled) activeBlue else inactiveBorder,
                 radiusDp = 12f,
                 strokeWidthDp = 1f
             )
@@ -853,7 +901,7 @@ class MainActivity : AppCompatActivity() {
             applyTintedRoundedSurface(
                 target = this,
                 fillHex = if (is85) activeBlue else inactiveBg,
-                strokeHex = if (is85) activeBorder else inactiveBorder,
+                strokeHex = if (is85) activeBlue else inactiveBorder,
                 radiusDp = 12f,
                 strokeWidthDp = 1f
             )
@@ -1324,7 +1372,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun isBusyScanner(): Boolean =
-        isScanningMultiModules || modulesScanner.isScanningModules || busMutex.isLocked
+        isScanningMultiModules || (::modulesScanner.isInitialized && modulesScanner.isScanningModules) || busMutex.isLocked
 
     private fun invokeViewMethod(target: View?, methodName: String, vararg args: Any) {
         if (target == null) return
@@ -1453,7 +1501,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        installCrashHandlerAndCheckPrevious()
         super.onCreate(savedInstanceState)
+
+        if (renderSavedCrashIfPresent()) {
+            return
+        }
+
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
@@ -1630,6 +1684,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (!::prefs.isInitialized) return
         applyWindowBrightness(screenBrightnessPct)
         syncBrightnessSectionUi()
         syncVoltageCalibrationUi()
@@ -1641,6 +1696,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
+        if (!::prefs.isInitialized) return
         updateOilMileageFromTrip()
         saveOilMileagePrefs()
     }
@@ -1653,6 +1709,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateOilMileageFromTrip() {
+        if (!::tripController.isInitialized) return
         val currentTripKm = tripController.tripDistanceKm.coerceAtLeast(0.0)
         val prevTripKm = lastAccumulatedTripKmForOil
         if (prevTripKm == null) {
@@ -1942,7 +1999,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
+        if (::soundController.isInitialized &&
+            (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)
+        ) {
             val delta = if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) 5 else -5
             soundController.adjustVolumeBy(delta, allowUnmute = true)
             soundVolumePct = soundController.soundVolumePercent
@@ -2130,8 +2189,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        updateOilMileageFromTrip()
-        saveOilMileagePrefs()
+        if (::prefs.isInitialized) {
+            updateOilMileageFromTrip()
+            saveOilMileagePrefs()
+        }
         setKeepScreenOn(false)
         splashAnimator?.cancel()
         splashAnimator = null
@@ -2145,7 +2206,9 @@ class MainActivity : AppCompatActivity() {
         isConnected = false
         elmSessionStartMs = null
         closeSocketQuietly()
-        runCatching { soundController.release() }
+        if (::soundController.isInitialized) {
+            runCatching { soundController.release() }
+        }
         uiScope.cancel()
         super.onDestroy()
     }
@@ -3721,7 +3784,6 @@ class MainActivity : AppCompatActivity() {
         val dark = isDarkThemeActive()
         val enabled = soundController.soundsEnabled
         val activeBlue = "#2563EB"
-        val activeBorder = "#2563EB"
         val inactiveBg = if (dark) "#162032" else "#F8FAFC"
         val inactiveBorder = if (dark) "#293548" else "#E2E8F0"
         val inactiveText = Color.parseColor(if (dark) "#E2E8F0" else "#334155")
@@ -3734,7 +3796,7 @@ class MainActivity : AppCompatActivity() {
             applyTintedRoundedSurface(
                 target = this,
                 fillHex = if (!enabled) activeBlue else inactiveBg,
-                strokeHex = if (!enabled) activeBorder else inactiveBorder,
+                strokeHex = if (!enabled) activeBlue else inactiveBorder,
                 radiusDp = 12f,
                 strokeWidthDp = 1f
             )
@@ -3744,7 +3806,7 @@ class MainActivity : AppCompatActivity() {
             applyTintedRoundedSurface(
                 target = this,
                 fillHex = if (enabled) activeBlue else inactiveBg,
-                strokeHex = if (enabled) activeBorder else inactiveBorder,
+                strokeHex = if (enabled) activeBlue else inactiveBorder,
                 radiusDp = 12f,
                 strokeWidthDp = 1f
             )
@@ -3755,7 +3817,6 @@ class MainActivity : AppCompatActivity() {
     private fun updateThemeButtonsUi() {
         val dark = isDarkThemeActive()
         val activeBlue = "#2563EB"
-        val activeBorder = "#2563EB"
         val inactiveBg = if (dark) "#162032" else "#F8FAFC"
         val inactiveBorder = if (dark) "#293548" else "#E2E8F0"
         val inactiveText = Color.parseColor(if (dark) "#E2E8F0" else "#334155")
@@ -3778,7 +3839,7 @@ class MainActivity : AppCompatActivity() {
                 applyTintedRoundedSurface(
                     target = this,
                     fillHex = if (sel) activeBlue else inactiveBg,
-                    strokeHex = if (sel) activeBorder else inactiveBorder,
+                    strokeHex = if (sel) activeBlue else inactiveBorder,
                     radiusDp = 12f,
                     strokeWidthDp = 1f
                 )
@@ -3793,19 +3854,18 @@ class MainActivity : AppCompatActivity() {
         v<View>("layoutAllModulesTab")?.visibility = if (isAllModulesTabSelected) View.VISIBLE else View.GONE
 
         val activeBg = "#2563EB"
-        val activeBorder = "#2563EB"
         val inactiveBg = if (dark) "#162032" else "#F8FAFC"
         val inactiveBorder = if (dark) "#293548" else "#E2E8F0"
         val inactiveText = Color.parseColor(if (dark) "#E2E8F0" else "#334155")
 
         v<Button>("btnTabDtcSensors")?.apply {
             val sel = !isAllModulesTabSelected
-            applyTintedRoundedSurface(this, if (sel) activeBg else inactiveBg, if (sel) activeBorder else inactiveBorder, 12f)
+            applyTintedRoundedSurface(this, if (sel) activeBg else inactiveBg, if (sel) activeBg else inactiveBorder, 12f)
             setTextColor(if (sel) Color.WHITE else inactiveText)
         }
         v<Button>("btnTabAllModules")?.apply {
             val sel = isAllModulesTabSelected
-            applyTintedRoundedSurface(this, if (sel) activeBg else inactiveBg, if (sel) activeBorder else inactiveBorder, 12f)
+            applyTintedRoundedSurface(this, if (sel) activeBg else inactiveBg, if (sel) activeBg else inactiveBorder, 12f)
             setTextColor(if (sel) Color.WHITE else inactiveText)
         }
     }
@@ -3813,7 +3873,6 @@ class MainActivity : AppCompatActivity() {
     private fun updateChartChipStyles() {
         val dark = isDarkThemeActive()
         val activeBg = "#2563EB"
-        val activeBorder = "#2563EB"
         val inactiveBg = if (dark) "#162032" else "#F8FAFC"
         val inactiveBorder = if (dark) "#293548" else "#E2E8F0"
         val inactiveText = Color.parseColor(if (dark) "#E2E8F0" else "#334155")
@@ -3835,7 +3894,7 @@ class MainActivity : AppCompatActivity() {
                 applyTintedRoundedSurface(
                     target = this,
                     fillHex = if (selected) activeBg else inactiveBg,
-                    strokeHex = if (selected) activeBorder else inactiveBorder,
+                    strokeHex = if (selected) activeBg else inactiveBorder,
                     radiusDp = 12f
                 )
                 setTextColor(if (selected) Color.WHITE else inactiveText)
