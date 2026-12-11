@@ -11,27 +11,26 @@ class DpfDiscoveryScanner(
     private val sendRawCommand: (cmd: String, waitMs: Long) -> String
 ) {
 
-    fun buildCandidateBatches(): List<String> {
+    fun buildCandidateBatches(batchSize: Int = 1): List<String> {
+        val safeBatch = batchSize.coerceIn(1, 3)
         val ids = buildList {
-            // Sąsiedztwo DPF: 223273..223277 (sadza %, dystans, licznik wypaleń)
             for (v in 0x3260..0x329F) add("%04X".format(v))
-            // Sąsiedztwo EGT #1 (22303B) oraz przerwanych regeneracji (223047)
             for (v in 0x3030..0x3060) add("%04X".format(v))
-            // Obszar emisji / czujników
             for (v in 0x1140..0x1180) add("%04X".format(v))
         }.distinct()
 
-        return ids.chunked(3).map { chunk -> "22" + chunk.joinToString("") }
+        return ids.chunked(safeBatch).map { chunk -> "22" + chunk.joinToString("") }
     }
 
     suspend fun scan(
         stepDelayMs: Long = 60L,
+        batchSize: Int = 1,
         onProgress: ((current: Int, total: Int, hit: DpfDiscoveryHit?) -> Unit)? = null
     ): List<DpfDiscoveryHit> {
         sendRawCommand("AT SH 7E0", 250L)
         sendRawCommand("AT CRA 7E8", 250L)
 
-        val batches = buildCandidateBatches()
+        val batches = buildCandidateBatches(batchSize = batchSize)
         val hits = mutableListOf<DpfDiscoveryHit>()
 
         try {
