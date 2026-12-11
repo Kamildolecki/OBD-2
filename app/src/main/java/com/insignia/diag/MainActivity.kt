@@ -460,6 +460,7 @@ class MainActivity : AppCompatActivity() {
             onFuel100Sample = { sample -> pushChartSample(ChartMetric.FUEL_100, sample) },
             onFuelHourSample = { sample -> pushChartSample(ChartMetric.FUEL_HOUR, sample) },
             isDarkTheme = { isDarkThemeActive() },
+            currentCoolantProvider = { lastCoolantC },
             onLog = { appendLog(it) }
         ).apply {
             dieselMafFuelFactor = this@MainActivity.dieselMafFuelFactor
@@ -501,34 +502,7 @@ class MainActivity : AppCompatActivity() {
             initAndAttach()
         }
 
-        val mainTileNames = listOf(
-            "cardTurbo",
-            "cardVoltage",
-            "cardFuelTank",
-            "cardIntakeTemp",
-            "cardCoolant",
-            "cardOilTemp"
-        )
-        launcherTilesHelper = DiagLauncherTilesHelper(
-            context = this,
-            prefs = prefs,
-            prefsOrderKey = PREF_MAIN_TILES_ORDER,
-            prefsHiddenKey = PREF_MAIN_TILES_HIDDEN,
-            tileResNames = mainTileNames,
-            isDarkTheme = { isDarkThemeActive() },
-            onLayoutUpdated = {
-                normalizeMainTilesGrid()
-                applyThemeAdaptiveTextAndFrames(isDarkThemeActive())
-            },
-            onLog = { appendLog(it) }
-        ).apply {
-            val anchorParent = v<View>("cardTurbo")?.parent as? ViewGroup ?: binding.mainContentContainer
-            attach(
-                hostContainer = anchorParent,
-                insertToolbarBefore = v<View>("cardTurbo"),
-                resolveView = { resName -> v<View>(resName) }
-            )
-        }
+        // Unified tile management is handled by DiagTileEditor (custom_main_tiles_v2).
 
         val queueTasks = mutableListOf(
             DiagObdQueue.ObdTask("rpm", "010C", 120L, DiagObdQueue.Priority.HIGH, 1),
@@ -1399,24 +1373,13 @@ class MainActivity : AppCompatActivity() {
         }
 
         v<View>("cardTurbo")?.setOnClickListener {
-            if (launcherTilesHelper?.shouldConsumeClick("cardTurbo") == true) return@setOnClickListener
             openEngineHealthDialog()
         }
-        v<View>("cardVoltage")?.setOnClickListener {
-            if (launcherTilesHelper?.shouldConsumeClick("cardVoltage") == true) return@setOnClickListener
-        }
-        v<View>("cardFuelTank")?.setOnClickListener {
-            if (launcherTilesHelper?.shouldConsumeClick("cardFuelTank") == true) return@setOnClickListener
-        }
-        v<View>("cardIntakeTemp")?.setOnClickListener {
-            if (launcherTilesHelper?.shouldConsumeClick("cardIntakeTemp") == true) return@setOnClickListener
-        }
-        v<View>("cardCoolant")?.setOnClickListener {
-            if (launcherTilesHelper?.shouldConsumeClick("cardCoolant") == true) return@setOnClickListener
-        }
-        v<View>("cardOilTemp")?.setOnClickListener {
-            if (launcherTilesHelper?.shouldConsumeClick("cardOilTemp") == true) return@setOnClickListener
-        }
+        v<View>("cardVoltage")?.setOnClickListener { }
+        v<View>("cardFuelTank")?.setOnClickListener { }
+        v<View>("cardIntakeTemp")?.setOnClickListener { }
+        v<View>("cardCoolant")?.setOnClickListener { }
+        v<View>("cardOilTemp")?.setOnClickListener { }
 
         v<View>("tvRailPressure")?.setOnClickListener { openEngineHealthDialog() }
         v<View>("tvEgrAndIat")?.setOnClickListener { openEngineHealthDialog() }
@@ -2840,7 +2803,6 @@ class MainActivity : AppCompatActivity() {
         }
 
         normalizeMainTilesGrid()
-        launcherTilesHelper?.refreshTheme()
         updateThemeButtonsUi()
         updateSoundControlsUi()
         updateDiagnosticsSubTabUi()
