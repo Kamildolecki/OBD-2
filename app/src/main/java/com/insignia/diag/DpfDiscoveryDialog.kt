@@ -17,9 +17,11 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -254,7 +256,7 @@ object DpfDiscoveryDialog {
         val cmd = command.trim().uppercase(Locale.US)
         val payload = extractDataPayloadBytes(cmd, raw)
         return when (cmd) {
-            "223275" -> payload.lastOrNull()?.let { "sadza=${it}%" } ?: ""
+            "223275" -> payload.lastOrNull()?.let { "sadza=${it.coerceIn(0, 100)}%" } ?: ""
             "223276" -> if (payload.size >= 3) {
                 val u24 = ((payload[0] and 0xFF) shl 16) or ((payload[1] and 0xFF) shl 8) or (payload[2] and 0xFF)
                 "od wymiany=${u24} km"
@@ -264,11 +266,16 @@ object DpfDiscoveryDialog {
                 "od wypalania=${u24} km"
             } else ""
             "22303B" -> if (payload.size >= 2) {
-                val rawTemp = (((payload[0] and 0xFF) shl 8) or (payload[1] and 0xFF)) * 0.1
-                "EGT=${"%.1f".format(Locale.US, rawTemp)} °C"
+                val u16 = ((payload[0] and 0xFF) shl 8) or (payload[1] and 0xFF)
+                val tempC = when {
+                    u16 > 1500 -> u16 * 0.1 - 40.0
+                    u16 > 950 -> u16 * 0.1
+                    else -> u16.toDouble()
+                }
+                "EGT=${"%.1f".format(Locale.US, tempC)} °C"
             } else ""
             "223047" -> if (payload.size >= 2) {
-                val cnt = (((payload[0] and 0xFF) shl 8) or (payload[1] and 0xFF))
+                val cnt = ((payload[0] and 0xFF) shl 8) or (payload[1] and 0xFF)
                 "przerwane=$cnt"
             } else ""
             "017A" -> if (payload.size >= 3) {
@@ -655,34 +662,42 @@ object DpfDiscoveryDialog {
             btnStartStop.text = "⏹ Stop"
             tvHits.text = "Skanowanie (${selectedProfile.shortLabel}) w toku..."
 
-            scanJob = scope.launch {
+            scanJob = scope.launch(Dispatchers.IO) {
                 val total = queueItems.size
-                progressBar.max = total.coerceAtLeast(1)
-                progressBar.progress = 0
+                withContext(Dispatchers.Main) {
+                    progressBar.max = total.coerceAtLeast(1)
+                    progressBar.progress = 0
+                }
 
                 try {
                     val found = scanner.scan(selectedProfile, stepDelayMs = 55L) { current, totalCount, hit ->
-                        progressBar.max = totalCount.coerceAtLeast(1)
-                        progressBar.progress = current
-                        if (hit != null) {
-                            hits.add(hit)
-                            tvHits.text = hits.joinToString("\n") { formatHitLine(it) }
+                        withContext(Dispatchers.Main) {
+                            progressBar.max = totalCount.coerceAtLeast(1)
+                            progressBar.progress = current
+                            if (hit != null) {
+                                hits.add(hit)
+                                tvHits.text = hits.joinToString("\n") { formatHitLine(it) }
+                            }
+                            tvProgress.text = "Postęp: $current / $totalCount komend · Trafienia: ${hits.size}"
                         }
-                        tvProgress.text = "Postęp: $current / $totalCount komend · Trafienia: ${hits.size}"
                     }
 
-                    btnStartStop.text = "▶ Start skan"
-                    if (found.isNotEmpty()) {
-                        val txtFile = saveTxtToFile()
-                        val csvFile = saveCsvToFile()
-                        tvStatus.text = "Gotowe (${found.size} trafień) · TXT + CSV w „${DiagPublicStorageHelper.DPF_SCANNER_FOLDER_NAME}”"
-                        onLog("Skaner A20DTH zakończony: ${found.size} trafień, zapisano ${txtFile.name} oraz ${csvFile.name}.")
-                    } else {
-                        tvStatus.text = "Zakończono: brak odpowiedzi z ECU (0 trafień)"
-                        onLog("Skaner A20DTH zakończony: 0 trafień.")
+                    withContext(Dispatchers.Main) {
+                        btnStartStop.text = "▶ Start skan"
+                        if (found.isNotEmpty()) {
+                            val txtFile = saveTxtToFile()
+                            val csvFile = saveCsvToFile()
+                            tvStatus.text = "Gotowe (${found.size} trafień) · TXT + CSV w „${DiagPublicStorageHelper.DPF_SCANNER_FOLDER_NAME}”"
+                            onLog("Skaner A20DTH zakończony: ${found.size} trafień, zapisano ${txtFile.name} oraz ${csvFile.name}.")
+                        } else {
+                            tvStatus.text = "Zakończono: brak odpowiedzi z ECU (0 trafień)"
+                            onLog("Skaner A20DTH zakończony: 0 trafień.")
+                        }
                     }
                 } finally {
-                    btnStartStop.text = "▶ Start skan"
+                    withContext(Dispatchers.Main) {
+                        btnStartStop.text = "▶ Start skan"
+                    }
                 }
             }
         }
