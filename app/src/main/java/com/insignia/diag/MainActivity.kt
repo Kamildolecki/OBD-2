@@ -208,6 +208,7 @@ class MainActivity : AppCompatActivity() {
     private var nightDimEnabled: Boolean = false
     private var previousBrightnessBeforeNight: Int = 80
     private var isBrightnessGroupExpanded: Boolean = false
+    private var isElmInterfaceGroupExpanded: Boolean = false
 
     private var oilDistanceKm: Double = 0.0
     private var oilIntervalKm: Int = 30000
@@ -268,9 +269,17 @@ class MainActivity : AppCompatActivity() {
     )
 
     @Volatile private var lastElmRttMs: Long? = null
+    @Volatile private var maxElmRttMs: Long? = null
     @Volatile private var lastElmUpdateMs: Long? = null
+    @Volatile private var elmSessionStartMs: Long? = null
     @Volatile private var elmOkCount: Int = 0
     @Volatile private var elmErrCount: Int = 0
+    @Volatile private var elmTimeoutCount: Int = 0
+    @Volatile private var elmReconnectCount: Int = 0
+    @Volatile private var elmFirmwareInfo: String? = null
+    @Volatile private var elmProtocolInfo: String? = null
+    private val elmRttHistory = ArrayDeque<Long>(60)
+
     @Volatile private var detectedDtcCodes: List<String> = emptyList()
     @Volatile private var activeModulesCount: Int = 0
     @Volatile private var multiModuleScanReport: List<String> = emptyList()
@@ -287,6 +296,31 @@ class MainActivity : AppCompatActivity() {
     private var lastAlertOilMs: Long = 0L
     private var lastAlertEgtMs: Long = 0L
     private var lastAlertVoltMs: Long = 0L
+
+    private fun recordElmRttSample(rttMs: Long) {
+        val safeRtt = rttMs.coerceAtLeast(1L)
+        lastElmRttMs = safeRtt
+        maxElmRttMs = maxOf(maxElmRttMs ?: safeRtt, safeRtt)
+        synchronized(elmRttHistory) {
+            if (elmRttHistory.size >= 60) {
+                elmRttHistory.removeFirst()
+            }
+            elmRttHistory.addLast(safeRtt)
+        }
+    }
+
+    private fun getAverageElmRttMs(): Long? {
+        synchronized(elmRttHistory) {
+            if (elmRttHistory.isEmpty()) return null
+            return elmRttHistory.average().toLong()
+        }
+    }
+
+    private fun getElmStabilityPercent(): Double? {
+        val total = elmOkCount + elmErrCount
+        if (total <= 0) return null
+        return (elmOkCount.toDouble() / total.toDouble()) * 100.0
+    }
 
     private fun roundTenths(value: Double): Double {
         return (value * 10.0).roundToInt() / 10.0
@@ -328,6 +362,7 @@ class MainActivity : AppCompatActivity() {
         if (volt != null) {
             pushChartSample(ChartMetric.VOLTAGE, volt.toFloat())
         }
+        syncElmInterfaceSectionUi()
         notifierAndExport.updateLiveConnectionNotification(
             connected = isConnected,
             deviceLabel = selectedDeviceName ?: selectedDeviceAddress ?: "ELM327",
@@ -556,6 +591,7 @@ class MainActivity : AppCompatActivity() {
         if (settingsPanel.findViewWithTag<View>("brightness_settings_block") != null) {
             syncBrightnessSectionUi()
             ensureVoltageCalibrationInSettings()
+            ensureElmInterfaceSectionInSettings()
             return
         }
 
@@ -759,6 +795,7 @@ class MainActivity : AppCompatActivity() {
         applyWindowBrightness(screenBrightnessPct)
         syncBrightnessSectionUi()
         ensureVoltageCalibrationInSettings()
+        ensureElmInterfaceSectionInSettings()
     }
 
     private fun syncBrightnessSectionUi(updateSliderProgress: Boolean = true) {
@@ -816,6 +853,360 @@ class MainActivity : AppCompatActivity() {
                 progress = (screenBrightnessPct - 5).coerceIn(0, 95)
             }
             styleBrightGreenSeekBar(this, dark)
+        }
+    }
+
+    private fun ensureElmInterfaceSectionInSettings() {
+        val settingsPanel = v<ViewGroup>("layoutSettingsPanel") ?: return
+        if (settingsPanel.findViewWithTag<View>("elm_interface_block") != null) {
+            syncElmInterfaceSectionUi()
+            return
+        }
+
+        val density = resources.displayMetrics.density
+        fun dp(v: Float): Int = (v * density).toInt()
+
+        val block = LinearLayout(this).apply {
+            tag = "elm_interface_block"
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(10f)
+            }
+        }
+
+        val headerBar = LinearLayout(this).apply {
+            tag = "elm_header_bar"
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            isClickable = true
+            isFocusable = true
+            setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+
+        val titleCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+
+        val tvTitle = TextView(this).apply {
+            tag = "elm_header_title"
+            text = "🔌 INTERFEJS ELM327"
+            textSize = 13.5f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        }
+
+        val tvSummary = TextView(this).apply {
+            tag = "elm_header_summary"
+            textSize = 12f
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(2f)
+            }
+        }
+
+        val tvArrow = TextView(this).apply {
+            tag = "elm_header_arrow"
+            text = if (isElmInterfaceGroupExpanded) "▲" else "▼"
+            textSize = 13f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        }
+
+        titleCol.addView(tvTitle)
+        titleCol.addView(tvSummary)
+        headerBar.addView(titleCol)
+        headerBar.addView(tvArrow)
+
+        val contentBox = LinearLayout(this).apply {
+            tag = "elm_content_box"
+            orientation = LinearLayout.VERTICAL
+            visibility = if (isElmInterfaceGroupExpanded) View.VISIBLE else View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(8f)
+            }
+        }
+
+        val metricsCard = LinearLayout(this).apply {
+            tag = "elm_metrics_card"
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+
+        val tvSignalLine = TextView(this).apply {
+            tag = "elm_metric_signal"
+            textSize = 12.5f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        }
+
+        val tvLatencyLine = TextView(this).apply {
+            tag = "elm_metric_latency"
+            textSize = 12f
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(4f)
+            }
+        }
+
+        val tvStabilityLine = TextView(this).apply {
+            tag = "elm_metric_stability"
+            textSize = 12f
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(4f)
+            }
+        }
+
+        val tvAdapterLine = TextView(this).apply {
+            tag = "elm_metric_adapter"
+            textSize = 12f
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(4f)
+            }
+        }
+
+        metricsCard.addView(tvSignalLine)
+        metricsCard.addView(tvLatencyLine)
+        metricsCard.addView(tvStabilityLine)
+        metricsCard.addView(tvAdapterLine)
+
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            weightSum = 2f
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(8f)
+            }
+        }
+
+        val btnTestLatency = Button(this).apply {
+            tag = "btn_elm_test_rtt"
+            text = "⚡ TEST RTT (010C)"
+            textSize = 11.5f
+            isAllCaps = true
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            minHeight = dp(42f)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                rightMargin = dp(4f)
+            }
+            setOnClickListener {
+                if (!isConnected) {
+                    appendLog("Brak połączenia ELM327 do testu RTT.")
+                    return@setOnClickListener
+                }
+                uiScope.launch {
+                    busMutex.withLock {
+                        val t0 = SystemClock.elapsedRealtime()
+                        val resp = withContext(Dispatchers.IO) {
+                            ensureEngineHeaderActive()
+                            sendCommandAndRead("010C", 250L, flushBefore = true)
+                        }
+                        val rtt = (SystemClock.elapsedRealtime() - t0).coerceAtLeast(1L)
+                        recordElmRttSample(rtt)
+                        syncElmInterfaceSectionUi()
+                        appendLog("Test RTT (010C): ${rtt} ms | Odpowiedź: $resp")
+                    }
+                }
+            }
+        }
+
+        val btnReinit = Button(this).apply {
+            tag = "btn_elm_reinit"
+            text = "🔄 REINICJALIZACJA"
+            textSize = 11.5f
+            isAllCaps = true
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            minHeight = dp(42f)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                leftMargin = dp(4f)
+            }
+            setOnClickListener {
+                if (!isConnected) {
+                    appendLog("Brak połączenia ELM327 do reinicjalizacji.")
+                    return@setOnClickListener
+                }
+                uiScope.launch {
+                    busMutex.withLock {
+                        withContext(Dispatchers.IO) {
+                            initElm327Sequence()
+                        }
+                        syncElmInterfaceSectionUi()
+                        appendLog("Wykonano ponowną inicjalizację ELM327.")
+                    }
+                }
+            }
+        }
+
+        val btnResetCounters = Button(this).apply {
+            tag = "btn_elm_reset_stats"
+            text = "🧹 ZERUJ STATYSTYKI ŁĄCZA"
+            textSize = 11.5f
+            isAllCaps = true
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            minHeight = dp(40f)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(6f)
+            }
+            setOnClickListener {
+                elmOkCount = 0
+                elmErrCount = 0
+                elmTimeoutCount = 0
+                elmReconnectCount = 0
+                lastElmRttMs = null
+                maxElmRttMs = null
+                synchronized(elmRttHistory) { elmRttHistory.clear() }
+                elmSessionStartMs = if (isConnected) SystemClock.elapsedRealtime() else null
+                syncElmInterfaceSectionUi()
+                appendLog("Wyzerowano liczniki diagnostyczne interfejsu ELM327.")
+            }
+        }
+
+        headerBar.setOnClickListener {
+            isElmInterfaceGroupExpanded = !isElmInterfaceGroupExpanded
+            tvArrow.text = if (isElmInterfaceGroupExpanded) "▲" else "▼"
+            DiagUiHelpers.setPanelVisibilityAnimated(contentBox, isElmInterfaceGroupExpanded)
+            if (isElmInterfaceGroupExpanded) {
+                syncElmInterfaceSectionUi()
+            }
+        }
+
+        btnRow.addView(btnTestLatency)
+        btnRow.addView(btnReinit)
+        contentBox.addView(metricsCard)
+        contentBox.addView(btnRow)
+        contentBox.addView(btnResetCounters)
+
+        block.addView(headerBar)
+        block.addView(contentBox)
+        settingsPanel.addView(block)
+
+        syncElmInterfaceSectionUi()
+    }
+
+    private fun syncElmInterfaceSectionUi() {
+        val block = v<ViewGroup>("layoutSettingsPanel")
+            ?.findViewWithTag<LinearLayout>("elm_interface_block") ?: return
+
+        val dark = isDarkThemeActive()
+        val headerBar = block.findViewWithTag<LinearLayout>("elm_header_bar")
+        styleBlueSettingsTab(headerBar, dark)
+
+        val totalSamples = elmOkCount + elmErrCount
+        val stabilityPct = getElmStabilityPercent()
+        val avgRtt = getAverageElmRttMs()
+
+        val rttPart = lastElmRttMs?.let { "$it ms" } ?: "— ms"
+        val stabilityPart = if (stabilityPct != null && totalSamples > 0) {
+            "${"%.1f".format(Locale.getDefault(), stabilityPct).replace('.', ',')}% ($elmOkCount/$totalSamples)"
+        } else {
+            "— (0/0)"
+        }
+
+        block.findViewWithTag<TextView>("elm_header_summary")?.apply {
+            text = "RTT: $rttPart · Stabilność: $stabilityPart"
+        }
+        block.findViewWithTag<TextView>("elm_header_arrow")?.text =
+            if (isElmInterfaceGroupExpanded) "▲" else "▼"
+
+        val metricsCard = block.findViewWithTag<LinearLayout>("elm_metrics_card")
+        applyTintedRoundedSurface(
+            target = metricsCard,
+            fillHex = if (dark) "#0F172A" else "#F8FAFC",
+            strokeHex = if (dark) "#334155" else "#CBD5E1",
+            radiusDp = 12f,
+            strokeWidthDp = 1f
+        )
+
+        val primaryText = Color.parseColor(if (dark) "#F8FAFC" else "#0F172A")
+        val secondaryText = Color.parseColor(if (dark) "#CBD5E1" else "#334155")
+        val inactiveBg = if (dark) "#1A2438" else "#F1F5F9"
+        val inactiveBorder = if (dark) "#2E3E5C" else "#CBD5E1"
+        val inactiveText = Color.parseColor(if (dark) "#CBD5E1" else "#374151")
+
+        val qualityLabel = when {
+            !isConnected -> "Rozłączono"
+            stabilityPct == null -> "Oczekiwanie na próbki..."
+            stabilityPct >= 98.0 && (avgRtt ?: 0L) <= 180L -> "Bardzo dobra"
+            stabilityPct >= 90.0 && (avgRtt ?: 0L) <= 350L -> "Dobra"
+            else -> "Obniżona (sprawdź zasięg / bus)"
+        }
+
+        val sessionSec = if (isConnected && elmSessionStartMs != null) {
+            ((SystemClock.elapsedRealtime() - elmSessionStartMs!!) / 1000L).coerceAtLeast(0L)
+        } else {
+            0L
+        }
+        val sessionText = if (isConnected && elmSessionStartMs != null) {
+            notifierAndExport.formatTripDuration(sessionSec)
+        } else {
+            "—"
+        }
+
+        val voltText = lastVoltageV?.let {
+            "${"%.1f".format(Locale.US, it).replace('.', ',')} V"
+        } ?: "— V"
+
+        block.findViewWithTag<TextView>("elm_metric_signal")?.apply {
+            text = "📶 Jakość łącza: $qualityLabel · Zasilanie: $voltText"
+            setTextColor(primaryText)
+        }
+
+        block.findViewWithTag<TextView>("elm_metric_latency")?.apply {
+            val avgStr = avgRtt?.let { "$it ms" } ?: "— ms"
+            val maxStr = maxElmRttMs?.let { "$it ms" } ?: "— ms"
+            text = "⏱️ Opóźnienie: teraz $rttPart · śr. $avgStr · max $maxStr · interwał ${pollIntervalMs} ms"
+            setTextColor(secondaryText)
+        }
+
+        block.findViewWithTag<TextView>("elm_metric_stability")?.apply {
+            text = "🛡️ Pakiety OK: $elmOkCount · Błędy: $elmErrCount · Timeouty: $elmTimeoutCount · Reconnecty: $elmReconnectCount · Sesja: $sessionText"
+            setTextColor(secondaryText)
+        }
+
+        block.findViewWithTag<TextView>("elm_metric_adapter")?.apply {
+            val dev = selectedDeviceName ?: selectedDeviceAddress ?: "brak"
+            val fw = elmFirmwareInfo ?: "—"
+            val proto = elmProtocolInfo ?: "ISO 15765-4 CAN (500 kbps)"
+            text = "🔧 Adapter: $dev · FW: $fw · Protokół: $proto"
+            setTextColor(secondaryText)
+        }
+
+        listOf("btn_elm_test_rtt", "btn_elm_reinit", "btn_elm_reset_stats").forEach { tagName ->
+            block.findViewWithTag<Button>(tagName)?.apply {
+                applyTintedRoundedSurface(
+                    target = this,
+                    fillHex = inactiveBg,
+                    strokeHex = inactiveBorder,
+                    radiusDp = 10f
+                )
+                setTextColor(inactiveText)
+            }
         }
     }
 
@@ -942,6 +1333,9 @@ class MainActivity : AppCompatActivity() {
                 val elapsedSec = ((SystemClock.elapsedRealtime() - dpfRegenStartMs!!) / 1000L).coerceAtLeast(0L)
                 v<TextView>("tvRegenStatus")?.text =
                     "🔥 Aktywna (${notifierAndExport.formatTripDuration(elapsedSec)})"
+            }
+            if (isSettingsExpanded && isElmInterfaceGroupExpanded) {
+                syncElmInterfaceSectionUi()
             }
             clockHandler.postDelayed(this, 1000L)
         }
@@ -1121,6 +1515,7 @@ class MainActivity : AppCompatActivity() {
         applyWindowBrightness(screenBrightnessPct)
         syncBrightnessSectionUi()
         syncVoltageCalibrationUi()
+        syncElmInterfaceSectionUi()
         if (themeMode == ThemeMode.AUTO) {
             applyThemeNow()
         }
@@ -1629,6 +2024,7 @@ class MainActivity : AppCompatActivity() {
         reconnectJob?.cancel()
         manualDisconnect = true
         isConnected = false
+        elmSessionStartMs = null
         closeSocketQuietly()
         soundController.release()
         uiScope.cancel()
@@ -1736,6 +2132,7 @@ class MainActivity : AppCompatActivity() {
         saveOilMileagePrefs()
         manualDisconnect = true
         isConnected = false
+        elmSessionStartMs = null
         reconnectJob?.cancel()
         pollJob?.cancel()
         fastGaugeJob?.cancel()
@@ -1743,6 +2140,7 @@ class MainActivity : AppCompatActivity() {
         lastAccumulatedTripKmForOil = 0.0
         closeSocketQuietly()
         updateConnectionUi(connected = false, statusLabel = "Rozłączono")
+        syncElmInterfaceSectionUi()
         soundController.play(SoundEvent.BT_DISCONNECTED)
         appendLog("Rozłączono z ELM327.")
         autoSaveLogsIfNeeded("rozłączenie ręczne")
@@ -1923,6 +2321,10 @@ class MainActivity : AppCompatActivity() {
             v<TextView>("btnToggleSettings")?.text =
                 if (isSettingsExpanded) "⚙️ Ustawienia ▲" else "⚙️ Ustawienia ▼"
             ensureBrightnessSectionInSettings()
+            ensureElmInterfaceSectionInSettings()
+            if (isSettingsExpanded) {
+                syncElmInterfaceSectionUi()
+            }
             v<View>("layoutSettingsPanel")?.let {
                 DiagUiHelpers.setPanelVisibilityAnimated(it, isSettingsExpanded)
             }
@@ -2212,6 +2614,7 @@ class MainActivity : AppCompatActivity() {
                 override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                     pollIntervalMs = (120L + progress).coerceIn(120L, 2000L)
                     v<TextView>("tvPollIntervalValue")?.text = "${pollIntervalMs} ms"
+                    syncElmInterfaceSectionUi()
                 }
 
                 override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
@@ -2334,6 +2737,7 @@ class MainActivity : AppCompatActivity() {
 
         ensureBrightnessSectionInSettings()
         ensureVoltageCalibrationInSettings()
+        ensureElmInterfaceSectionInSettings()
     }
 
     private suspend fun scanInsigniaModulesMultiProtocol() {
@@ -3396,7 +3800,9 @@ class MainActivity : AppCompatActivity() {
         }
         ensureBrightnessSectionInSettings()
         ensureVoltageCalibrationInSettings()
+        ensureElmInterfaceSectionInSettings()
         syncVoltageCalibrationUi()
+        syncElmInterfaceSectionUi()
 
         v<SeekBar>("seekPollInterval")?.let { DiagUiHelpers.styleModernSeekBar(it, accent, dark) }
         v<SeekBar>("seekMafFactor")?.let { DiagUiHelpers.styleModernSeekBar(it, accent, dark) }
@@ -3477,6 +3883,7 @@ class MainActivity : AppCompatActivity() {
                 selectedDeviceName = chosen.name ?: "ELM327"
                 savePreferences()
                 updateSelectedDeviceLabel()
+                syncElmInterfaceSectionUi()
                 updateConnectionUi(
                     connected = isConnected,
                     statusLabel = if (isConnected) "Połączono" else "Wybrano ${chosen.name ?: chosen.address}"
@@ -3526,10 +3933,12 @@ class MainActivity : AppCompatActivity() {
                         }
 
                         isConnected = true
+                        elmSessionStartMs = SystemClock.elapsedRealtime()
                         initElm327Sequence()
 
                         withContext(Dispatchers.Main) {
                             updateConnectionUi(connected = true, statusLabel = "Połączono")
+                            syncElmInterfaceSectionUi()
                             soundController.play(SoundEvent.BT_CONNECTED)
                             appendLog("Połączono z ELM327 [$address].")
                         }
@@ -3538,8 +3947,10 @@ class MainActivity : AppCompatActivity() {
                     } catch (e: Exception) {
                         closeSocketQuietly()
                         isConnected = false
+                        elmSessionStartMs = null
                         withContext(Dispatchers.Main) {
                             updateConnectionUi(connected = false, statusLabel = "Błąd połączenia")
+                            syncElmInterfaceSectionUi()
                             appendLog("Nie udało się połączyć: ${e.message ?: e.javaClass.simpleName}")
                         }
                         scheduleAutoReconnectIfNeeded()
@@ -3554,6 +3965,11 @@ class MainActivity : AppCompatActivity() {
         Thread.sleep(100L)
         uiScope.launch(Dispatchers.Main) {
             appendLog("AT INIT AT Z -> ${formatFullRawBytes(resetResp)}")
+        }
+
+        val fwResp = sendCommandAndRead("AT I", 140L, flushBefore = false)
+        elmFirmwareInfo = fwResp.lines().firstOrNull()?.trim()?.takeIf {
+            it.isNotEmpty() && !it.equals("NO DATA", ignoreCase = true)
         }
 
         val baseCmds = listOf(
@@ -3592,6 +4008,11 @@ class MainActivity : AppCompatActivity() {
             uiScope.launch(Dispatchers.Main) {
                 appendLog("AT FALLBACK AT SP 0 -> $fallbackResp | SH -> $headerResp | CRA -> $craResp | 010C -> $probeResp")
             }
+        }
+
+        val dpResp = sendCommandAndRead("AT DP", 140L, flushBefore = false)
+        elmProtocolInfo = dpResp.lines().firstOrNull()?.trim()?.takeIf {
+            it.isNotEmpty() && !it.equals("NO DATA", ignoreCase = true)
         }
     }
 
@@ -3735,7 +4156,7 @@ class MainActivity : AppCompatActivity() {
     private suspend fun pollLiveTelemetryOnce() {
         ensureEngineHeaderActive()
         val rtt = obdQueue.executeCycle()
-        lastElmRttMs = rtt
+        recordElmRttSample(rtt)
         lastElmUpdateMs = SystemClock.elapsedRealtime()
 
         val rpm = parsePid010CRpm(obdQueue.responseFor("rpm")) ?: lastRpm
@@ -3902,6 +4323,7 @@ class MainActivity : AppCompatActivity() {
             )
             didLogLines.forEach { appendLog(it) }
             syncVoltageCalibrationUi()
+            syncElmInterfaceSectionUi()
             applyTelemetryToUi(
                 rpm = rpm,
                 speedKmh = speed,
@@ -4587,15 +5009,21 @@ class MainActivity : AppCompatActivity() {
                     .ifEmpty { "NO DATA" }
 
                 val isTruncatedEd = cleaned.trim().equals("ED", ignoreCase = true)
+                val isTimedOut = !sawPrompt && cleaned == "NO DATA"
 
                 if (cleaned.contains("STOPPED", ignoreCase = true) || isTruncatedEd) {
                     drainInputBuffer(inp, settleMs = 80L)
                 }
 
+                if (isTimedOut) {
+                    elmTimeoutCount++
+                }
+
                 if (cleaned.contains("ERROR", true) ||
                     cleaned.contains("UNABLE", true) ||
                     cleaned.contains("STOPPED", true) ||
-                    isTruncatedEd
+                    isTruncatedEd ||
+                    isTimedOut
                 ) {
                     elmErrCount++
                 } else {
@@ -4605,6 +5033,7 @@ class MainActivity : AppCompatActivity() {
             } catch (e: IOException) {
                 elmErrCount++
                 isConnected = false
+                elmSessionStartMs = null
                 ioFailure = true
                 ioErrMsg = e.message ?: "BT"
                 "IO_ERROR: $ioErrMsg"
@@ -4612,8 +5041,10 @@ class MainActivity : AppCompatActivity() {
         }
 
         if (ioFailure && !manualDisconnect) {
+            elmReconnectCount++
             uiScope.launch(Dispatchers.Main) {
                 updateConnectionUi(connected = false, statusLabel = "Utracono połączenie")
+                syncElmInterfaceSectionUi()
                 scheduleAutoReconnectIfNeeded()
             }
         }
