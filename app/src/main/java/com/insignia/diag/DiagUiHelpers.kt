@@ -81,12 +81,13 @@ internal object DiagUiHelpers {
     }
 
     fun setPanelVisibilityAnimated(view: View, show: Boolean) {
+        val density = view.resources.displayMetrics.density
         view.animate().cancel()
         if (show) {
             if (view.visibility != View.VISIBLE) {
                 view.visibility = View.VISIBLE
                 view.alpha = 0f
-                view.translationY = -12f
+                view.translationY = -12f * density
                 view.animate()
                     .alpha(1f)
                     .translationY(0f)
@@ -101,7 +102,7 @@ internal object DiagUiHelpers {
             if (view.visibility == View.VISIBLE) {
                 view.animate()
                     .alpha(0f)
-                    .translationY(-8f)
+                    .translationY(-8f * density)
                     .setDuration(160L)
                     .setInterpolator(DecelerateInterpolator())
                     .withEndAction {
