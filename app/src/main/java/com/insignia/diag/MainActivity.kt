@@ -27,6 +27,7 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import android.view.WindowManager
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.widget.Button
@@ -703,8 +704,27 @@ class MainActivity : AppCompatActivity() {
         val iconResId = resources.getIdentifier("ic_insignia_app_icon", "drawable", packageName)
         if (iconResId == 0) return
 
+        val dark = isDarkThemeActive()
+        val density = resources.displayMetrics.density
+        val radiusPx = 20f * density
+        val borderColor = Color.parseColor(if (dark) "#293548" else "#CBD5E1")
+        val badgeBg = Color.parseColor(if (dark) "#131D2E" else "#FFFFFF")
+        val padPx = (4f * density).toInt()
+
         listOf("ivSplashIcon", "imgSplashLogo", "ivAppIcon").forEach { viewName ->
-            v<ImageView>(viewName)?.setImageResource(iconResId)
+            v<ImageView>(viewName)?.apply {
+                setImageResource(iconResId)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                setPadding(padPx, padPx, padPx, padPx)
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = radiusPx
+                    setColor(badgeBg)
+                    setStroke((1.5f * density).toInt().coerceAtLeast(1), borderColor)
+                }
+                clipToOutline = true
+                outlineProvider = ViewOutlineProvider.BACKGROUND
+            }
         }
     }
 
@@ -863,19 +883,29 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun styleSplashOverlayTileLook(splashOverlay: ViewGroup, dark: Boolean) {
-        val cardHex = if (dark) "#111827" else "#FFFFFF"
+        val overlayBgColor = Color.parseColor(if (dark) "#0B1220" else "#F1F5F9")
+        val cardHex = if (dark) "#131D2E" else "#FFFFFF"
         val borderHex = if (dark) "#293548" else "#E2E8F0"
-        val textPrimary = Color.parseColor(if (dark) "#F9FAFB" else "#0F172A")
-        val textSecondary = Color.parseColor(if (dark) "#94A3B8" else "#64748B")
+        val textPrimary = Color.parseColor(if (dark) "#F8FAFC" else "#0F172A")
+        val textSecondary = Color.parseColor(if (dark) "#94A3B8" else "#475569")
+        val statusColor = Color.parseColor(if (dark) "#CBD5E1" else "#334155")
         val accentColor = Color.parseColor(if (dark) "#38BDF8" else "#2563EB")
+
+        splashOverlay.setBackgroundColor(overlayBgColor)
+        applyCustomAppIconToSplash()
 
         v<View>("cardSplashBox")?.let { box ->
             styleCardCleanReference(box, cardHex, borderHex, radiusDp = 16f)
         }
         v<TextView>("tvSplashTitle")?.setTextColor(textPrimary)
         v<TextView>("tvSplashSubtitle")?.setTextColor(textSecondary)
-        v<TextView>("tvSplashStatus")?.setTextColor(textSecondary)
+        v<TextView>("tvSplashStatus")?.setTextColor(statusColor)
         v<TextView>("tvSplashPercent")?.setTextColor(accentColor)
+
+        v<View>("splashGreenBar")?.let { greenBar ->
+            invokeViewMethod(greenBar, "setDarkMode", dark)
+            greenBar.invalidate()
+        }
 
         splashProgressBar?.let { bar ->
             styleSplashProgressBar(bar, dark, bar.progress)
@@ -904,7 +934,11 @@ class MainActivity : AppCompatActivity() {
             interpolator = AccelerateDecelerateInterpolator()
             addUpdateListener { anim ->
                 val pct = (anim.animatedValue as Int).coerceIn(0, 100)
-                styleSplashProgressBar(bar, isDarkThemeActive(), pct)
+                val currentDark = isDarkThemeActive()
+                styleSplashProgressBar(bar, currentDark, pct)
+                v<TextView>("tvSplashPercent")?.setTextColor(
+                    Color.parseColor(if (currentDark) "#38BDF8" else "#2563EB")
+                )
                 splashPercent?.text = "$pct%"
                 splashStatus?.text = when {
                     pct < 30 -> "Ładowanie konfiguracji..."
