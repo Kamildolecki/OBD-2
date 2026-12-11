@@ -39,13 +39,15 @@ internal class DiagDpfController(
 
     private val history = mutableListOf<DpfRegenRecord>()
     val dpfRegenHistory: List<DpfRegenRecord>
-        get() = history
+        get() = history.toList()
 
     private var currentSootPercent: Int? = null
     private var currentDistanceKm: Int? = null
     private var currentEgtC: Int? = null
     private var currentDiffPressureKpa: Double? = null
     private var currentRegenActive: Boolean = false
+    private var lastAppliedBarColor: Int? = null
+    private var lastAppliedBarPct: Int? = null
 
     private lateinit var tvDpfStatsSummary: TextView
     private lateinit var btnShowDpfRegenHistory: Button
@@ -104,26 +106,30 @@ internal class DiagDpfController(
         val clamped = pct.coerceIn(0, 100)
         val fillColor = resolveDpfBarColor(clamped, dark, regenActive)
 
-        if (bar.progressDrawable !is LayerDrawable) {
+        val needsRebuild = bar.progressDrawable !is LayerDrawable || lastAppliedBarColor == null
+        if (needsRebuild) {
             ensureDpfBarDrawable(bar, dark, fillColor)
-        } else {
+        } else if (lastAppliedBarColor != fillColor) {
             val layer = bar.progressDrawable as LayerDrawable
             val clip = layer.findDrawableByLayerId(android.R.id.progress) as? ClipDrawable
             val fg = clip?.drawable as? GradientDrawable
             fg?.setColor(fillColor)
         }
 
-        bar.max = 100
-        bar.progress = clamped
-        val drawable = bar.progressDrawable?.mutate() ?: return
-        if (drawable is LayerDrawable) {
-            drawable.findDrawableByLayerId(android.R.id.progress)?.level = clamped * 100
-            drawable.level = clamped * 100
-        } else {
-            drawable.level = clamped * 100
+        if (lastAppliedBarPct != clamped || lastAppliedBarColor != fillColor || needsRebuild) {
+            bar.max = 100
+            bar.progress = clamped
+            val drawable = bar.progressDrawable?.mutate()
+            if (drawable is LayerDrawable) {
+                drawable.findDrawableByLayerId(android.R.id.progress)?.level = clamped * 100
+                drawable.level = clamped * 100
+            } else {
+                drawable?.level = clamped * 100
+            }
+            bar.invalidate()
+            lastAppliedBarPct = clamped
+            lastAppliedBarColor = fillColor
         }
-        bar.requestLayout()
-        bar.invalidate()
     }
 
     fun updateLiveTelemetry(
