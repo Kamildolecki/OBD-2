@@ -2,6 +2,8 @@ package com.insignia.diag
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import androidx.core.content.FileProvider
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -15,12 +17,7 @@ object DiagObdLogCsvExporter {
     private val dataBracketRegex = Regex("\\bDATA=\\[([0-9A-Fa-f ]+)]")
     private val rawBracketRegex = Regex("\\bRAW=\\[([0-9A-Fa-f ]+)]")
     private val rttSuffixRegex = Regex("\\s*\\(\\d+\\s*ms\\)\\s*$")
-    private val hexRunRegex = Regex("[0-9A-Fa-f]{4,}")
-    private val nonHexWords = setOf(
-        "NO", "DATA", "STOPPED", "SEARCHING", "ERROR", "BUS", "INIT",
-        "UNABLE", "TO", "CONNECT", "BUFFER", "FULL", "OK", "ALERT", "OBD",
-        "RAW", "DEC", "U16", "DID", "PID"
-    )
+    private val hexPairRegex = Regex("\\b[0-9A-Fa-f]{2}\\b")
 
     private fun csvEscape(value: String): String {
         val sanitized = value.replace("\r", " ").replace("\n", " ")
@@ -30,30 +27,8 @@ object DiagObdLogCsvExporter {
 
     private fun parseHexStringToBytes(hexText: String): List<Int> {
         val out = mutableListOf<Int>()
-        val spacedTokens = hexText.trim().split(Regex("[^0-9A-Fa-f]+"))
-        var matchedSpaced = false
-        for (tok in spacedTokens) {
-            if (tok.length == 2 && tok.all { it in '0'..'9' || it in 'A'..'F' || it in 'a'..'f' }) {
-                val upper = tok.uppercase(Locale.US)
-                if (upper !in nonHexWords) {
-                    tok.toIntOrNull(16)?.let {
-                        out.add(it)
-                        matchedSpaced = true
-                    }
-                }
-            }
-        }
-        if (out.isNotEmpty() && matchedSpaced) return out
-
-        for (match in hexRunRegex.findAll(hexText)) {
-            val run = match.value
-            if (run.length % 2 == 0) {
-                var i = 0
-                while (i + 1 < run.length) {
-                    run.substring(i, i + 2).toIntOrNull(16)?.let { out.add(it) }
-                    i += 2
-                }
-            }
+        for (match in hexPairRegex.findAll(hexText)) {
+            match.value.toIntOrNull(16)?.let { out.add(it) }
         }
         return out
     }
@@ -61,8 +36,7 @@ object DiagObdLogCsvExporter {
     private fun extractDataBytes(text: String): List<Int> {
         val cleaned = text.replace(rttSuffixRegex, "")
         dataBracketRegex.find(cleaned)?.let { match ->
-            val dataBytes = parseHexStringToBytes(match.groupValues[1])
-            if (dataBytes.isNotEmpty()) return dataBytes
+            return parseHexStringToBytes(match.groupValues[1])
         }
         return emptyList()
     }
@@ -70,10 +44,9 @@ object DiagObdLogCsvExporter {
     private fun extractRawBytes(text: String): List<Int> {
         val cleaned = text.replace(rttSuffixRegex, "")
         rawBracketRegex.find(cleaned)?.let { match ->
-            val rawBytes = parseHexStringToBytes(match.groupValues[1])
-            if (rawBytes.isNotEmpty()) return rawBytes
+            return parseHexStringToBytes(match.groupValues[1])
         }
-        return parseHexStringToBytes(cleaned)
+        return emptyList()
     }
 
     private fun computeCleanU16(
@@ -99,16 +72,7 @@ object DiagObdLogCsvExporter {
             return dataBytes[0] and 0xFF
         }
 
-        val idx62 = rawBytes.indices.firstOrNull { i ->
-            i + 4 < rawBytes.size && (rawBytes[i] and 0xFF) == 0x62
-        }
-        if (idx62 != null) {
-            val hi = rawBytes[idx62 + 3] and 0xFF
-            val lo = rawBytes[idx62 + 4] and 0xFF
-            return (hi shl 8) or lo
-        }
-
-        if (rawBytes.size >= 2 && rawBytes.size <= 4) {
+        if (rawBytes.size in 2..4) {
             return ((rawBytes[0] and 0xFF) shl 8) or (rawBytes[1] and 0xFF)
         }
         return null
@@ -259,13 +223,27 @@ object DiagObdLogCsvExporter {
 
     fun shareCsvContent(context: Context, file: File) {
         if (!file.exists()) return
-        val content = runCatching { file.readText(Charsets.UTF_8) }.getOrNull() ?: return
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_SUBJECT, "Logi OBD A20DTH — ${file.name}")
-            putExtra(Intent.EXTRA_TEXT, content)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val authority = "${context.packageName}.fileprovider"
+        val uri: Uri? = runCatching {
+            FileProvider.getUriForFile(context, authority, file)
+        }.getOrNull()
+
+        val intent = if (uri != null) {
+            Intent(Intent.ACTION_SEND).apply {
+                type = "text/csv"
+                putExtra(Intent.EXTRA_SUBJECT, "Logi OBD A20DTH — ${file.name}")
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+        } else {
+            val content = runCatching { file.readText(Charsets.UTF_8) }.getOrNull() ?: return
+            Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, "Logi OBD A20DTH — ${file.name}")
+                putExtra(Intent.EXTRA_TEXT, content.take(250_000))
+            }
         }
+
         runCatching {
             context.startActivity(Intent.createChooser(intent, "Udostępnij CSV z logami OBD"))
         }
