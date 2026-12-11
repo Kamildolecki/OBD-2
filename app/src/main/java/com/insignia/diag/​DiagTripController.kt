@@ -39,6 +39,7 @@ internal class DiagTripController(
     private var isEngineRunning: Boolean = false
     private var tripStartElapsedMs: Long? = null
     private var lastSampleElapsedMs: Long? = null
+    private var lastTripStartedNotifMs: Long = 0L
     private var fallbackTripHistoryList: LinearLayout? = null
 
     var tripDistanceKm: Double = 0.0
@@ -156,6 +157,21 @@ internal class DiagTripController(
             }
             binding.tvEngineStateBadge.text = "● Silnik pracuje"
             binding.tvEngineStateBadge.setTextColor(Color.parseColor("#16A34A"))
+
+            val nowWallMs = System.currentTimeMillis()
+            if (nowWallMs - lastTripStartedNotifMs > 15_000L) {
+                lastTripStartedNotifMs = nowWallMs
+                val coolantNow = runCatching {
+                    val field = context.javaClass.getDeclaredField("lastCoolantC")
+                    field.isAccessible = true
+                    field.get(context) as? Int
+                }.getOrNull()
+                notifierAndExport.sendTripStartedNotification(
+                    rpm = rpm,
+                    speedKmh = speedKmh,
+                    coolantC = coolantNow
+                )
+            }
         } else if (!engineActive && isEngineRunning) {
             isEngineRunning = false
             binding.tvEngineStateBadge.text = "● Silnik zgaszony"
