@@ -81,7 +81,6 @@ object DiagObdLogCsvExporter {
         dataBytes: List<Int>,
         rawBytes: List<Int>
     ): Int? {
-        // Dla PID 017A w RAW mamy: [00][90][41][7A][01][hi][lo]...
         val idx417A = rawBytes.indices.firstOrNull { i ->
             i + 3 < rawBytes.size &&
                 (rawBytes[i] and 0xFF) == 0x41 &&
@@ -93,7 +92,6 @@ object DiagObdLogCsvExporter {
             return (hi shl 8) or lo
         }
 
-        // Dla czystego DATA=[...] liczymy u16 z pierwszych 2 bajtów danych (np. 22303B -> [0A 83] = 2691)
         if (dataBytes.size >= 2) {
             return ((dataBytes[0] and 0xFF) shl 8) or (dataBytes[1] and 0xFF)
         }
@@ -101,7 +99,6 @@ object DiagObdLogCsvExporter {
             return dataBytes[0] and 0xFF
         }
 
-        // Gdy brak DATA=[...], szukamy po odpowiedzi 62 XX YY
         val idx62 = rawBytes.indices.firstOrNull { i ->
             i + 4 < rawBytes.size && (rawBytes[i] and 0xFF) == 0x62
         }
@@ -155,10 +152,14 @@ object DiagObdLogCsvExporter {
             when (cmdUpper) {
                 "22303B" -> if (dataBytes.size >= 2) {
                     val u16 = ((dataBytes[0] and 0xFF) shl 8) or (dataBytes[1] and 0xFF)
-                    val tempC = if (u16 > 1000) u16 * 0.1 - 40.0 else u16.toDouble()
+                    val tempC = when {
+                        u16 > 1500 -> u16 * 0.1 - 40.0
+                        u16 > 950 -> u16 * 0.1
+                        else -> u16.toDouble()
+                    }
                     return String.format(Locale.US, "EGT (22303B): %.1f °C (u16=%d)", tempC, u16)
                 }
-                "223275" -> return "DPF sadza (223275): ${dataBytes[0] and 0xFF}%"
+                "223275" -> return "DPF sadza (223275): ${(dataBytes[0] and 0xFF).coerceIn(0, 100)}%"
                 "223277" -> {
                     val km = when {
                         dataBytes.size >= 3 ->
