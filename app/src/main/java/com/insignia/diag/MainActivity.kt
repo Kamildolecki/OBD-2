@@ -5,7 +5,6 @@ import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
-import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothSocket
 import android.content.Context
 import android.content.Intent
@@ -856,6 +855,49 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun styleElmMetricBar(
+        bar: ProgressBar,
+        percent: Int,
+        fillHex: String,
+        dark: Boolean
+    ) {
+        val density = resources.displayMetrics.density
+        val clamped = percent.coerceIn(0, 100)
+        val heightPx = (16f * density).toInt().coerceAtLeast(14)
+        val lp = bar.layoutParams
+        if (lp != null && lp.height != heightPx) {
+            lp.height = heightPx
+            bar.layoutParams = lp
+        }
+
+        val radiusPx = heightPx / 2f
+        val trackHex = if (dark) "#1E293B" else "#E2E8F0"
+        val borderHex = if (dark) "#475569" else "#CBD5E1"
+
+        val bg = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = radiusPx
+            setColor(Color.parseColor(trackHex))
+            setStroke((1f * density).toInt().coerceAtLeast(1), Color.parseColor(borderHex))
+        }
+        val fg = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = radiusPx
+            setColor(Color.parseColor(fillHex))
+        }
+        val clip = ClipDrawable(fg, Gravity.START, ClipDrawable.HORIZONTAL)
+        val layer = LayerDrawable(arrayOf(bg, clip)).apply {
+            setId(0, android.R.id.background)
+            setId(1, android.R.id.progress)
+        }
+
+        bar.progressTintList = null
+        bar.progressBackgroundTintList = null
+        bar.background = null
+        bar.progressDrawable = layer
+        applyProgressBarLevel(bar, clamped)
+    }
+
     private fun ensureElmInterfaceSectionInSettings() {
         val settingsPanel = v<ViewGroup>("layoutSettingsPanel") ?: return
         if (settingsPanel.findViewWithTag<View>("elm_interface_block") != null) {
@@ -940,56 +982,61 @@ class MainActivity : AppCompatActivity() {
         val metricsCard = LinearLayout(this).apply {
             tag = "elm_metrics_card"
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
+            setPadding(dp(12f), dp(10f), dp(12f), dp(12f))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
         }
 
-        val tvSignalLine = TextView(this).apply {
-            tag = "elm_metric_signal"
-            textSize = 12.5f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-        }
-
-        val tvLatencyLine = TextView(this).apply {
-            tag = "elm_metric_latency"
-            textSize = 12f
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                topMargin = dp(4f)
+        fun addMetricRow(
+            labelTag: String,
+            barTag: String,
+            topGapDp: Float
+        ): Pair<TextView, ProgressBar> {
+            val tv = TextView(this).apply {
+                tag = labelTag
+                textSize = 12f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    topMargin = dp(topGapDp)
+                }
             }
-        }
-
-        val tvStabilityLine = TextView(this).apply {
-            tag = "elm_metric_stability"
-            textSize = 12f
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                topMargin = dp(4f)
+            val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+                tag = barTag
+                max = 100
+                progress = 0
+                isIndeterminate = false
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    dp(16f)
+                ).apply {
+                    topMargin = dp(4f)
+                }
             }
+            metricsCard.addView(tv)
+            metricsCard.addView(bar)
+            return tv to bar
         }
 
-        val tvAdapterLine = TextView(this).apply {
+        addMetricRow("elm_bar_signal_label", "elm_bar_signal", 0f)
+        addMetricRow("elm_bar_rtt_label", "elm_bar_rtt", 10f)
+        addMetricRow("elm_bar_volt_label", "elm_bar_volt", 10f)
+
+        val tvCountersAndAdapter = TextView(this).apply {
             tag = "elm_metric_adapter"
-            textSize = 12f
+            textSize = 11.5f
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                topMargin = dp(4f)
+                topMargin = dp(10f)
             }
         }
-
-        metricsCard.addView(tvSignalLine)
-        metricsCard.addView(tvLatencyLine)
-        metricsCard.addView(tvStabilityLine)
-        metricsCard.addView(tvAdapterLine)
+        metricsCard.addView(tvCountersAndAdapter)
 
         val btnRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1149,12 +1196,79 @@ class MainActivity : AppCompatActivity() {
         val inactiveBorder = if (dark) "#2E3E5C" else "#CBD5E1"
         val inactiveText = Color.parseColor(if (dark) "#CBD5E1" else "#374151")
 
-        val qualityLabel = when {
+        // 1. Pasek jakości / stabilności łącza (0..100%)
+        val signalBarPct = when {
+            !isConnected -> 0
+            stabilityPct == null -> 35
+            else -> stabilityPct.toInt().coerceIn(0, 100)
+        }
+        val signalColorHex = when {
+            !isConnected -> if (dark) "#64748B" else "#94A3B8"
+            stabilityPct == null -> if (dark) "#38BDF8" else "#2563EB"
+            stabilityPct >= 95.0 -> if (dark) "#4ADE80" else "#16A34A"
+            stabilityPct >= 80.0 -> if (dark) "#FBBF24" else "#D97706"
+            else -> if (dark) "#F87171" else "#DC2626"
+        }
+        val signalStateText = when {
             !isConnected -> "Rozłączono"
-            stabilityPct == null -> "Oczekiwanie na próbki..."
-            stabilityPct >= 98.0 && (avgRtt ?: 0L) <= 180L -> "Bardzo dobra"
-            stabilityPct >= 90.0 && (avgRtt ?: 0L) <= 350L -> "Dobra"
-            else -> "Obniżona (sprawdź zasięg / bus)"
+            stabilityPct == null -> "Brak próbek"
+            stabilityPct >= 95.0 -> "Stabilne"
+            stabilityPct >= 80.0 -> "Średnie"
+            else -> "Słabe"
+        }
+        block.findViewWithTag<TextView>("elm_bar_signal_label")?.apply {
+            text = "📶 Jakość łącza: $signalStateText · $stabilityPart"
+            setTextColor(primaryText)
+        }
+        block.findViewWithTag<ProgressBar>("elm_bar_signal")?.let { bar ->
+            styleElmMetricBar(bar, signalBarPct, signalColorHex, dark)
+        }
+
+        // 2. Pasek opóźnienia RTT (im krótszy RTT, tym pełniejszy pasek; skala 20..600 ms)
+        val rttForBar = (lastElmRttMs ?: avgRtt)
+        val rttBarPct = if (isConnected && rttForBar != null) {
+            (((600L - rttForBar.coerceIn(20L, 600L)) / 580.0) * 100.0).toInt().coerceIn(5, 100)
+        } else {
+            0
+        }
+        val rttColorHex = when {
+            !isConnected || rttForBar == null -> if (dark) "#64748B" else "#94A3B8"
+            rttForBar <= 160L -> if (dark) "#4ADE80" else "#16A34A"
+            rttForBar <= 320L -> if (dark) "#FBBF24" else "#D97706"
+            else -> if (dark) "#F87171" else "#DC2626"
+        }
+        val avgStr = avgRtt?.let { "$it ms" } ?: "— ms"
+        val maxStr = maxElmRttMs?.let { "$it ms" } ?: "— ms"
+        block.findViewWithTag<TextView>("elm_bar_rtt_label")?.apply {
+            text = "⏱️ RTT: teraz $rttPart · śr. $avgStr · max $maxStr"
+            setTextColor(primaryText)
+        }
+        block.findViewWithTag<ProgressBar>("elm_bar_rtt")?.let { bar ->
+            styleElmMetricBar(bar, rttBarPct, rttColorHex, dark)
+        }
+
+        // 3. Pasek napięcia zasilania ELM327 / akumulatora (skala 11,0 V .. 15,0 V)
+        val voltVal = lastVoltageV
+        val voltBarPct = if (voltVal != null) {
+            (((voltVal - 11.0) / 4.0) * 100.0).toInt().coerceIn(0, 100)
+        } else {
+            0
+        }
+        val voltColorHex = when {
+            voltVal == null -> if (dark) "#64748B" else "#94A3B8"
+            voltVal >= 13.5 -> if (dark) "#4ADE80" else "#16A34A"
+            voltVal >= 12.2 -> if (dark) "#38BDF8" else "#0284C7"
+            else -> if (dark) "#F87171" else "#DC2626"
+        }
+        val voltText = voltVal?.let {
+            "${"%.1f".format(Locale.US, it).replace('.', ',')} V"
+        } ?: "— V"
+        block.findViewWithTag<TextView>("elm_bar_volt_label")?.apply {
+            text = "🔋 Zasilanie (AT RV): $voltText"
+            setTextColor(primaryText)
+        }
+        block.findViewWithTag<ProgressBar>("elm_bar_volt")?.let { bar ->
+            styleElmMetricBar(bar, voltBarPct, voltColorHex, dark)
         }
 
         val sessionSec = if (isConnected && elmSessionStartMs != null) {
@@ -1167,33 +1281,13 @@ class MainActivity : AppCompatActivity() {
         } else {
             "—"
         }
-
-        val voltText = lastVoltageV?.let {
-            "${"%.1f".format(Locale.US, it).replace('.', ',')} V"
-        } ?: "— V"
-
-        block.findViewWithTag<TextView>("elm_metric_signal")?.apply {
-            text = "📶 Jakość łącza: $qualityLabel · Zasilanie: $voltText"
-            setTextColor(primaryText)
-        }
-
-        block.findViewWithTag<TextView>("elm_metric_latency")?.apply {
-            val avgStr = avgRtt?.let { "$it ms" } ?: "— ms"
-            val maxStr = maxElmRttMs?.let { "$it ms" } ?: "— ms"
-            text = "⏱️ Opóźnienie: teraz $rttPart · śr. $avgStr · max $maxStr · interwał ${pollIntervalMs} ms"
-            setTextColor(secondaryText)
-        }
-
-        block.findViewWithTag<TextView>("elm_metric_stability")?.apply {
-            text = "🛡️ Pakiety OK: $elmOkCount · Błędy: $elmErrCount · Timeouty: $elmTimeoutCount · Reconnecty: $elmReconnectCount · Sesja: $sessionText"
-            setTextColor(secondaryText)
-        }
+        val dev = selectedDeviceName ?: selectedDeviceAddress ?: "brak"
+        val fw = elmFirmwareInfo ?: "—"
+        val proto = elmProtocolInfo ?: "ISO 15765-4 CAN (500 kbps)"
 
         block.findViewWithTag<TextView>("elm_metric_adapter")?.apply {
-            val dev = selectedDeviceName ?: selectedDeviceAddress ?: "brak"
-            val fw = elmFirmwareInfo ?: "—"
-            val proto = elmProtocolInfo ?: "ISO 15765-4 CAN (500 kbps)"
-            text = "🔧 Adapter: $dev · FW: $fw · Protokół: $proto"
+            text = "OK: $elmOkCount · Błędy: $elmErrCount · Timeouty: $elmTimeoutCount · Reconnecty: $elmReconnectCount · Sesja: $sessionText\n" +
+                "Adapter: $dev · FW: $fw · $proto · Poll: ${pollIntervalMs} ms"
             setTextColor(secondaryText)
         }
 
