@@ -52,7 +52,7 @@ internal class DiagTripController(
 
     private val history = mutableListOf<SavedTrip>()
     val tripHistory: List<SavedTrip>
-        get() = history
+        get() = history.toList()
 
     fun currentAvgL100OrNull(): Double? {
         return if (tripDistanceKm >= 0.1) {
@@ -170,6 +170,14 @@ internal class DiagTripController(
                 )
             }
         } else if (!engineActive && isEngineRunning) {
+            val startMs = tripStartElapsedMs ?: nowElapsedMs
+            tripElapsedSec = ((nowElapsedMs - startMs) / 1000L).coerceAtLeast(0L)
+            if (speedKmh > 0) {
+                tripDistanceKm += (speedKmh.toDouble() * deltaSec) / 3600.0
+            }
+            val fuelPerHour = fuelPerHourFor(rpm = 650.0, mafGs = mafGs)
+            tripFuelLiters += (fuelPerHour * deltaSec) / 3600.0
+
             isEngineRunning = false
             binding.tvEngineStateBadge.text = "● Silnik zgaszony"
             binding.tvEngineStateBadge.setTextColor(Color.parseColor("#DC2626"))
