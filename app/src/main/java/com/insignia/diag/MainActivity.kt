@@ -141,7 +141,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var dpfController: DiagDpfController
     private lateinit var modulesScanner: DiagModulesScanner
     private var tileEditor: DiagTileEditor? = null
-    private var launcherTilesHelper: DiagLauncherTilesHelper? = null
     private lateinit var obdQueue: DiagObdQueue
     private lateinit var logHelper: DiagObdLogHelper
     private lateinit var sessionSummaryHelper: DiagSessionSummaryHelper
@@ -192,7 +191,7 @@ class MainActivity : AppCompatActivity() {
     private var alertEgtC: Int = 680
     private var alertVoltageMin: Double = 13.5
     private var chartStyleMode: Int = 0
-    private var soundVolumePct: Int = 100
+    private var soundVolumePct: Int = 85
 
     private var oilDistanceKm: Double = 0.0
     private var oilIntervalKm: Int = 30000
@@ -874,10 +873,11 @@ class MainActivity : AppCompatActivity() {
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
             val delta = if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) 5 else -5
-            soundVolumePct = (soundVolumePct + delta).coerceIn(0, 100)
-            savePreferences()
+            soundController.adjustVolumeBy(delta, allowUnmute = true)
+            soundVolumePct = soundController.soundVolumePercent
             v<SeekBar>("seekSoundVolume")?.progress = soundVolumePct
             updateSoundControlsUi()
+            updateThemeButtonsUi()
         }
         return super.onKeyDown(keyCode, event)
     }
@@ -1093,7 +1093,7 @@ class MainActivity : AppCompatActivity() {
         alertEgtC = prefs.getInt(PREF_ALERT_EGT, 680).coerceIn(500, 900)
         alertVoltageMin = prefs.getFloat(PREF_ALERT_VOLTAGE, 13.5f).toDouble().coerceIn(11.5, 14.5)
         chartStyleMode = prefs.getInt(PREF_CHART_STYLE, 0).coerceIn(0, 1)
-        soundVolumePct = prefs.getInt(PREF_SOUND_VOLUME, 100).coerceIn(0, 100)
+        soundVolumePct = soundController.soundVolumePercent.coerceIn(0, 100)
         oilDistanceKm = prefs.getFloat(PREF_OIL_DISTANCE_KM, 0f).toDouble().coerceAtLeast(0.0)
         oilIntervalKm = prefs.getInt(PREF_OIL_INTERVAL_KM, 30000).coerceIn(5000, 50000)
         lastOilLifePct = ((oilDistanceKm / oilIntervalKm.toDouble()) * 100.0).toInt().coerceIn(0, 100)
@@ -1655,13 +1655,22 @@ class MainActivity : AppCompatActivity() {
             progress = soundVolumePct
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                    soundVolumePct = progress.coerceIn(0, 100)
+                    val coerced = progress.coerceIn(0, 100)
+                    soundVolumePct = coerced
+                    if (fromUser) {
+                        soundController.setVolumePercent(coerced, updateEnabledFromVolume = false)
+                    }
                     updateSoundControlsUi()
+                    updateThemeButtonsUi()
                 }
 
                 override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
                 override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                    soundController.setVolumePercent(soundVolumePct, updateEnabledFromVolume = false)
+                    soundVolumePct = soundController.soundVolumePercent
                     savePreferences()
+                    updateSoundControlsUi()
+                    updateThemeButtonsUi()
                 }
             })
         }
@@ -1708,6 +1717,7 @@ class MainActivity : AppCompatActivity() {
 
         v<Button>("btnMuteSound")?.setOnClickListener {
             soundController.setEnabledState(false, ensureVolumeIfEnabling = false)
+            soundVolumePct = soundController.soundVolumePercent
             updateSoundControlsUi()
             updateThemeButtonsUi()
         }
@@ -1715,6 +1725,7 @@ class MainActivity : AppCompatActivity() {
         v<Button>("btnToggleSoundAlerts")?.setOnClickListener {
             val nextEnabled = !soundController.soundsEnabled
             soundController.setEnabledState(nextEnabled, ensureVolumeIfEnabling = true)
+            soundVolumePct = soundController.soundVolumePercent
             updateSoundControlsUi()
             updateThemeButtonsUi()
             if (soundController.soundsEnabled) {
