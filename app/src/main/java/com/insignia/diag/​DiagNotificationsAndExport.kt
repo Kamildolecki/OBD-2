@@ -11,6 +11,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Environment
 import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import java.io.File
 import java.text.SimpleDateFormat
@@ -28,6 +29,7 @@ internal class DiagNotificationsAndExport(
         const val CHANNEL_ALERT_ID = "insignia_safety_alerts_channel"
 
         const val NOTIF_ID_LIVE_STATUS = 1001
+        const val NOTIF_ID_TRIP_STARTED = 1002
         const val NOTIF_ID_DPF_REGEN = 2001
         const val NOTIF_ID_DPF_FINISHED = 2002
         const val NOTIF_ID_SAFETY_ALERT = 4001
@@ -36,6 +38,8 @@ internal class DiagNotificationsAndExport(
         private const val TRIP_NOTIF_ID_MAX = 3999
         private var nextTripNotifId = TRIP_NOTIF_ID_MIN
     }
+
+    private var lastBlockedLogMs: Long = 0L
 
     fun createNotificationChannels() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -55,7 +59,7 @@ internal class DiagNotificationsAndExport(
             "Trasy i spalanie",
             NotificationManager.IMPORTANCE_DEFAULT
         ).apply {
-            description = "Powiadomienia o zakończonej trasie: dystans, czas, spalanie i paliwo"
+            description = "Powiadomienia o rozpoczęciu i zakończeniu trasy: dystans, czas, spalanie i paliwo"
         }
 
         val dpfChannel = NotificationChannel(
@@ -81,13 +85,30 @@ internal class DiagNotificationsAndExport(
     }
 
     fun canPostNotifications(): Boolean {
+        val enabledInSystem = NotificationManagerCompat.from(context).areNotificationsEnabled()
+        if (!enabledInSystem) {
+            logBlockedOnce("Powiadomienia aplikacji są wyłączone w ustawieniach systemu.")
+            return false
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            return ContextCompat.checkSelfPermission(
+            val granted = ContextCompat.checkSelfPermission(
                 context,
                 Manifest.permission.POST_NOTIFICATIONS
             ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                logBlockedOnce("Brak uprawnienia POST_NOTIFICATIONS (Android 13+).")
+                return false
+            }
         }
         return true
+    }
+
+    private fun logBlockedOnce(reason: String) {
+        val now = System.currentTimeMillis()
+        if (now - lastBlockedLogMs > 15_000L) {
+            lastBlockedLogMs = now
+            onLog("Powiadomienie pominięte: $reason")
+        }
     }
 
     fun formatTripDuration(durationSec: Long): String {
@@ -156,6 +177,31 @@ internal class DiagNotificationsAndExport(
     }
 
     @SuppressLint("MissingPermission")
+    fun sendTripStartedNotification(rpm: Double, speedKmh: Int, coolantC: Int?) {
+        if (!canPostNotifications()) return
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+
+        val rpmText = "${rpm.toInt().coerceAtLeast(0)} obr./min"
+        val spdText = "${speedKmh.coerceAtLeast(0)} km/h"
+        val coolantText = coolantC?.let { " · Płyn $it °C" } ?: ""
+        val body = "Wykryto pracę silnika ($rpmText · $spdText$coolantText)"
+
+        val notification = NotificationCompat.Builder(context, CHANNEL_TRIP_ID)
+            .setSmallIcon(R.drawable.ic_launcher_ps_car_fg)
+            .setContentTitle("Jazda rozpoczęta")
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setContentIntent(buildLaunchAppPendingIntent(NOTIF_ID_TRIP_STARTED))
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setOnlyAlertOnce(true)
+            .setAutoCancel(true)
+            .build()
+
+        manager.notify(NOTIF_ID_TRIP_STARTED, notification)
+        onLog("Powiadomienie: Jazda rozpoczęta ($rpmText).")
+    }
+
+    @SuppressLint("MissingPermission")
     fun sendTripCompletedNotification(trip: SavedTrip) {
         if (!canPostNotifications()) return
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
@@ -183,6 +229,7 @@ internal class DiagNotificationsAndExport(
             .build()
 
         manager.notify(id, notification)
+        onLog("Powiadomienie: Trasa zapisana ($distText).")
     }
 
     @SuppressLint("MissingPermission")
@@ -237,6 +284,7 @@ internal class DiagNotificationsAndExport(
             .build()
 
         manager.notify(NOTIF_ID_DPF_FINISHED, notification)
+        onLog("Powiadomienie: Wypalanie DPF zakończone ($sootLabel).")
     }
 
     fun cancelDpfNotification() {
@@ -268,6 +316,7 @@ internal class DiagNotificationsAndExport(
             .build()
 
         manager.notify(notifId, notification)
+        onLog("Powiadomienie alertu: $alertTitle.")
     }
 
     fun saveTripToPhoneFile(index: Int, trip: SavedTrip) {
