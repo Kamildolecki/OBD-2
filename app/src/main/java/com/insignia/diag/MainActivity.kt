@@ -393,35 +393,34 @@ class MainActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                topMargin = dp(8f)
+                topMargin = dp(10f)
             }
         }
 
         val tvTitle = TextView(this).apply {
             tag = "voltage_calibration_title"
-            text = "🔋 Korekta napięcia (AT RV)"
+            text = "🔋 Korekta odczytu napięcia (AT RV)"
             textSize = 13f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
         }
 
         val tvInfo = TextView(this).apply {
             tag = "voltage_calibration_info"
-            textSize = 11.5f
+            textSize = 12f
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                topMargin = dp(3f)
+                topMargin = dp(4f)
             }
         }
 
         val btnRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             weightSum = 3f
-            gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(42f)
+                LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
                 topMargin = dp(8f)
             }
@@ -439,11 +438,9 @@ class MainActivity : AppCompatActivity() {
             text = "-0,1 V"
             textSize = 12f
             isAllCaps = false
-            minHeight = dp(42f)
-            minimumHeight = dp(42f)
-            setPadding(dp(6f), 0, dp(6f), 0)
+            minHeight = dp(40f)
             setTypeface(typeface, android.graphics.Typeface.BOLD)
-            layoutParams = LinearLayout.LayoutParams(0, dp(42f), 1f).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                 marginEnd = dp(4f)
             }
             setOnClickListener { applyStep(-0.1) }
@@ -454,11 +451,9 @@ class MainActivity : AppCompatActivity() {
             text = "0,0 V"
             textSize = 12f
             isAllCaps = false
-            minHeight = dp(42f)
-            minimumHeight = dp(42f)
-            setPadding(dp(6f), 0, dp(6f), 0)
+            minHeight = dp(40f)
             setTypeface(typeface, android.graphics.Typeface.BOLD)
-            layoutParams = LinearLayout.LayoutParams(0, dp(42f), 1f).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                 marginStart = dp(4f)
                 marginEnd = dp(4f)
             }
@@ -475,11 +470,9 @@ class MainActivity : AppCompatActivity() {
             text = "+0,1 V"
             textSize = 12f
             isAllCaps = false
-            minHeight = dp(42f)
-            minimumHeight = dp(42f)
-            setPadding(dp(6f), 0, dp(6f), 0)
+            minHeight = dp(40f)
             setTypeface(typeface, android.graphics.Typeface.BOLD)
-            layoutParams = LinearLayout.LayoutParams(0, dp(42f), 1f).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                 marginStart = dp(4f)
             }
             setOnClickListener { applyStep(0.1) }
@@ -543,8 +536,7 @@ class MainActivity : AppCompatActivity() {
                     target = this,
                     fillHex = if (highlight) activeBlue else inactiveBg,
                     strokeHex = if (highlight) activeBorder else inactiveBorder,
-                    radiusDp = 10f,
-                    strokeWidthDp = 1f
+                    radiusDp = 10f
                 )
                 setTextColor(if (highlight) Color.WHITE else inactiveText)
             }
@@ -613,7 +605,7 @@ class MainActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                topMargin = dp(8f)
+                topMargin = dp(10f)
             }
         }
 
@@ -623,7 +615,7 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
             isClickable = true
             isFocusable = true
-            setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
+            setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -638,13 +630,13 @@ class MainActivity : AppCompatActivity() {
         val tvTitle = TextView(this).apply {
             tag = "brightness_header_title"
             text = "☀️ JASNOŚĆ EKRANU"
-            textSize = 13f
+            textSize = 13.5f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
         }
 
         val tvSummary = TextView(this).apply {
             tag = "brightness_header_summary"
-            textSize = 11.5f
+            textSize = 12f
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -656,7 +648,7 @@ class MainActivity : AppCompatActivity() {
         val tvArrow = TextView(this).apply {
             tag = "brightness_header_arrow"
             text = if (isBrightnessGroupExpanded) "▲" else "▼"
-            textSize = 12f
+            textSize = 13f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
         }
 
@@ -669,51 +661,46 @@ class MainActivity : AppCompatActivity() {
             tag = "brightness_content_box"
             orientation = LinearLayout.VERTICAL
             visibility = if (isBrightnessGroupExpanded) View.VISIBLE else View.GONE
-            setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
+            setPadding(dp(12f), dp(10f), dp(12f), dp(12f))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                topMargin = dp(6f)
+                topMargin = dp(8f)
             }
         }
 
         val btnRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             weightSum = 2f
-            gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(42f)
+                LinearLayout.LayoutParams.WRAP_CONTENT
             )
         }
 
         val btnNight = Button(this).apply {
             tag = "btn_brightness_night"
-            text = "🌙 TRYB NOCNY"
-            textSize = 11.5f
+            text = "🌙 PRZYCISK NOCNY"
+            textSize = 12f
             isAllCaps = true
             setTypeface(typeface, android.graphics.Typeface.BOLD)
-            minHeight = dp(42f)
-            minimumHeight = dp(42f)
-            setPadding(dp(8f), 0, dp(8f), 0)
-            layoutParams = LinearLayout.LayoutParams(0, dp(42f), 1f).apply {
-                rightMargin = dp(4f)
+            minHeight = dp(44f)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                rightMargin = dp(5f)
             }
             setOnClickListener { toggleNightBrightnessMode() }
         }
 
         val btnDay85 = Button(this).apply {
             tag = "btn_brightness_day_reset"
-            text = "☀️ DZIENNY 85%"
-            textSize = 11.5f
+            text = "☀️ PEŁNA / 85%"
+            textSize = 12f
             isAllCaps = true
             setTypeface(typeface, android.graphics.Typeface.BOLD)
-            minHeight = dp(42f)
-            minimumHeight = dp(42f)
-            setPadding(dp(8f), 0, dp(8f), 0)
-            layoutParams = LinearLayout.LayoutParams(0, dp(42f), 1f).apply {
-                leftMargin = dp(4f)
+            minHeight = dp(44f)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                leftMargin = dp(5f)
             }
             setOnClickListener {
                 nightDimEnabled = false
@@ -734,14 +721,14 @@ class MainActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                topMargin = dp(10f)
-                bottomMargin = dp(4f)
+                topMargin = dp(12f)
+                bottomMargin = dp(6f)
             }
         }
 
         val tvSliderLabel = TextView(this).apply {
             tag = "brightness_slider_label"
-            textSize = 12.5f
+            textSize = 13f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
@@ -749,7 +736,7 @@ class MainActivity : AppCompatActivity() {
         val tvSliderHint = TextView(this).apply {
             tag = "brightness_slider_hint"
             text = "Nocny: 12%"
-            textSize = 11.5f
+            textSize = 12f
         }
 
         labelRow.addView(tvSliderLabel)
@@ -761,7 +748,7 @@ class MainActivity : AppCompatActivity() {
             progress = (screenBrightnessPct - 5).coerceIn(0, 95)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(26f)
+                dp(28f)
             )
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
@@ -850,13 +837,12 @@ class MainActivity : AppCompatActivity() {
         block.findViewWithTag<TextView>("brightness_slider_hint")?.setTextColor(secondaryText)
 
         block.findViewWithTag<Button>("btn_brightness_night")?.apply {
-            text = if (nightDimEnabled) "🌙 NOCNY: WŁ" else "🌙 TRYB NOCNY"
+            text = if (nightDimEnabled) "🌙 NOCNY: WŁĄCZONY" else "🌙 PRZYCISK NOCNY"
             applyTintedRoundedSurface(
                 target = this,
                 fillHex = if (nightDimEnabled) activeBlue else inactiveBg,
                 strokeHex = if (nightDimEnabled) activeBorder else inactiveBorder,
-                radiusDp = 10f,
-                strokeWidthDp = 1f
+                radiusDp = 10f
             )
             setTextColor(if (nightDimEnabled) Color.WHITE else inactiveText)
         }
@@ -867,8 +853,7 @@ class MainActivity : AppCompatActivity() {
                 target = this,
                 fillHex = if (is85) activeBlue else inactiveBg,
                 strokeHex = if (is85) activeBorder else inactiveBorder,
-                radiusDp = 10f,
-                strokeWidthDp = 1f
+                radiusDp = 10f
             )
             setTextColor(if (is85) Color.WHITE else inactiveText)
         }
@@ -889,7 +874,7 @@ class MainActivity : AppCompatActivity() {
     ) {
         val density = resources.displayMetrics.density
         val clamped = percent.coerceIn(0, 100)
-        val heightPx = (14f * density).toInt().coerceAtLeast(12)
+        val heightPx = (16f * density).toInt().coerceAtLeast(14)
         val lp = bar.layoutParams
         if (lp != null && lp.height != heightPx) {
             lp.height = heightPx
@@ -941,7 +926,7 @@ class MainActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                topMargin = dp(8f)
+                topMargin = dp(10f)
             }
         }
 
@@ -951,7 +936,7 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
             isClickable = true
             isFocusable = true
-            setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
+            setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -966,13 +951,13 @@ class MainActivity : AppCompatActivity() {
         val tvTitle = TextView(this).apply {
             tag = "elm_header_title"
             text = "🔌 INTERFEJS ELM327"
-            textSize = 13f
+            textSize = 13.5f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
         }
 
         val tvSummary = TextView(this).apply {
             tag = "elm_header_summary"
-            textSize = 11.5f
+            textSize = 12f
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -984,7 +969,7 @@ class MainActivity : AppCompatActivity() {
         val tvArrow = TextView(this).apply {
             tag = "elm_header_arrow"
             text = if (isElmInterfaceGroupExpanded) "▲" else "▼"
-            textSize = 12f
+            textSize = 13f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
         }
 
@@ -1001,14 +986,14 @@ class MainActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                topMargin = dp(6f)
+                topMargin = dp(8f)
             }
         }
 
         val metricsCard = LinearLayout(this).apply {
             tag = "elm_metrics_card"
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
+            setPadding(dp(12f), dp(10f), dp(12f), dp(12f))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -1038,7 +1023,7 @@ class MainActivity : AppCompatActivity() {
                 isIndeterminate = false
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
-                    dp(14f)
+                    dp(16f)
                 ).apply {
                     topMargin = dp(4f)
                 }
@@ -1049,8 +1034,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         addMetricRow("elm_bar_signal_label", "elm_bar_signal", 0f)
-        addMetricRow("elm_bar_rtt_label", "elm_bar_rtt", 8f)
-        addMetricRow("elm_bar_volt_label", "elm_bar_volt", 8f)
+        addMetricRow("elm_bar_rtt_label", "elm_bar_rtt", 10f)
+        addMetricRow("elm_bar_volt_label", "elm_bar_volt", 10f)
 
         val tvCountersAndAdapter = TextView(this).apply {
             tag = "elm_metric_adapter"
@@ -1059,7 +1044,7 @@ class MainActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                topMargin = dp(8f)
+                topMargin = dp(10f)
             }
         }
         metricsCard.addView(tvCountersAndAdapter)
@@ -1067,10 +1052,9 @@ class MainActivity : AppCompatActivity() {
         val btnRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             weightSum = 2f
-            gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(42f)
+                LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
                 topMargin = dp(8f)
             }
@@ -1083,9 +1067,7 @@ class MainActivity : AppCompatActivity() {
             isAllCaps = true
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             minHeight = dp(42f)
-            minimumHeight = dp(42f)
-            setPadding(dp(8f), 0, dp(8f), 0)
-            layoutParams = LinearLayout.LayoutParams(0, dp(42f), 1f).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                 rightMargin = dp(4f)
             }
             setOnClickListener {
@@ -1116,9 +1098,7 @@ class MainActivity : AppCompatActivity() {
             isAllCaps = true
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             minHeight = dp(42f)
-            minimumHeight = dp(42f)
-            setPadding(dp(8f), 0, dp(8f), 0)
-            layoutParams = LinearLayout.LayoutParams(0, dp(42f), 1f).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                 leftMargin = dp(4f)
             }
             setOnClickListener {
@@ -1144,12 +1124,10 @@ class MainActivity : AppCompatActivity() {
             textSize = 11.5f
             isAllCaps = true
             setTypeface(typeface, android.graphics.Typeface.BOLD)
-            minHeight = dp(42f)
-            minimumHeight = dp(42f)
-            setPadding(dp(8f), 0, dp(8f), 0)
+            minHeight = dp(40f)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(42f)
+                LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
                 topMargin = dp(6f)
             }
@@ -1229,6 +1207,7 @@ class MainActivity : AppCompatActivity() {
         val inactiveBorder = if (dark) "#334155" else "#CBD5E1"
         val inactiveText = Color.parseColor(if (dark) "#CBD5E1" else "#374151")
 
+        // 1. Pasek jakości / stabilności łącza (0..100%)
         val signalBarPct = when {
             !isConnected -> 0
             stabilityPct == null -> 35
@@ -1256,6 +1235,7 @@ class MainActivity : AppCompatActivity() {
             styleElmMetricBar(bar, signalBarPct, signalColorHex, dark)
         }
 
+        // 2. Pasek opóźnienia RTT (im krótszy RTT, tym pełniejszy pasek; skala 20..600 ms)
         val rttForBar = (lastElmRttMs ?: avgRtt)
         val rttBarPct = if (isConnected && rttForBar != null) {
             (((600L - rttForBar.coerceIn(20L, 600L)) / 580.0) * 100.0).toInt().coerceIn(5, 100)
@@ -1278,6 +1258,7 @@ class MainActivity : AppCompatActivity() {
             styleElmMetricBar(bar, rttBarPct, rttColorHex, dark)
         }
 
+        // 3. Pasek napięcia zasilania ELM327 / akumulatora (skala 11,0 V .. 15,0 V)
         val voltVal = lastVoltageV
         val voltBarPct = if (voltVal != null) {
             (((voltVal - 11.0) / 4.0) * 100.0).toInt().coerceIn(0, 100)
@@ -1327,8 +1308,7 @@ class MainActivity : AppCompatActivity() {
                     target = this,
                     fillHex = inactiveBg,
                     strokeHex = inactiveBorder,
-                    radiusDp = 10f,
-                    strokeWidthDp = 1f
+                    radiusDp = 10f
                 )
                 setTextColor(inactiveText)
             }
@@ -1507,7 +1487,7 @@ class MainActivity : AppCompatActivity() {
         ).apply {
             loadSettings()
             setVolumePercent(soundVolumePct, updateEnabledFromVolume = false)
-            soundVolumePct = soundController.soundVolumePercent
+            soundVolumePct = soundVolumePercent.coerceIn(0, 100)
             rebuildToneGenerator()
         }
 
@@ -2221,8 +2201,7 @@ class MainActivity : AppCompatActivity() {
                 target = this,
                 fillHex = if (dark) "#1E3A8A" else "#DBEAFE",
                 strokeHex = if (dark) "#60A5FA" else "#93C5FD",
-                radiusDp = 10f,
-                strokeWidthDp = 1f
+                radiusDp = 10f
             )
             setTextColor(Color.parseColor(if (dark) "#EFF6FF" else "#1D4ED8"))
         }
@@ -2315,9 +2294,7 @@ class MainActivity : AppCompatActivity() {
         fun makeDpfScanBtn(tagName: String): Button = Button(this).apply {
             tag = tagName
             text = "🔍 SKANER DID DPF"
-            textSize = 12f
-            minHeight = (42f * density).toInt()
-            minimumHeight = (42f * density).toInt()
+            textSize = 12.5f
             isEnabled = true
             setTextColor(Color.WHITE)
             applyTintedRoundedSurface(
@@ -2325,7 +2302,7 @@ class MainActivity : AppCompatActivity() {
                 fillHex = accentHex,
                 strokeHex = strokeHex,
                 radiusDp = 10f,
-                strokeWidthDp = 1.2f
+                strokeWidthDp = 1.5f
             )
             setOnClickListener { openDpfDiscoveryDialog() }
         }
@@ -2334,7 +2311,7 @@ class MainActivity : AppCompatActivity() {
             val btnDiag = makeDpfScanBtn("btn_scan_dpf_diag").apply {
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
-                    (42f * density).toInt()
+                    LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply {
                     bottomMargin = (8f * density).toInt()
                 }
@@ -2346,7 +2323,7 @@ class MainActivity : AppCompatActivity() {
             val btnMod = makeDpfScanBtn("btn_scan_dpf_modules").apply {
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
-                    (42f * density).toInt()
+                    LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply {
                     topMargin = (6f * density).toInt()
                     bottomMargin = (8f * density).toInt()
@@ -2359,7 +2336,7 @@ class MainActivity : AppCompatActivity() {
             val btnTop = makeDpfScanBtn("btn_scan_dpf_section").apply {
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
-                    (42f * density).toInt()
+                    LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply {
                     bottomMargin = (8f * density).toInt()
                 }
@@ -2385,7 +2362,7 @@ class MainActivity : AppCompatActivity() {
                 weightSum = 2f
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
-                    (42f * density).toInt()
+                    LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply {
                     bottomMargin = (8f * density).toInt()
                 }
@@ -2396,8 +2373,7 @@ class MainActivity : AppCompatActivity() {
                 text = "📊 EKSPORTUJ LOGI CSV"
                 textSize = 11.5f
                 isAllCaps = true
-                minHeight = (42f * density).toInt()
-                minimumHeight = (42f * density).toInt()
+                minHeight = (40f * density).toInt()
                 setOnClickListener {
                     val currentText = rawLogView.text?.toString().orEmpty()
                     val file = DiagObdLogCsvExporter.exportToCsvFile(this@MainActivity, currentText)
@@ -2410,8 +2386,7 @@ class MainActivity : AppCompatActivity() {
                 text = "📤 WYŚLIJ CSV"
                 textSize = 11.5f
                 isAllCaps = true
-                minHeight = (42f * density).toInt()
-                minimumHeight = (42f * density).toInt()
+                minHeight = (40f * density).toInt()
                 setOnClickListener {
                     val currentText = rawLogView.text?.toString().orEmpty()
                     val file = DiagObdLogCsvExporter.exportToCsvFile(this@MainActivity, currentText)
@@ -2419,10 +2394,10 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            bar.addView(btnCsv, LinearLayout.LayoutParams(0, (42f * density).toInt(), 1f))
+            bar.addView(btnCsv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             bar.addView(
                 btnShare,
-                LinearLayout.LayoutParams(0, (42f * density).toInt(), 1f).apply {
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                     leftMargin = (6f * density).toInt()
                 }
             )
@@ -2434,14 +2409,14 @@ class MainActivity : AppCompatActivity() {
             btnShare = existingBar.findViewWithTag("btn_share_obd_csv") ?: return
         }
 
-        val fillHex = if (dark) "#1E293B" else "#F8FAFC"
-        val strokeHex = if (dark) "#475569" else "#CBD5E1"
+        val fillHex = if (dark) "#1E293B" else "#F1F5F9"
+        val strokeHex = if (dark) "#64748B" else "#94A3B8"
         val textColor = Color.parseColor(if (dark) "#F8FAFC" else "#0F172A")
 
-        applyTintedRoundedSurface(btnCsv, fillHex, strokeHex, radiusDp = 10f, strokeWidthDp = 1f)
+        applyTintedRoundedSurface(btnCsv, fillHex, strokeHex, radiusDp = 10f, strokeWidthDp = 1.5f)
         btnCsv.setTextColor(textColor)
 
-        applyTintedRoundedSurface(btnShare, fillHex, strokeHex, radiusDp = 10f, strokeWidthDp = 1f)
+        applyTintedRoundedSurface(btnShare, fillHex, strokeHex, radiusDp = 10f, strokeWidthDp = 1.5f)
         btnShare.setTextColor(textColor)
     }
 
@@ -2868,114 +2843,6 @@ class MainActivity : AppCompatActivity() {
         ensureBrightnessSectionInSettings()
         ensureVoltageCalibrationInSettings()
         ensureElmInterfaceSectionInSettings()
-    }
-
-    private fun normalizeSettingsProportions(dark: Boolean) {
-        val density = resources.displayMetrics.density
-        fun dp(v: Float): Int = (v * density).toInt()
-
-        val settingsPanel = v<ViewGroup>("layoutSettingsPanel") ?: return
-        settingsPanel.setPadding(dp(10f), dp(10f), dp(10f), dp(12f))
-
-        listOf(
-            "layoutThemeGroupContent",
-            "layoutSoundGroupContent",
-            "layoutObdAlertsGroupContent"
-        ).forEach { groupId ->
-            v<ViewGroup>(groupId)?.apply {
-                setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
-                val lp = layoutParams
-                if (lp is ViewGroup.MarginLayoutParams) {
-                    lp.topMargin = dp(6f)
-                    lp.bottomMargin = dp(2f)
-                    layoutParams = lp
-                }
-            }
-        }
-
-        listOf("btnToggleThemeGroup", "btnToggleSoundGroup", "btnToggleObdAlertsGroup").forEach { tabId ->
-            v<View>(tabId)?.apply {
-                setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
-                val lp = layoutParams
-                if (lp is ViewGroup.MarginLayoutParams) {
-                    lp.topMargin = dp(8f)
-                    layoutParams = lp
-                }
-            }
-        }
-
-        listOf("btnThemeLight", "btnThemeDark", "btnThemeAuto").forEach { btnId ->
-            v<Button>(btnId)?.apply {
-                minHeight = dp(42f)
-                minimumHeight = dp(42f)
-                textSize = 11.5f
-                setPadding(dp(6f), 0, dp(6f), 0)
-                val lp = layoutParams
-                if (lp is LinearLayout.LayoutParams) {
-                    lp.height = dp(42f)
-                    layoutParams = lp
-                }
-            }
-        }
-
-        listOf("btnMuteSound", "btnToggleSoundAlerts").forEach { btnId ->
-            v<Button>(btnId)?.apply {
-                minHeight = dp(42f)
-                minimumHeight = dp(42f)
-                textSize = 11.5f
-                setPadding(dp(8f), 0, dp(8f), 0)
-                val lp = layoutParams
-                if (lp is LinearLayout.LayoutParams) {
-                    lp.height = dp(42f)
-                    layoutParams = lp
-                }
-            }
-        }
-
-        v<Button>("btnToggleChartStyle")?.apply {
-            minHeight = dp(42f)
-            minimumHeight = dp(42f)
-            textSize = 12f
-            setPadding(dp(10f), 0, dp(10f), 0)
-            val lp = layoutParams
-            if (lp is ViewGroup.MarginLayoutParams) {
-                lp.topMargin = dp(8f)
-                layoutParams = lp
-            }
-        }
-
-        listOf("btnConnectBt", "btnSelectBtDevice", "btnDisconnectBtQuick").forEach { btnId ->
-            v<Button>(btnId)?.apply {
-                minHeight = dp(42f)
-                minimumHeight = dp(42f)
-                textSize = 11.5f
-                setPadding(dp(8f), 0, dp(8f), 0)
-            }
-        }
-
-        val thresholdChipBg = if (dark) "#1E293B" else "#F1F5F9"
-        val thresholdChipBorder = if (dark) "#334155" else "#CBD5E1"
-        val thresholdChipText = Color.parseColor(if (dark) "#F8FAFC" else "#0F172A")
-        listOf(
-            "tvAlertCoolantValue",
-            "tvAlertOilValue",
-            "tvAlertEgtValue",
-            "tvAlertVoltageValue"
-        ).forEach { chipId ->
-            v<TextView>(chipId)?.apply {
-                minHeight = dp(34f)
-                gravity = Gravity.CENTER
-                setPadding(dp(10f), dp(5f), dp(10f), dp(5f))
-                applyTintedRoundedSurface(
-                    target = this,
-                    fillHex = thresholdChipBg,
-                    strokeHex = thresholdChipBorder,
-                    radiusDp = 8f,
-                    strokeWidthDp = 1f
-                )
-                setTextColor(thresholdChipText)
-            }
-        }
     }
 
     private suspend fun scanInsigniaModulesMultiProtocol() {
@@ -3711,8 +3578,7 @@ class MainActivity : AppCompatActivity() {
                 target = this,
                 fillHex = if (!enabled) activeBlue else inactiveBg,
                 strokeHex = if (!enabled) activeBorder else inactiveBorder,
-                radiusDp = 10f,
-                strokeWidthDp = 1f
+                radiusDp = 10f
             )
             setTextColor(if (!enabled) Color.WHITE else inactiveText)
         }
@@ -3721,8 +3587,7 @@ class MainActivity : AppCompatActivity() {
                 target = this,
                 fillHex = if (enabled) activeBlue else inactiveBg,
                 strokeHex = if (enabled) activeBorder else inactiveBorder,
-                radiusDp = 10f,
-                strokeWidthDp = 1f
+                radiusDp = 10f
             )
             setTextColor(if (enabled) Color.WHITE else inactiveText)
         }
@@ -3755,8 +3620,7 @@ class MainActivity : AppCompatActivity() {
                     target = this,
                     fillHex = if (sel) activeBlue else inactiveBg,
                     strokeHex = if (sel) activeBorder else inactiveBorder,
-                    radiusDp = 10f,
-                    strokeWidthDp = 1f
+                    radiusDp = 10f
                 )
                 setTextColor(if (sel) Color.WHITE else inactiveText)
             }
@@ -3894,7 +3758,7 @@ class MainActivity : AppCompatActivity() {
         fillHex: String,
         strokeHex: String,
         radiusDp: Float = 16f,
-        strokeWidthDp: Float = 1.0f
+        strokeWidthDp: Float = 1.2f
     ) {
         if (target == null) return
         if (target is Button) {
@@ -3983,7 +3847,7 @@ class MainActivity : AppCompatActivity() {
             target = v<View>("btnSelectBtDevice"),
             fillHex = if (dark) "#1E3A8A" else "#DBEAFE",
             strokeHex = if (dark) "#60A5FA" else "#93C5FD",
-            radiusDp = 10f,
+            radiusDp = 12f,
             strokeWidthDp = 1f
         )
         v<Button>("btnSelectBtDevice")?.setTextColor(Color.parseColor(if (dark) "#EFF6FF" else "#1D4ED8"))
@@ -3992,7 +3856,7 @@ class MainActivity : AppCompatActivity() {
             target = v<View>("btnDisconnectBtQuick"),
             fillHex = if (dark) "#334155" else "#F8FAFC",
             strokeHex = stroke,
-            radiusDp = 10f,
+            radiusDp = 12f,
             strokeWidthDp = 1f
         )
         v<Button>("btnDisconnectBtQuick")?.setTextColor(Color.parseColor(if (dark) "#F1F5F9" else "#334155"))
@@ -4001,7 +3865,7 @@ class MainActivity : AppCompatActivity() {
             target = v<View>("tvDayNightBadge"),
             fillHex = if (dark) "#0F172A" else "#F8FAFC",
             strokeHex = stroke,
-            radiusDp = 10f,
+            radiusDp = 12f,
             strokeWidthDp = 1f
         )
 
@@ -4054,7 +3918,6 @@ class MainActivity : AppCompatActivity() {
         ensureBrightnessSectionInSettings()
         ensureVoltageCalibrationInSettings()
         ensureElmInterfaceSectionInSettings()
-        normalizeSettingsProportions(dark)
         syncVoltageCalibrationUi()
         syncElmInterfaceSectionUi()
 
@@ -5383,7 +5246,7 @@ class MainActivity : AppCompatActivity() {
                 fillHex = if (connected) "#16A34A" else "#F59E0B",
                 strokeHex = if (connected) "#15803D" else "#D97706",
                 radiusDp = 10f,
-                strokeWidthDp = 1f
+                strokeWidthDp = 1.5f
             )
             setTextColor(Color.WHITE)
         }
