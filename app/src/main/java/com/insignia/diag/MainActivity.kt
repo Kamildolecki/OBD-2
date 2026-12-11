@@ -60,6 +60,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 class MainActivity : AppCompatActivity() {
@@ -150,6 +152,7 @@ class MainActivity : AppCompatActivity() {
 
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val clockHandler = Handler(Looper.getMainLooper())
+    private val busMutex = Mutex()
     private var connectionBlinkAnimator: ValueAnimator? = null
     private var splashAnimator: ValueAnimator? = null
     private var splashProgressBar: ProgressBar? = null
@@ -260,6 +263,7 @@ class MainActivity : AppCompatActivity() {
     @Volatile private var multiModuleScanReport: List<String> = emptyList()
 
     @Volatile private var isDpfRegenActive = false
+    @Volatile private var dpfRegenCandidateCount = 0
     @Volatile private var dpfRegenStartMs: Long? = null
     @Volatile private var dpfRegenStartTimestamp: String? = null
     @Volatile private var dpfRegenStartSoot: Int? = null
@@ -287,7 +291,8 @@ class MainActivity : AppCompatActivity() {
         return findViewById(id) as? T
     }
 
-    private fun isBusyScanner(): Boolean = isScanningMultiModules || modulesScanner.isScanningModules
+    private fun isBusyScanner(): Boolean =
+        isScanningMultiModules || modulesScanner.isScanningModules || busMutex.isLocked
 
     private fun invokeViewMethod(target: View?, methodName: String, vararg args: Any) {
         if (target == null) return
@@ -573,6 +578,19 @@ class MainActivity : AppCompatActivity() {
         ensureBluetoothPermissionsIfNeeded(autoConnectAfterGrant = false)
         applyCustomAppIconToSplash()
         runSplashLoadingAndShowMain()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (themeMode == ThemeMode.AUTO) {
+            applyThemeNow()
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        updateOilMileageFromTrip()
+        saveOilMileagePrefs()
     }
 
     private fun saveOilMileagePrefs() {
@@ -1069,13 +1087,7 @@ class MainActivity : AppCompatActivity() {
         fastGaugeJob?.cancel()
         reconnectJob?.cancel()
         manualDisconnect = true
-        runCatching {
-            if (isConnected) {
-                sendCommandAndRead("AT H0", 90L, flushBefore = false)
-                sendCommandAndRead("AT SH 7E0", 90L, flushBefore = false)
-                sendCommandAndRead("AT CRA 7E8", 90L, flushBefore = false)
-            }
-        }
+        isConnected = false
         closeSocketQuietly()
         soundController.release()
         uiScope.cancel()
@@ -1173,6 +1185,7 @@ class MainActivity : AppCompatActivity() {
         updateOilMileageFromTrip()
         saveOilMileagePrefs()
         manualDisconnect = true
+        isConnected = false
         reconnectJob?.cancel()
         pollJob?.cancel()
         fastGaugeJob?.cancel()
@@ -1205,7 +1218,13 @@ class MainActivity : AppCompatActivity() {
             scope = uiScope,
             isConnected = { isConnected },
             isDarkTheme = { isDarkThemeActive() },
-            sendRawCommand = { cmd, wait -> sendCommandAndRead(cmd, wait, flushBefore = false) },
+            sendRawCommand = { cmd, wait ->
+                busMutex.withLock {
+                    withContext(Dispatchers.IO) {
+                        sendCommandAndRead(cmd, wait, flushBefore = false)
+                    }
+                }
+            },
             onLog = { appendLog(it) }
         )
     }
@@ -1397,9 +1416,7 @@ class MainActivity : AppCompatActivity() {
             disconnectBluetoothManual()
         }
 
-        v<View>("cardTurbo")?.setOnClickListener {
-            openEngineHealthDialog()
-        }
+        v<View>("cardTurbo")?.setOnClickListener { openEngineHealthDialog() }
         v<View>("cardVoltage")?.setOnClickListener { }
         v<View>("cardFuelTank")?.setOnClickListener { }
         v<View>("cardIntakeTemp")?.setOnClickListener { }
@@ -1469,15 +1486,17 @@ class MainActivity : AppCompatActivity() {
                 appendLog("Brak połączenia ELM327 do odświeżenia temperatury oleju.")
                 return@setOnClickListener
             }
-            uiScope.launch(Dispatchers.IO) {
-                ensureEngineHeaderActive()
-                val oilRaw = sendCommandAndRead("015C", 220L, flushBefore = false)
-                val oilTemp = parsePid0105Temp(oilRaw)
-                if (oilTemp != null) lastOilTempC = oilTemp
-                withContext(Dispatchers.Main) {
-                    updateOilUi(oilTemp = lastOilTempC, oilLifePct = lastOilLifePct)
-                    appendLog("Odświeżono temp. oleju: ${lastOilTempC?.let { "$it °C" } ?: "brak"}")
+            uiScope.launch {
+                busMutex.withLock {
+                    withContext(Dispatchers.IO) {
+                        ensureEngineHeaderActive()
+                        val oilRaw = sendCommandAndRead("015C", 220L, flushBefore = false)
+                        val oilTemp = parsePid0105Temp(oilRaw)
+                        if (oilTemp != null) lastOilTempC = oilTemp
+                    }
                 }
+                updateOilUi(oilTemp = lastOilTempC, oilLifePct = lastOilLifePct)
+                appendLog("Odświeżono temp. oleju: ${lastOilTempC?.let { "$it °C" } ?: "brak"}")
             }
         }
 
@@ -1493,17 +1512,13 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        v<View>("cardDpfSoot")?.setOnClickListener {
-            openDpfAssistantDialog()
-        }
+        v<View>("cardDpfSoot")?.setOnClickListener { openDpfAssistantDialog() }
         v<View>("cardDpfSoot")?.setOnLongClickListener {
             openDpfDiscoveryDialog()
             true
         }
 
-        v<View>("cardDpfRegen")?.setOnClickListener {
-            openDpfAssistantDialog()
-        }
+        v<View>("cardDpfRegen")?.setOnClickListener { openDpfAssistantDialog() }
         v<View>("cardDpfRegen")?.setOnLongClickListener {
             openDpfDiscoveryDialog()
             true
@@ -1775,63 +1790,65 @@ class MainActivity : AppCompatActivity() {
             appendLog("Skaner modułów już trwa.")
             return
         }
-        isScanningMultiModules = true
-        v<Button>("btnScanModules")?.isEnabled = false
+        busMutex.withLock {
+            isScanningMultiModules = true
+            v<Button>("btnScanModules")?.isEnabled = false
 
-        val activeList = mutableListOf<String>()
-        val dtcsAll = mutableListOf<String>()
+            val activeList = mutableListOf<String>()
+            val dtcsAll = mutableListOf<String>()
 
-        try {
-            withContext(Dispatchers.IO) {
-                sendCommandAndRead("AT H1", 140L, flushBefore = true)
-                sendCommandAndRead("AT CRA", 130L, flushBefore = false)
-                sendCommandAndRead("AT AR", 130L, flushBefore = false)
+            try {
+                withContext(Dispatchers.IO) {
+                    sendCommandAndRead("AT H1", 140L, flushBefore = true)
+                    sendCommandAndRead("AT CRA", 130L, flushBefore = false)
+                    sendCommandAndRead("AT AR", 130L, flushBefore = false)
 
-                for (target in INSIGNIA_MODULE_TARGETS) {
-                    if (!isConnected) break
-                    sendCommandAndRead("AT SP ${target.protocol}", 170L, flushBefore = false)
-                    sendCommandAndRead("AT SH ${target.txHeader}", 140L, flushBefore = false)
-                    sendCommandAndRead("AT CRA ${target.rxFilter}", 140L, flushBefore = false)
+                    for (target in INSIGNIA_MODULE_TARGETS) {
+                        if (!isConnected) break
+                        sendCommandAndRead("AT SP ${target.protocol}", 170L, flushBefore = false)
+                        sendCommandAndRead("AT SH ${target.txHeader}", 140L, flushBefore = false)
+                        sendCommandAndRead("AT CRA ${target.rxFilter}", 140L, flushBefore = false)
 
-                    val probe0100 = sendCommandAndRead("0100", 360L, flushBefore = false)
-                    val probe2201 = if (!hasValidObdResponse(probe0100)) {
-                        sendCommandAndRead("220100", 360L, flushBefore = false)
-                    } else {
-                        ""
-                    }
-                    val probe03 = sendCommandAndRead("03", 360L, flushBefore = false)
+                        val probe0100 = sendCommandAndRead("0100", 360L, flushBefore = false)
+                        val probe2201 = if (!hasValidObdResponse(probe0100)) {
+                            sendCommandAndRead("220100", 360L, flushBefore = false)
+                        } else {
+                            ""
+                        }
+                        val probe03 = sendCommandAndRead("03", 360L, flushBefore = false)
 
-                    val responded = hasValidObdResponse(probe0100) ||
-                        hasValidObdResponse(probe2201) ||
-                        hasValidObdResponse(probe03)
+                        val responded = hasValidObdResponse(probe0100) ||
+                            hasValidObdResponse(probe2201) ||
+                            hasValidObdResponse(probe03)
 
-                    if (responded) {
-                        activeList.add("${target.name} (${target.txHeader}→${target.rxFilter})")
-                        dtcsAll.addAll(parseDtcListFromHex(probe03, 0x43))
+                        if (responded) {
+                            activeList.add("${target.name} (${target.txHeader}→${target.rxFilter})")
+                            dtcsAll.addAll(parseDtcListFromHex(probe03, 0x43))
+                        }
                     }
                 }
-            }
 
-            activeModulesCount = activeList.size
-            multiModuleScanReport = activeList
-            if (dtcsAll.isNotEmpty()) {
-                detectedDtcCodes = (detectedDtcCodes + dtcsAll).distinct()
-            }
+                activeModulesCount = activeList.size
+                multiModuleScanReport = activeList
+                if (dtcsAll.isNotEmpty()) {
+                    detectedDtcCodes = (detectedDtcCodes + dtcsAll).distinct()
+                }
 
-            v<TextView>("tvModulesSummary")?.text =
-                "Aktywne moduły: ${activeList.size}/${INSIGNIA_MODULE_TARGETS.size} · Wykryte DTC: ${detectedDtcCodes.size}"
+                v<TextView>("tvModulesSummary")?.text =
+                    "Aktywne moduły: ${activeList.size}/${INSIGNIA_MODULE_TARGETS.size} · Wykryte DTC: ${detectedDtcCodes.size}"
 
-            if (activeList.isNotEmpty()) {
-                appendLog("Moduły aktywne (${activeList.size}): ${activeList.joinToString(", ")}")
-            } else {
-                appendLog("Skan wielomodułowy: brak odpowiedzi modułów (sprawdź zapłon i obsługę MS-CAN/SW-CAN).")
+                if (activeList.isNotEmpty()) {
+                    appendLog("Moduły aktywne (${activeList.size}): ${activeList.joinToString(", ")}")
+                } else {
+                    appendLog("Skan wielomodułowy: brak odpowiedzi modułów (sprawdź zapłon i obsługę MS-CAN/SW-CAN).")
+                }
+            } finally {
+                withContext(Dispatchers.IO) {
+                    runCatching { restoreDefaultEngineBus() }
+                }
+                isScanningMultiModules = false
+                v<Button>("btnScanModules")?.isEnabled = isConnected && !modulesScanner.isScanningModules
             }
-        } finally {
-            withContext(Dispatchers.IO) {
-                runCatching { restoreDefaultEngineBus() }
-            }
-            isScanningMultiModules = false
-            v<Button>("btnScanModules")?.isEnabled = isConnected && !modulesScanner.isScanningModules
         }
     }
 
@@ -1856,40 +1873,45 @@ class MainActivity : AppCompatActivity() {
             appendLog("Brak połączenia ELM327 do skanowania DID-ów Mode 22.")
             return
         }
-        uiScope.launch(Dispatchers.IO) {
-            try {
-                restoreDefaultEngineBus()
-                val hits = mutableListOf<String>()
-                for (did in EXTENDED_A20DTH_DIDS) {
-                    val resp = sendCommandAndRead(did, 200L, flushBefore = false)
-                    val parsed = ObdFrameParser.parseReply(resp, expectedHeader = "7E8")
-                    if (parsed.isNegativeResponse) {
-                        Thread.sleep(20L)
-                        continue
-                    }
-                    val didCode = did.removePrefix("22")
-                    val fromParser = ObdFrameParser.extractDidPayload(parsed.payloadBytes, didCode)
-                    val payload = fromParser ?: parseMode22PayloadBytes(resp, didCode)
-                    if (payload.isNotEmpty()) {
-                        val pHex = payload.joinToString(" ") { String.format(Locale.US, "%02X", it) }
-                        val pDec = payload.joinToString(",") { it.toString() }
-                        val u16 = if (payload.size >= 2) (payload[0] * 256) + payload[1] else null
-                        val u16Part = u16?.let { " u16=$it" } ?: ""
-                        hits.add("$did -> ${formatFullRawBytes(resp)} | DATA=[$pHex] (dec=[$pDec]$u16Part)")
-                    }
-                    Thread.sleep(20L)
-                }
+        uiScope.launch {
+            busMutex.withLock {
+                withContext(Dispatchers.IO) {
+                    try {
+                        restoreDefaultEngineBus()
+                        val hits = mutableListOf<String>()
+                        for (did in EXTENDED_A20DTH_DIDS) {
+                            if (!isConnected) break
+                            val resp = sendCommandAndRead(did, 200L, flushBefore = false)
+                            val parsed = ObdFrameParser.parseReply(resp, expectedHeader = "7E8")
+                            if (parsed.isNegativeResponse) {
+                                Thread.sleep(20L)
+                                continue
+                            }
+                            val didCode = did.removePrefix("22")
+                            val fromParser = ObdFrameParser.extractDidPayload(parsed.payloadBytes, didCode)
+                            val payload = fromParser ?: parseMode22PayloadBytes(resp, didCode)
+                            if (payload.isNotEmpty()) {
+                                val pHex = payload.joinToString(" ") { String.format(Locale.US, "%02X", it) }
+                                val pDec = payload.joinToString(",") { it.toString() }
+                                val u16 = if (payload.size >= 2) (payload[0] * 256) + payload[1] else null
+                                val u16Part = u16?.let { " u16=$it" } ?: ""
+                                hits.add("$did -> ${formatFullRawBytes(resp)} | DATA=[$pHex] (dec=[$pDec]$u16Part)")
+                            }
+                            Thread.sleep(20L)
+                        }
 
-                withContext(Dispatchers.Main) {
-                    if (hits.isEmpty()) {
-                        appendLog("Skan Mode 22: brak odpowiedzi 62xx na liście kandydatów (${EXTENDED_A20DTH_DIDS.size} DID).")
-                    } else {
-                        appendLog("Skan Mode 22 — aktywne DID-y (${hits.size}/${EXTENDED_A20DTH_DIDS.size}):")
-                        hits.forEach { appendLog("  $it") }
+                        withContext(Dispatchers.Main) {
+                            if (hits.isEmpty()) {
+                                appendLog("Skan Mode 22: brak odpowiedzi 62xx na liście kandydatów (${EXTENDED_A20DTH_DIDS.size} DID).")
+                            } else {
+                                appendLog("Skan Mode 22 — aktywne DID-y (${hits.size}/${EXTENDED_A20DTH_DIDS.size}):")
+                                hits.forEach { appendLog("  $it") }
+                            }
+                        }
+                    } finally {
+                        runCatching { restoreDefaultEngineBus() }
                     }
                 }
-            } finally {
-                runCatching { restoreDefaultEngineBus() }
             }
         }
     }
@@ -1932,7 +1954,8 @@ class MainActivity : AppCompatActivity() {
         return out
     }
 
-    private fun logDidChanges(pairs: List<Pair<String, String>>) {
+    private fun buildDidChangeLines(pairs: List<Pair<String, String>>): List<String> {
+        val out = mutableListOf<String>()
         for ((did, raw) in pairs) {
             val compact = raw.replace("\n", " ").replace("\r", " ").trim()
             if (compact.isBlank() ||
@@ -1974,9 +1997,10 @@ class MainActivity : AppCompatActivity() {
                 val u16Part = u16?.let { " u16=$it" } ?: ""
                 val u32Part = u32?.let { " u32=$it" } ?: ""
                 val payloadInfo = " | DATA=[$pHex] (dec=[$pDec]$u16Part$u32Part)"
-                appendLog("DID $did -> ${formatFullRawBytes(compact)}$payloadInfo")
+                out.add("DID $did -> ${formatFullRawBytes(compact)}$payloadInfo")
             }
         }
+        return out
     }
 
     private fun buildEngineHealthSnapshot(): DiagEngineHealthHelper.EngineHealthSnapshot {
@@ -2926,40 +2950,43 @@ class MainActivity : AppCompatActivity() {
         fastGaugeJob?.cancel()
         updateConnectionUi(connected = false, statusLabel = "Łączenie...")
 
-        uiScope.launch(Dispatchers.IO) {
-            try {
-                closeSocketQuietly()
-                val device: BluetoothDevice = adapter.getRemoteDevice(address)
-                val socket = device.createRfcommSocketToServiceRecord(SPP_UUID)
-                adapter.cancelDiscovery()
-                socket.connect()
+        uiScope.launch {
+            busMutex.withLock {
+                withContext(Dispatchers.IO) {
+                    try {
+                        closeSocketQuietly()
+                        val device: BluetoothDevice = adapter.getRemoteDevice(address)
+                        val socket = device.createRfcommSocketToServiceRecord(SPP_UUID)
+                        adapter.cancelDiscovery()
+                        socket.connect()
 
-                synchronized(btIoLock) {
-                    btSocket = socket
-                    btInput = socket.inputStream
-                    btOutput = socket.outputStream
-                    btInput?.let { drainInputBuffer(it, settleMs = 60L) }
-                }
+                        synchronized(btIoLock) {
+                            btSocket = socket
+                            btInput = socket.inputStream
+                            btOutput = socket.outputStream
+                            btInput?.let { drainInputBuffer(it, settleMs = 60L) }
+                        }
 
-                isConnected = true
-                initElm327Sequence()
+                        isConnected = true
+                        initElm327Sequence()
 
-                withContext(Dispatchers.Main) {
-                    updateConnectionUi(connected = true, statusLabel = "Połączono")
-                    soundController.play(SoundEvent.BT_CONNECTED)
-                    appendLog("Połączono z ELM327 [$address].")
+                        withContext(Dispatchers.Main) {
+                            updateConnectionUi(connected = true, statusLabel = "Połączono")
+                            soundController.play(SoundEvent.BT_CONNECTED)
+                            appendLog("Połączono z ELM327 [$address].")
+                        }
+                        startFastGaugeLoop()
+                        startPollingLoop()
+                    } catch (e: Exception) {
+                        closeSocketQuietly()
+                        isConnected = false
+                        withContext(Dispatchers.Main) {
+                            updateConnectionUi(connected = false, statusLabel = "Błąd połączenia")
+                            appendLog("Nie udało się połączyć: ${e.message ?: e.javaClass.simpleName}")
+                        }
+                        scheduleAutoReconnectIfNeeded()
+                    }
                 }
-                startFastGaugeLoop()
-                startPollingLoop()
-                pollLiveTelemetryOnce()
-            } catch (e: Exception) {
-                closeSocketQuietly()
-                isConnected = false
-                withContext(Dispatchers.Main) {
-                    updateConnectionUi(connected = false, statusLabel = "Błąd połączenia")
-                    appendLog("Nie udało się połączyć: ${e.message ?: e.javaClass.simpleName}")
-                }
-                scheduleAutoReconnectIfNeeded()
             }
         }
     }
@@ -3027,7 +3054,7 @@ class MainActivity : AppCompatActivity() {
         fastGaugeJob?.cancel()
         fastGaugeJob = uiScope.launch(Dispatchers.IO) {
             while (isActive && isConnected) {
-                if (!isBusyScanner()) {
+                if (!busMutex.isLocked && !isBusyScanner()) {
                     val rpmRaw = sendCommandAndRead("010C", 120L, flushBefore = false)
                     val spdRaw = sendCommandAndRead("010D", 120L, flushBefore = false)
                     val parsedRpm = parsePid010CRpm(rpmRaw)
@@ -3079,7 +3106,7 @@ class MainActivity : AppCompatActivity() {
         pollJob?.cancel()
         pollJob = uiScope.launch(Dispatchers.IO) {
             while (isActive && isConnected) {
-                if (!isBusyScanner()) {
+                if (!busMutex.isLocked && !isBusyScanner()) {
                     pollLiveTelemetryOnce()
                 }
                 delay(pollIntervalMs)
@@ -3274,6 +3301,7 @@ class MainActivity : AppCompatActivity() {
             val didHex = "22" + key.removePrefix("did_")
             didPairs.add(didHex to obdQueue.responseFor(key))
         }
+        val didLogLines = buildDidChangeLines(didPairs)
 
         if (voltage != null && voltage > 4.0) {
             minCrankVoltageV = minOf(minCrankVoltageV ?: voltage, voltage)
@@ -3302,7 +3330,7 @@ class MainActivity : AppCompatActivity() {
         val nowMs = SystemClock.elapsedRealtime()
         processDpfRegenState(sootPct = nextSootPct, egtC = effectiveEgtInt, nowMs = nowMs)
 
-        uiScope.launch(Dispatchers.Main) {
+        withContext(Dispatchers.Main) {
             dpfController.updateLiveTelemetry(
                 sootPercent = nextSootPct,
                 distanceSinceRegenKm = nextDistanceKm,
@@ -3310,7 +3338,7 @@ class MainActivity : AppCompatActivity() {
                 diffPressureKpa = smoothDiffPressureKpa ?: nextDiffDouble ?: nextDiffInt?.toDouble(),
                 regenActive = isDpfRegenActive
             )
-            logDidChanges(didPairs)
+            didLogLines.forEach { appendLog(it) }
             applyTelemetryToUi(
                 rpm = rpm,
                 speedKmh = speed,
@@ -3425,8 +3453,18 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun processDpfRegenState(sootPct: Int?, egtC: Int?, nowMs: Long) {
-        val regenDetected = (egtC != null && egtC >= 520) || (isDpfRegenActive && (egtC == null || egtC >= 430))
-        if (regenDetected && !isDpfRegenActive) {
+        val highTempCondition = egtC != null && egtC >= 550 && (sootPct == null || sootPct >= 25)
+        if (highTempCondition && !isDpfRegenActive) {
+            dpfRegenCandidateCount++
+        } else if (!isDpfRegenActive) {
+            dpfRegenCandidateCount = 0
+        }
+
+        val confirmedStart = !isDpfRegenActive && dpfRegenCandidateCount >= 3
+        val stillActive = isDpfRegenActive && (egtC == null || egtC >= 430)
+
+        if (confirmedStart) {
+            dpfRegenCandidateCount = 0
             isDpfRegenActive = true
             dpfRegenStartMs = nowMs
             dpfRegenStartTimestamp = SimpleDateFormat("dd.MM HH:mm", Locale.getDefault()).format(Date())
@@ -3440,7 +3478,7 @@ class MainActivity : AppCompatActivity() {
             )
             soundController.play(SoundEvent.DPF_REGEN_START)
             appendLog("Wykryto start wypalania DPF (sadza: ${sootPct?.let { "$it%" } ?: "—"}, EGT: ${egtC?.let { "$it °C" } ?: "—"}). ")
-        } else if (isDpfRegenActive) {
+        } else if (stillActive) {
             if (egtC != null) {
                 dpfRegenMaxEgt = maxOf(dpfRegenMaxEgt ?: egtC, egtC)
             }
@@ -3471,6 +3509,8 @@ class MainActivity : AppCompatActivity() {
                 appendLog("Zakończono wypalanie DPF (sadza końcowa: ${sootPct?.let { "$it%" } ?: "—"}). ")
                 clearActiveDpfRegenState()
             }
+        } else if (isDpfRegenActive) {
+            clearActiveDpfRegenState()
         }
     }
 
@@ -3484,6 +3524,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun clearActiveDpfRegenState() {
         isDpfRegenActive = false
+        dpfRegenCandidateCount = 0
         dpfRegenStartMs = null
         dpfRegenStartTimestamp = null
         dpfRegenStartSoot = null
@@ -3694,31 +3735,33 @@ class MainActivity : AppCompatActivity() {
             appendLog("Brak połączenia ELM327 do skanowania kodów DTC.")
             return
         }
-        v<Button>("btnScanDtc")?.isEnabled = false
-        v<TextView>("tvDtcStatusBanner")?.text = "⏳ Skanowanie kodów błędów DTC (Mode 03 / 07)..."
+        busMutex.withLock {
+            v<Button>("btnScanDtc")?.isEnabled = false
+            v<TextView>("tvDtcStatusBanner")?.text = "⏳ Skanowanie kodów błędów DTC (Mode 03 / 07)..."
 
-        val found = withContext(Dispatchers.IO) {
-            ensureEngineHeaderActive()
-            val mode03 = sendCommandAndRead("03", 450L, flushBefore = false)
-            val mode07 = sendCommandAndRead("07", 450L, flushBefore = false)
-            (parseDtcListFromHex(mode03, 0x43) + parseDtcListFromHex(mode07, 0x47)).distinct()
-        }
+            val found = withContext(Dispatchers.IO) {
+                ensureEngineHeaderActive()
+                val mode03 = sendCommandAndRead("03", 450L, flushBefore = false)
+                val mode07 = sendCommandAndRead("07", 450L, flushBefore = false)
+                (parseDtcListFromHex(mode03, 0x43) + parseDtcListFromHex(mode07, 0x47)).distinct()
+            }
 
-        detectedDtcCodes = found
-        v<Button>("btnScanDtc")?.isEnabled = true
+            detectedDtcCodes = found
+            v<Button>("btnScanDtc")?.isEnabled = true
 
-        val banner = v<TextView>("tvDtcStatusBanner")
-        if (found.isEmpty()) {
-            banner?.text = "✅ Kody DTC: brak zapisanych błędów w ECU (0)"
-            banner?.setBackgroundColor(Color.parseColor("#DCFCE7"))
-            banner?.setTextColor(Color.parseColor("#166534"))
-            appendLog("Skanowanie DTC zakończone: brak błędów.")
-        } else {
-            banner?.text = "⚠️ Wykryto kody DTC (${found.size}): ${found.joinToString(", ")} (dotknij, aby otworzyć)"
-            banner?.setBackgroundColor(Color.parseColor("#FEE2E2"))
-            banner?.setTextColor(Color.parseColor("#991B1B"))
-            soundController.play(SoundEvent.HIGH_THRESHOLD)
-            appendLog("Wykryto kody DTC: ${found.joinToString(", ")}")
+            val banner = v<TextView>("tvDtcStatusBanner")
+            if (found.isEmpty()) {
+                banner?.text = "✅ Kody DTC: brak zapisanych błędów w ECU (0)"
+                banner?.setBackgroundColor(Color.parseColor("#DCFCE7"))
+                banner?.setTextColor(Color.parseColor("#166534"))
+                appendLog("Skanowanie DTC zakończone: brak błędów.")
+            } else {
+                banner?.text = "⚠️ Wykryto kody DTC (${found.size}): ${found.joinToString(", ")} (dotknij, aby otworzyć)"
+                banner?.setBackgroundColor(Color.parseColor("#FEE2E2"))
+                banner?.setTextColor(Color.parseColor("#991B1B"))
+                soundController.play(SoundEvent.HIGH_THRESHOLD)
+                appendLog("Wykryto kody DTC: ${found.joinToString(", ")}")
+            }
         }
     }
 
@@ -3797,10 +3840,12 @@ class MainActivity : AppCompatActivity() {
             .setTitle("Skasować błędy DTC (Mode 04)?")
             .setMessage("Spowoduje to wyczyszczenie kodów błędów i zgaszenie kontrolki Check Engine w sterowniku silnika.")
             .setPositiveButton("Kasuj błędy") { _, _ ->
-                uiScope.launch(Dispatchers.IO) {
-                    ensureEngineHeaderActive()
-                    val resp = sendCommandAndRead("04", 550L, flushBefore = false)
-                    withContext(Dispatchers.Main) {
+                uiScope.launch {
+                    busMutex.withLock {
+                        val resp = withContext(Dispatchers.IO) {
+                            ensureEngineHeaderActive()
+                            sendCommandAndRead("04", 550L, flushBefore = false)
+                        }
                         detectedDtcCodes = emptyList()
                         v<TextView>("tvDtcStatusBanner")?.apply {
                             text = "✅ Wysłano komendę kasowania DTC (04). Zeskanuj ponownie, aby potwierdzić."
@@ -4003,7 +4048,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        if (ioFailure) {
+        if (ioFailure && !manualDisconnect) {
             uiScope.launch(Dispatchers.Main) {
                 updateConnectionUi(connected = false, statusLabel = "Utracono połączenie")
                 scheduleAutoReconnectIfNeeded()
