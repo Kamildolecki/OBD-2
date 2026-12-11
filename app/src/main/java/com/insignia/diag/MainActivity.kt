@@ -23,6 +23,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
 import android.text.InputType
 import android.view.Gravity
 import android.view.KeyEvent
@@ -86,6 +87,9 @@ class MainActivity : AppCompatActivity() {
         private const val PREF_MAIN_TILES_HIDDEN = "main_tiles_hidden_v1"
         private const val PREF_OIL_DISTANCE_KM = "oil_distance_km"
         private const val PREF_OIL_INTERVAL_KM = "oil_interval_km"
+        private const val PREF_SCREEN_BRIGHTNESS = "screen_brightness_pct"
+        private const val PREF_NIGHT_DIM_ENABLED = "screen_night_dim_enabled"
+        private const val PREF_PREV_BRIGHTNESS = "screen_prev_brightness_pct"
 
         private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
 
@@ -197,6 +201,11 @@ class MainActivity : AppCompatActivity() {
     private var chartStyleMode: Int = 0
     private var soundVolumePct: Int = 85
 
+    private var screenBrightnessPct: Int = 80
+    private var nightDimEnabled: Boolean = false
+    private var previousBrightnessBeforeNight: Int = 80
+    private var isBrightnessGroupExpanded: Boolean = false
+
     private var oilDistanceKm: Double = 0.0
     private var oilIntervalKm: Int = 30000
     private var lastAccumulatedTripKmForOil: Double? = null
@@ -282,6 +291,305 @@ class MainActivity : AppCompatActivity() {
             } else {
                 window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
+        }
+    }
+
+    private fun getSystemBrightnessPct(): Int {
+        val sysVal = runCatching {
+            Settings.System.getInt(
+                contentResolver,
+                Settings.System.SCREEN_BRIGHTNESS
+            )
+        }.getOrNull() ?: 180
+        return ((sysVal / 255f) * 100f).toInt().coerceIn(5, 100)
+    }
+
+    private fun applyWindowBrightness(pct: Int) {
+        val clamped = pct.coerceIn(5, 100)
+        screenBrightnessPct = clamped
+        val attrs = window.attributes
+        attrs.screenBrightness = (clamped / 100f).coerceIn(0.05f, 1.0f)
+        window.attributes = attrs
+    }
+
+    private fun toggleNightBrightnessMode() {
+        if (!nightDimEnabled) {
+            if (screenBrightnessPct > 20) {
+                previousBrightnessBeforeNight = screenBrightnessPct
+            }
+            nightDimEnabled = true
+            applyWindowBrightness(12)
+        } else {
+            nightDimEnabled = false
+            applyWindowBrightness(previousBrightnessBeforeNight.coerceIn(15, 100))
+        }
+        savePreferences()
+        syncBrightnessSectionUi()
+    }
+
+    private fun ensureBrightnessSectionInSettings() {
+        val settingsPanel = v<ViewGroup>("layoutSettingsPanel") ?: return
+        if (settingsPanel.findViewWithTag<View>("brightness_settings_block") != null) {
+            syncBrightnessSectionUi()
+            return
+        }
+
+        val density = resources.displayMetrics.density
+        fun dp(v: Float): Int = (v * density).toInt()
+
+        val block = LinearLayout(this).apply {
+            tag = "brightness_settings_block"
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(10f)
+            }
+        }
+
+        val headerBar = LinearLayout(this).apply {
+            tag = "brightness_header_bar"
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            isClickable = true
+            isFocusable = true
+            setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+
+        val titleCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+
+        val tvTitle = TextView(this).apply {
+            tag = "brightness_header_title"
+            text = "☀️ JASNOŚĆ EKRANU"
+            textSize = 13.5f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        }
+
+        val tvSummary = TextView(this).apply {
+            tag = "brightness_header_summary"
+            textSize = 12f
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(2f)
+            }
+        }
+
+        val tvArrow = TextView(this).apply {
+            tag = "brightness_header_arrow"
+            text = if (isBrightnessGroupExpanded) "▲" else "▼"
+            textSize = 13f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        }
+
+        titleCol.addView(tvTitle)
+        titleCol.addView(tvSummary)
+        headerBar.addView(titleCol)
+        headerBar.addView(tvArrow)
+
+        val contentBox = LinearLayout(this).apply {
+            tag = "brightness_content_box"
+            orientation = LinearLayout.VERTICAL
+            visibility = if (isBrightnessGroupExpanded) View.VISIBLE else View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(8f)
+            }
+        }
+
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            weightSum = 2f
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+
+        val btnNight = Button(this).apply {
+            tag = "btn_brightness_night"
+            text = "🌙 PRZYCISK NOCNY"
+            textSize = 12f
+            isAllCaps = true
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            minHeight = dp(44f)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                rightMargin = dp(5f)
+            }
+            setOnClickListener { toggleNightBrightnessMode() }
+        }
+
+        val btnDay85 = Button(this).apply {
+            tag = "btn_brightness_day_reset"
+            text = "☀️ PEŁNA / 85%"
+            textSize = 12f
+            isAllCaps = true
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            minHeight = dp(44f)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                leftMargin = dp(5f)
+            }
+            setOnClickListener {
+                nightDimEnabled = false
+                previousBrightnessBeforeNight = 85
+                applyWindowBrightness(85)
+                savePreferences()
+                syncBrightnessSectionUi()
+            }
+        }
+
+        btnRow.addView(btnNight)
+        btnRow.addView(btnDay85)
+
+        val labelRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(12f)
+                bottomMargin = dp(6f)
+            }
+        }
+
+        val tvSliderLabel = TextView(this).apply {
+            tag = "brightness_slider_label"
+            textSize = 13f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+
+        val tvSliderHint = TextView(this).apply {
+            tag = "brightness_slider_hint"
+            text = "Nocny: 12%"
+            textSize = 12f
+        }
+
+        labelRow.addView(tvSliderLabel)
+        labelRow.addView(tvSliderHint)
+
+        val seekBrightness = SeekBar(this).apply {
+            tag = "seek_brightness_custom"
+            max = 95 // 5%..100%
+            progress = (screenBrightnessPct - 5).coerceIn(0, 95)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(28f)
+            )
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    val target = (5 + progress).coerceIn(5, 100)
+                    if (fromUser && nightDimEnabled && target > 20) {
+                        nightDimEnabled = false
+                    }
+                    applyWindowBrightness(target)
+                    syncBrightnessSectionUi(updateSliderProgress = false)
+                }
+
+                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                    if (!nightDimEnabled && screenBrightnessPct > 20) {
+                        previousBrightnessBeforeNight = screenBrightnessPct
+                    }
+                    savePreferences()
+                    syncBrightnessSectionUi()
+                }
+            })
+        }
+
+        headerBar.setOnClickListener {
+            isBrightnessGroupExpanded = !isBrightnessGroupExpanded
+            tvArrow.text = if (isBrightnessGroupExpanded) "▲" else "▼"
+            DiagUiHelpers.setPanelVisibilityAnimated(contentBox, isBrightnessGroupExpanded)
+        }
+
+        contentBox.addView(btnRow)
+        contentBox.addView(labelRow)
+        contentBox.addView(seekBrightness)
+
+        block.addView(headerBar)
+        block.addView(contentBox)
+
+        val obdGroupBtn = v<View>("btnToggleObdAlertsGroup")
+        val insertIdx = if (obdGroupBtn != null && obdGroupBtn.parent === settingsPanel) {
+            settingsPanel.indexOfChild(obdGroupBtn).coerceAtLeast(0)
+        } else {
+            settingsPanel.childCount
+        }
+        settingsPanel.addView(block, insertIdx)
+
+        applyWindowBrightness(screenBrightnessPct)
+        syncBrightnessSectionUi()
+    }
+
+    private fun syncBrightnessSectionUi(updateSliderProgress: Boolean = true) {
+        val block = v<ViewGroup>("layoutSettingsPanel")
+            ?.findViewWithTag<LinearLayout>("brightness_settings_block") ?: return
+
+        val dark = isDarkThemeActive()
+        val activeBlue = "#2563EB"
+        val activeBorder = "#1D4ED8"
+        val inactiveBg = if (dark) "#1A2438" else "#F1F5F9"
+        val inactiveBorder = if (dark) "#2E3E5C" else "#CBD5E1"
+        val inactiveText = Color.parseColor(if (dark) "#CBD5E1" else "#374151")
+        val primaryText = Color.parseColor(if (dark) "#F8FAFC" else "#0F172A")
+        val secondaryText = Color.parseColor(if (dark) "#94A3B8" else "#475569")
+
+        val headerBar = block.findViewWithTag<LinearLayout>("brightness_header_bar")
+        styleBlueSettingsTab(headerBar, dark)
+
+        block.findViewWithTag<TextView>("brightness_header_summary")?.apply {
+            text = "Jasność: $screenBrightnessPct% · Tryb nocny: ${if (nightDimEnabled) "WŁ" else "WYŁ"}"
+        }
+        block.findViewWithTag<TextView>("brightness_header_arrow")?.text =
+            if (isBrightnessGroupExpanded) "▲" else "▼"
+
+        block.findViewWithTag<TextView>("brightness_slider_label")?.apply {
+            text = "Jasność ekranu: $screenBrightnessPct%"
+            setTextColor(primaryText)
+        }
+        block.findViewWithTag<TextView>("brightness_slider_hint")?.setTextColor(secondaryText)
+
+        block.findViewWithTag<Button>("btn_brightness_night")?.apply {
+            text = if (nightDimEnabled) "🌙 NOCNY: WŁĄCZONY" else "🌙 PRZYCISK NOCNY"
+            applyTintedRoundedSurface(
+                target = this,
+                fillHex = if (nightDimEnabled) activeBlue else inactiveBg,
+                strokeHex = if (nightDimEnabled) activeBorder else inactiveBorder,
+                radiusDp = 10f
+            )
+            setTextColor(if (nightDimEnabled) Color.WHITE else inactiveText)
+        }
+
+        block.findViewWithTag<Button>("btn_brightness_day_reset")?.apply {
+            val is85 = !nightDimEnabled && screenBrightnessPct == 85
+            applyTintedRoundedSurface(
+                target = this,
+                fillHex = if (is85) activeBlue else inactiveBg,
+                strokeHex = if (is85) activeBorder else inactiveBorder,
+                radiusDp = 10f
+            )
+            setTextColor(if (is85) Color.WHITE else inactiveText)
+        }
+
+        block.findViewWithTag<SeekBar>("seek_brightness_custom")?.apply {
+            if (updateSliderProgress) {
+                progress = (screenBrightnessPct - 5).coerceIn(0, 95)
+            }
+            styleBrightGreenSeekBar(this, dark)
         }
     }
 
@@ -422,6 +730,7 @@ class MainActivity : AppCompatActivity() {
 
         prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         loadPreferences()
+        applyWindowBrightness(screenBrightnessPct)
 
         notifierAndExport = DiagNotificationsAndExport(
             context = this,
@@ -583,6 +892,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        applyWindowBrightness(screenBrightnessPct)
+        syncBrightnessSectionUi()
         if (themeMode == ThemeMode.AUTO) {
             applyThemeNow()
         }
@@ -1115,6 +1426,10 @@ class MainActivity : AppCompatActivity() {
         oilDistanceKm = prefs.getFloat(PREF_OIL_DISTANCE_KM, 0f).toDouble().coerceAtLeast(0.0)
         oilIntervalKm = prefs.getInt(PREF_OIL_INTERVAL_KM, 30000).coerceIn(5000, 50000)
         lastOilLifePct = ((oilDistanceKm / oilIntervalKm.toDouble()) * 100.0).toInt().coerceIn(0, 100)
+        val defaultBright = getSystemBrightnessPct()
+        screenBrightnessPct = prefs.getInt(PREF_SCREEN_BRIGHTNESS, defaultBright).coerceIn(5, 100)
+        nightDimEnabled = prefs.getBoolean(PREF_NIGHT_DIM_ENABLED, false)
+        previousBrightnessBeforeNight = prefs.getInt(PREF_PREV_BRIGHTNESS, screenBrightnessPct).coerceIn(15, 100)
     }
 
     private fun savePreferences() {
@@ -1134,6 +1449,9 @@ class MainActivity : AppCompatActivity() {
             .putInt(PREF_SOUND_VOLUME, soundVolumePct)
             .putFloat(PREF_OIL_DISTANCE_KM, oilDistanceKm.coerceAtLeast(0.0).toFloat())
             .putInt(PREF_OIL_INTERVAL_KM, oilIntervalKm.coerceIn(5000, 50000))
+            .putInt(PREF_SCREEN_BRIGHTNESS, screenBrightnessPct.coerceIn(5, 100))
+            .putBoolean(PREF_NIGHT_DIM_ENABLED, nightDimEnabled)
+            .putInt(PREF_PREV_BRIGHTNESS, previousBrightnessBeforeNight.coerceIn(15, 100))
             .apply()
     }
 
@@ -1375,6 +1693,7 @@ class MainActivity : AppCompatActivity() {
             isSettingsExpanded = !isSettingsExpanded
             v<TextView>("btnToggleSettings")?.text =
                 if (isSettingsExpanded) "⚙️ Ustawienia ▲" else "⚙️ Ustawienia ▼"
+            ensureBrightnessSectionInSettings()
             v<View>("layoutSettingsPanel")?.let {
                 DiagUiHelpers.setPanelVisibilityAnimated(it, isSettingsExpanded)
             }
@@ -1782,6 +2101,8 @@ class MainActivity : AppCompatActivity() {
             refreshChartStyleButton()
             refreshSelectedChartView()
         }
+
+        ensureBrightnessSectionInSettings()
     }
 
     private suspend fun scanInsigniaModulesMultiProtocol() {
@@ -2842,6 +3163,7 @@ class MainActivity : AppCompatActivity() {
         listOf("btnToggleThemeGroup", "btnToggleSoundGroup", "btnToggleObdAlertsGroup").forEach { id ->
             styleBlueSettingsTab(v<View>(id), dark)
         }
+        ensureBrightnessSectionInSettings()
 
         v<SeekBar>("seekPollInterval")?.let { DiagUiHelpers.styleModernSeekBar(it, accent, dark) }
         v<SeekBar>("seekMafFactor")?.let { DiagUiHelpers.styleModernSeekBar(it, accent, dark) }
