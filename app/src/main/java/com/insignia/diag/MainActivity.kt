@@ -78,6 +78,8 @@ class MainActivity : AppCompatActivity() {
         private const val PREF_SOUND_VOLUME = "sound_volume_pct"
         private const val PREF_MAIN_TILES_ORDER = "main_tiles_order_v1"
         private const val PREF_MAIN_TILES_HIDDEN = "main_tiles_hidden_v1"
+        private const val PREF_OIL_DISTANCE_KM = "oil_distance_km"
+        private const val PREF_OIL_INTERVAL_KM = "oil_interval_km"
 
         private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
 
@@ -188,6 +190,11 @@ class MainActivity : AppCompatActivity() {
     private var alertVoltageMin: Double = 13.5
     private var chartStyleMode: Int = 0
     private var soundVolumePct: Int = 100
+
+    private var oilDistanceKm: Double = 0.0
+    private var oilIntervalKm: Int = 30000
+    private var lastAccumulatedTripKmForOil: Double = 0.0
+    private var lastOilSavedAtMs: Long = 0L
 
     private var isSettingsExpanded = false
     private var isThemeGroupExpanded = false
@@ -579,6 +586,7 @@ class MainActivity : AppCompatActivity() {
         updateConnectionUi(connected = false, statusLabel = "Nie połączono")
         tripController.updateTripUi()
         tripController.renderTripHistory()
+        updateOilUi(oilTemp = lastOilTempC, oilLifePct = lastOilLifePct)
         updateDpfUi()
         refreshSelectedChartView()
 
@@ -586,6 +594,98 @@ class MainActivity : AppCompatActivity() {
         ensureBluetoothPermissionsIfNeeded(autoConnectAfterGrant = false)
         applyCustomAppIconToSplash()
         runSplashLoadingAndShowMain()
+    }
+
+    private fun saveOilMileagePrefs() {
+        prefs.edit()
+            .putFloat(PREF_OIL_DISTANCE_KM, oilDistanceKm.coerceAtLeast(0.0).toFloat())
+            .putInt(PREF_OIL_INTERVAL_KM, oilIntervalKm.coerceIn(5000, 50000))
+            .apply()
+    }
+
+    private fun updateOilMileageFromTrip() {
+        val currentTripKm = tripController.tripDistanceKm
+        if (currentTripKm < lastAccumulatedTripKmForOil) {
+            lastAccumulatedTripKmForOil = 0.0
+        }
+        val deltaKm = (currentTripKm - lastAccumulatedTripKmForOil).coerceAtLeast(0.0)
+        if (deltaKm > 0.0) {
+            oilDistanceKm += deltaKm
+            lastAccumulatedTripKmForOil = currentTripKm
+            val nowMs = SystemClock.elapsedRealtime()
+            if (nowMs - lastOilSavedAtMs > 5000L) {
+                lastOilSavedAtMs = nowMs
+                saveOilMileagePrefs()
+            }
+        }
+        val interval = oilIntervalKm.coerceIn(5000, 50000)
+        lastOilLifePct = ((oilDistanceKm / interval.toDouble()) * 100.0).toInt().coerceIn(0, 100)
+    }
+
+    private fun showOilMileageDialog() {
+        val density = resources.displayMetrics.density
+        val pad = (16f * density).toInt()
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad / 2, pad, pad / 2)
+        }
+
+        val lblKm = TextView(this).apply {
+            text = "Przejechane na oleju (km):"
+            textSize = 13f
+        }
+        val etKm = EditText(this).apply {
+            setText("%.1f".format(Locale.US, oilDistanceKm))
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            setSelection(text.length)
+        }
+
+        val lblInterval = TextView(this).apply {
+            text = "Interwał wymiany oleju (km, np. 15000 lub 30000):"
+            textSize = 13f
+            setPadding(0, (10f * density).toInt(), 0, 0)
+        }
+        val etInterval = EditText(this).apply {
+            setText(oilIntervalKm.toString())
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setSelection(text.length)
+        }
+
+        container.addView(lblKm)
+        container.addView(etKm)
+        container.addView(lblInterval)
+        container.addView(etInterval)
+
+        AlertDialog.Builder(this)
+            .setTitle("Licznik przebiegu oleju")
+            .setView(container)
+            .setPositiveButton("Zapisz") { _, _ ->
+                val parsedKm = etKm.text?.toString()?.trim()?.replace(',', '.')?.toDoubleOrNull()
+                val parsedInterval = etInterval.text?.toString()?.trim()?.toIntOrNull()
+                if (parsedKm != null && parsedKm >= 0.0) {
+                    oilDistanceKm = parsedKm
+                    lastAccumulatedTripKmForOil = tripController.tripDistanceKm
+                }
+                if (parsedInterval != null && parsedInterval in 5000..50000) {
+                    oilIntervalKm = parsedInterval
+                }
+                saveOilMileagePrefs()
+                updateOilMileageFromTrip()
+                updateOilUi(oilTemp = lastOilTempC, oilLifePct = lastOilLifePct)
+                appendLog(
+                    "Zaktualizowano przebieg oleju: ${"%.1f".format(Locale.US, oilDistanceKm)} / $oilIntervalKm km."
+                )
+            }
+            .setNeutralButton("Reset (0 km)") { _, _ ->
+                oilDistanceKm = 0.0
+                lastAccumulatedTripKmForOil = tripController.tripDistanceKm
+                saveOilMileagePrefs()
+                updateOilMileageFromTrip()
+                updateOilUi(oilTemp = lastOilTempC, oilLifePct = lastOilLifePct)
+                appendLog("Wyzerowano licznik przebiegu oleju (0 km).")
+            }
+            .setNegativeButton("Anuluj", null)
+            .show()
     }
 
     private fun autoSaveLogsIfNeeded(reason: String) {
@@ -832,6 +932,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        updateOilMileageFromTrip()
+        saveOilMileagePrefs()
         setKeepScreenOn(false)
         splashAnimator?.cancel()
         splashAnimator = null
@@ -870,6 +972,9 @@ class MainActivity : AppCompatActivity() {
         alertVoltageMin = prefs.getFloat(PREF_ALERT_VOLTAGE, 13.5f).toDouble().coerceIn(11.5, 14.5)
         chartStyleMode = prefs.getInt(PREF_CHART_STYLE, 0).coerceIn(0, 1)
         soundVolumePct = prefs.getInt(PREF_SOUND_VOLUME, 100).coerceIn(0, 100)
+        oilDistanceKm = prefs.getFloat(PREF_OIL_DISTANCE_KM, 0f).toDouble().coerceAtLeast(0.0)
+        oilIntervalKm = prefs.getInt(PREF_OIL_INTERVAL_KM, 30000).coerceIn(5000, 50000)
+        lastOilLifePct = ((oilDistanceKm / oilIntervalKm.toDouble()) * 100.0).toInt().coerceIn(0, 100)
     }
 
     private fun savePreferences() {
@@ -887,6 +992,8 @@ class MainActivity : AppCompatActivity() {
             .putFloat(PREF_ALERT_VOLTAGE, alertVoltageMin.toFloat())
             .putInt(PREF_CHART_STYLE, chartStyleMode)
             .putInt(PREF_SOUND_VOLUME, soundVolumePct)
+            .putFloat(PREF_OIL_DISTANCE_KM, oilDistanceKm.coerceAtLeast(0.0).toFloat())
+            .putInt(PREF_OIL_INTERVAL_KM, oilIntervalKm.coerceIn(5000, 50000))
             .apply()
     }
 
@@ -916,11 +1023,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun disconnectBluetoothManual() {
+        updateOilMileageFromTrip()
+        saveOilMileagePrefs()
         manualDisconnect = true
         reconnectJob?.cancel()
         pollJob?.cancel()
         fastGaugeJob?.cancel()
         tripController.finalizeCurrentTripIfNeeded("rozłączenie ręczne")
+        lastAccumulatedTripKmForOil = 0.0
         closeSocketQuietly()
         updateConnectionUi(connected = false, statusLabel = "Rozłączono")
         soundController.play(SoundEvent.BT_DISCONNECTED)
@@ -1185,6 +1295,7 @@ class MainActivity : AppCompatActivity() {
         v<View>("btnSaveTrip")?.setOnClickListener { tripController.saveCurrentTripManual() }
         v<View>("btnResetTrip")?.setOnClickListener {
             tripController.resetCurrentTrip()
+            lastAccumulatedTripKmForOil = 0.0
             appendLog("Zresetowano bieżącą trasę.")
         }
         v<View>("btnClearTripHistory")?.setOnClickListener {
@@ -1206,14 +1317,19 @@ class MainActivity : AppCompatActivity() {
                 DiagUiHelpers.setPanelVisibilityAnimated(it, isOilSectionExpanded)
             }
             if (isOilSectionExpanded) {
+                updateOilMileageFromTrip()
+                updateOilUi(oilTemp = lastOilTempC, oilLifePct = lastOilLifePct)
                 styleOilIntervalBar(isDarkThemeActive())
             }
         }
 
         v<View>("cardOilDetail")?.setOnClickListener {
+            showOilMileageDialog()
+        }
+        v<View>("cardOilDetail")?.setOnLongClickListener {
             if (!isConnected) {
                 appendLog("Brak połączenia ELM327 do odświeżenia oleju.")
-                return@setOnClickListener
+                return@setOnLongClickListener true
             }
             uiScope.launch(Dispatchers.IO) {
                 ensureEngineHeaderActive()
@@ -1221,10 +1337,12 @@ class MainActivity : AppCompatActivity() {
                 val oilTemp = parsePid0105Temp(oilRaw)
                 if (oilTemp != null) lastOilTempC = oilTemp
                 withContext(Dispatchers.Main) {
+                    updateOilMileageFromTrip()
                     updateOilUi(oilTemp = lastOilTempC, oilLifePct = lastOilLifePct)
                     appendLog("Odświeżono dane oleju: ${lastOilTempC?.let { "$it °C" } ?: "brak"}")
                 }
             }
+            true
         }
 
         v<View>("btnToggleDpfSection")?.setOnClickListener {
@@ -2581,6 +2699,7 @@ class MainActivity : AppCompatActivity() {
         dpfController.updateStatsUi()
         tripController.updateTripUi()
         tripController.renderTripHistory()
+        updateOilUi(oilTemp = lastOilTempC, oilLifePct = lastOilLifePct)
         modulesScanner.refreshModuleCardsTheme()
         attachDpfScanButton()
         attachObdLogCsvButton()
@@ -2664,6 +2783,7 @@ class MainActivity : AppCompatActivity() {
 
         manualDisconnect = false
         autoSavedCurrentSession = false
+        lastAccumulatedTripKmForOil = 0.0
         reconnectJob?.cancel()
         pollJob?.cancel()
         fastGaugeJob?.cancel()
@@ -3295,7 +3415,6 @@ class MainActivity : AppCompatActivity() {
             voltage?.let { "%.1f".format(Locale.US, it).replace('.', ',') } ?: "—"
 
         v<TextView>("tvOilTempValue")?.text = oilC?.toString() ?: "—"
-        updateOilUi(oilTemp = oilC, oilLifePct = lastOilLifePct)
 
         if (fuelPct != null) {
             val liters = (fuelPct / 100.0) * 70.0
@@ -3310,6 +3429,9 @@ class MainActivity : AppCompatActivity() {
         tripController.updateAccumulator(rpm = rpm, speedKmh = speedKmh, mafGs = mafGs, nowElapsedMs = nowMs)
         tripController.updateFuelUi(rpm = rpm, speedKmh = speedKmh, mafGs = mafGs)
         tripController.updateTripUi()
+
+        updateOilMileageFromTrip()
+        updateOilUi(oilTemp = oilC, oilLifePct = lastOilLifePct)
 
         val effectiveDiffInt = diffKpaDouble?.toInt() ?: diffKpa
         val clampedSoot = (sootPct ?: 0).coerceIn(0, 100)
@@ -3390,19 +3512,22 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateOilUi(oilTemp: Int?, oilLifePct: Int?) {
-        v<TextView>("tvOilLifePercent")?.text = oilLifePct?.let { "$it%" } ?: "— %"
+        val interval = oilIntervalKm.coerceIn(5000, 50000)
+        val kmDone = oilDistanceKm.coerceAtLeast(0.0)
+        val remainingKm = (interval.toDouble() - kmDone).coerceAtLeast(0.0)
+        val computedPct = oilLifePct ?: ((kmDone / interval.toDouble()) * 100.0).toInt().coerceIn(0, 100)
+
+        v<TextView>("tvOilLifePercent")?.text = "$computedPct%"
         v<ProgressBar>("progressOilLife")?.let { bar ->
             styleOilIntervalBar(isDarkThemeActive())
-            applyProgressBarLevel(bar, oilLifePct ?: 0)
+            applyProgressBarLevel(bar, computedPct)
         }
-        v<TextView>("tvOilLifeStatus")?.text = if (oilLifePct != null) {
-            val kmDone = ((oilLifePct / 100.0) * 30000.0).toInt()
-            "Zużycie interwału: $oilLifePct% (~$kmDone km z 30 000 km)"
-        } else {
-            "Brak odczytu interwału oleju z ELM327 (skala 0–30 000 km)"
-        }
+        val kmDoneText = "%.1f".format(Locale.getDefault(), kmDone).replace('.', ',')
+        val remText = "%.1f".format(Locale.getDefault(), remainingKm).replace('.', ',')
+        v<TextView>("tvOilLifeStatus")?.text =
+            "Przejechane na oleju: $kmDoneText km / $interval km · Pozostało: ~$remText km (dotknij kartę, aby ustawić/wyzerować)"
         v<TextView>("tvOilDetailValue")?.text =
-            "🌡️ TEMPERATURA OLEJU · ${oilTemp?.let { "$it °C" } ?: "— °C"} · PID 015C"
+            "🌡️ TEMPERATURA OLEJU · ${oilTemp?.let { "$it °C" } ?: "— °C"} · Przebieg: $kmDoneText km"
     }
 
     private fun updateDpfUi() {
@@ -3833,6 +3958,9 @@ class MainActivity : AppCompatActivity() {
         )
 
         if (!connected) {
+            updateOilMileageFromTrip()
+            saveOilMileagePrefs()
+            lastAccumulatedTripKmForOil = 0.0
             notifierAndExport.cancelDpfNotification()
             tripController.onBluetoothDisconnected()
             if (isDpfRegenActive) {
