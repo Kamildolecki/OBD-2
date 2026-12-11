@@ -25,33 +25,22 @@ object InsigniaIsoTpDecoder {
         var i = 0
         while (i < lines.size) {
             val line = lines[i]
-            val bodyHex = if (line.startsWith("7E8") && line.length >= 5) {
-                line.substring(3)
-            } else {
-                line
-            }
+            val bodyHex = stripOptionalCanHeader(line)
 
             if (bodyHex.length >= 4) {
                 val pciType = bodyHex[0].digitToIntOrNull(16) ?: -1
                 when (pciType) {
                     0x0 -> {
-                        // Single Frame: [0L][SID][PID/DID...][DATA...]
                         val len = bodyHex[1].digitToIntOrNull(16) ?: 0
                         val dataHex = bodyHex.substring(2).take((len * 2).coerceAtMost(bodyHex.length - 2))
                         appendDecodedServicePayload(out, dataHex)
                     }
                     0x1 -> {
-                        // First Frame: [1][LL][SID][PID/DID...][DATA...] + kolejne ramki 21..2F
                         val totalLen = bodyHex.substring(1, 3).toIntOrNull(16) ?: 0
                         val sb = StringBuilder(bodyHex.substring(3))
                         var j = i + 1
                         while (j < lines.size) {
-                            val nextLine = lines[j]
-                            val nextBody = if (nextLine.startsWith("7E8") && nextLine.length >= 3) {
-                                nextLine.substring(3)
-                            } else {
-                                nextLine
-                            }
+                            val nextBody = stripOptionalCanHeader(lines[j])
                             if (nextBody.length >= 2 && nextBody[0].uppercaseChar() == '2') {
                                 sb.append(nextBody.substring(2))
                                 j++
@@ -73,6 +62,17 @@ object InsigniaIsoTpDecoder {
             i++
         }
         return out
+    }
+
+    private fun stripOptionalCanHeader(hexLine: String): String {
+        if (hexLine.length >= 5) {
+            val prefix3 = hexLine.substring(0, 3)
+            val nextByte = hexLine.substring(3, 5).toIntOrNull(16)
+            if (nextByte != null && (prefix3.startsWith("7E") || prefix3.startsWith("64") || prefix3.startsWith("76"))) {
+                return hexLine.substring(3)
+            }
+        }
+        return hexLine
     }
 
     private fun appendDecodedServicePayload(
@@ -99,13 +99,21 @@ object InsigniaIsoTpDecoder {
         val u24 = { idx: Int -> ((u(idx) shl 16) or (u(idx + 1) shl 8) or u(idx + 2)) }
 
         return when (key.uppercase()) {
-            "223275" -> DecodedTelemetry(key, "DPF Soot Filling", u(0).toDouble(), "%", hex)
+            "223275" -> DecodedTelemetry(key, "DPF Soot Filling", u(0).coerceIn(0, 100).toDouble(), "%", hex)
             "223277" -> DecodedTelemetry(key, "DPF Dist Since Regen", u24(0).toDouble(), "km", hex)
             "223276" -> DecodedTelemetry(key, "DPF Dist Since Replace", u24(0).toDouble(), "km", hex)
-            "223274" -> DecodedTelemetry(key, "DPF Regen Status", u(0).toDouble(), "%", hex)
+            "223274" -> DecodedTelemetry(key, "DPF Regen Status", u(0).coerceIn(0, 100).toDouble(), "%", hex)
             "223273" -> DecodedTelemetry(key, "DPF Diff Sensor", round2(u(0) / 51.0), "V", hex)
             "223047" -> DecodedTelemetry(key, "DPF Interrupt Counter", u16(0).toDouble(), "", hex)
-            "22303B" -> DecodedTelemetry(key, "EGT #1 (Pre-DPF)", round1(u16(0) * 0.1 - 40.0), "°C", hex)
+            "22303B" -> {
+                val raw16 = u16(0)
+                val tempC = when {
+                    raw16 > 1500 -> raw16 * 0.1 - 40.0
+                    raw16 > 950 -> raw16 * 0.1
+                    else -> raw16.toDouble()
+                }
+                DecodedTelemetry(key, "EGT #1 (Pre-DPF)", round1(tempC), "°C", hex)
+            }
             "223035" -> DecodedTelemetry(key, "Engine Oil Temp", u(0).toDouble(), "°C", hex)
             "22308A" -> DecodedTelemetry(key, "Fuel Rail Cmd", round2(u16(0) * 0.01), "MPa", hex)
             "22323E" -> DecodedTelemetry(key, "Fuel Reg Current", u16(0).toDouble(), "mA", hex)
