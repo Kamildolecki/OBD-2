@@ -199,8 +199,7 @@ class MainActivity : AppCompatActivity() {
 
     private var oilDistanceKm: Double = 0.0
     private var oilIntervalKm: Int = 30000
-    private var lastAccumulatedTripKmForOil: Double = 0.0
-    private var lastOilSavedAtMs: Long = 0L
+    private var lastAccumulatedTripKmForOil: Double? = null
 
     private var isSettingsExpanded = false
     private var isThemeGroupExpanded = false
@@ -473,6 +472,7 @@ class MainActivity : AppCompatActivity() {
             dieselMafFuelFactor = this@MainActivity.dieselMafFuelFactor
             loadTripHistory()
         }
+        lastAccumulatedTripKmForOil = tripController.tripDistanceKm
 
         dpfController = DiagDpfController(
             context = this,
@@ -602,17 +602,19 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateOilMileageFromTrip() {
-        val currentTripKm = tripController.tripDistanceKm
-        if (currentTripKm < lastAccumulatedTripKmForOil) {
-            lastAccumulatedTripKmForOil = 0.0
-        }
-        val deltaKm = (currentTripKm - lastAccumulatedTripKmForOil).coerceAtLeast(0.0)
-        if (deltaKm > 0.0) {
-            oilDistanceKm += deltaKm
+        val currentTripKm = tripController.tripDistanceKm.coerceAtLeast(0.0)
+        val prevTripKm = lastAccumulatedTripKmForOil
+        if (prevTripKm == null) {
             lastAccumulatedTripKmForOil = currentTripKm
-            val nowMs = SystemClock.elapsedRealtime()
-            if (nowMs - lastOilSavedAtMs > 5000L) {
-                lastOilSavedAtMs = nowMs
+        } else {
+            val deltaKm = if (currentTripKm >= prevTripKm) {
+                currentTripKm - prevTripKm
+            } else {
+                currentTripKm
+            }
+            lastAccumulatedTripKmForOil = currentTripKm
+            if (deltaKm > 0.0) {
+                oilDistanceKm = (oilDistanceKm + deltaKm).coerceAtLeast(0.0)
                 saveOilMileagePrefs()
             }
         }
@@ -744,7 +746,7 @@ class MainActivity : AppCompatActivity() {
                 val parsedInterval = etInterval.text?.toString()?.trim()?.toIntOrNull()
                 if (parsedKm != null && parsedKm >= 0.0) {
                     oilDistanceKm = parsedKm
-                    lastAccumulatedTripKmForOil = tripController.tripDistanceKm
+                    lastAccumulatedTripKmForOil = tripController.tripDistanceKm.coerceAtLeast(0.0)
                 }
                 if (parsedInterval != null && parsedInterval in 5000..50000) {
                     oilIntervalKm = parsedInterval
@@ -759,7 +761,7 @@ class MainActivity : AppCompatActivity() {
             }
             .setNeutralButton("Reset (0 km)") { _, _ ->
                 oilDistanceKm = 0.0
-                lastAccumulatedTripKmForOil = tripController.tripDistanceKm
+                lastAccumulatedTripKmForOil = tripController.tripDistanceKm.coerceAtLeast(0.0)
                 lastOilLifePct = 0
                 saveOilMileagePrefs()
                 updateOilUi(oilTemp = lastOilTempC, oilLifePct = lastOilLifePct)
@@ -1449,7 +1451,7 @@ class MainActivity : AppCompatActivity() {
         v<View>("btnSaveTrip")?.setOnClickListener { tripController.saveCurrentTripManual() }
         v<View>("btnResetTrip")?.setOnClickListener {
             tripController.resetCurrentTrip()
-            lastAccumulatedTripKmForOil = 0.0
+            lastAccumulatedTripKmForOil = tripController.tripDistanceKm.coerceAtLeast(0.0)
             appendLog("Zresetowano bieżącą trasę.")
         }
         v<View>("btnClearTripHistory")?.setOnClickListener {
@@ -2945,7 +2947,7 @@ class MainActivity : AppCompatActivity() {
 
         manualDisconnect = false
         autoSavedCurrentSession = false
-        lastAccumulatedTripKmForOil = 0.0
+        lastAccumulatedTripKmForOil = tripController.tripDistanceKm.coerceAtLeast(0.0)
         reconnectJob?.cancel()
         pollJob?.cancel()
         fastGaugeJob?.cancel()
@@ -4154,7 +4156,7 @@ class MainActivity : AppCompatActivity() {
         if (!connected) {
             updateOilMileageFromTrip()
             saveOilMileagePrefs()
-            lastAccumulatedTripKmForOil = 0.0
+            lastAccumulatedTripKmForOil = tripController.tripDistanceKm.coerceAtLeast(0.0)
             notifierAndExport.cancelDpfNotification()
             tripController.onBluetoothDisconnected()
             if (isDpfRegenActive) {
