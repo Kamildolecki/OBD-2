@@ -37,6 +37,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.SeekBar
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
@@ -629,24 +630,36 @@ class MainActivity : AppCompatActivity() {
         val density = resources.displayMetrics.density
         val pad = (18f * density).toInt()
 
-        val dialogBgHex = if (dark) "#111827" else "#FFFFFF"
-        val fieldBgHex = if (dark) "#1E293B" else "#F8FAFC"
-        val borderHex = if (dark) "#334155" else "#CBD5E1"
+        val dialogBgColor = Color.parseColor(if (dark) "#111827" else "#FFFFFF")
+        val buttonPanelBgColor = Color.parseColor(if (dark) "#0F172A" else "#F8FAFC")
+        val fieldBgColor = Color.parseColor(if (dark) "#1E293B" else "#F1F5F9")
+        val borderColor = Color.parseColor(if (dark) "#334155" else "#CBD5E1")
         val titleColor = Color.parseColor(if (dark) "#F8FAFC" else "#0F172A")
         val labelColor = Color.parseColor(if (dark) "#CBD5E1" else "#334155")
+        val hintColor = Color.parseColor(if (dark) "#64748B" else "#64748B")
         val accentColor = Color.parseColor(if (dark) "#38BDF8" else "#0284C7")
         val resetColor = Color.parseColor(if (dark) "#F87171" else "#DC2626")
-        val cancelColor = Color.parseColor(if (dark) "#94A3B8" else "#475569")
+        val cancelColor = Color.parseColor(if (dark) "#CBD5E1" else "#334155")
 
-        val container = LinearLayout(this).apply {
+        val outerContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(pad, pad, pad, (10f * density).toInt())
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = 18f * density
-                setColor(Color.parseColor(dialogBgHex))
-                setStroke((1.2f * density).toInt().coerceAtLeast(1), Color.parseColor(borderHex))
+                setColor(dialogBgColor)
+                setStroke((1.2f * density).toInt().coerceAtLeast(1), borderColor)
             }
+            clipToOutline = true
+        }
+
+        val scrollView = ScrollView(this).apply {
+            isFillViewport = true
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+        }
+
+        val contentContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad, pad, (14f * density).toInt())
         }
 
         val tvTitle = TextView(this).apply {
@@ -668,7 +681,7 @@ class MainActivity : AppCompatActivity() {
             setText("%.1f".format(Locale.US, oilDistanceKm))
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
             setTextColor(titleColor)
-            setHintTextColor(cancelColor)
+            setHintTextColor(hintColor)
             textSize = 15f
             setPadding(
                 (12f * density).toInt(),
@@ -679,8 +692,8 @@ class MainActivity : AppCompatActivity() {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = 12f * density
-                setColor(Color.parseColor(fieldBgHex))
-                setStroke((1f * density).toInt().coerceAtLeast(1), Color.parseColor(borderHex))
+                setColor(fieldBgColor)
+                setStroke((1f * density).toInt().coerceAtLeast(1), borderColor)
             }
             setSelection(text.length)
         }
@@ -697,7 +710,7 @@ class MainActivity : AppCompatActivity() {
             setText(oilIntervalKm.toString())
             inputType = InputType.TYPE_CLASS_NUMBER
             setTextColor(titleColor)
-            setHintTextColor(cancelColor)
+            setHintTextColor(hintColor)
             textSize = 15f
             setPadding(
                 (12f * density).toInt(),
@@ -708,20 +721,29 @@ class MainActivity : AppCompatActivity() {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = 12f * density
-                setColor(Color.parseColor(fieldBgHex))
-                setStroke((1f * density).toInt().coerceAtLeast(1), Color.parseColor(borderHex))
+                setColor(fieldBgColor)
+                setStroke((1f * density).toInt().coerceAtLeast(1), borderColor)
             }
             setSelection(text.length)
         }
 
-        container.addView(tvTitle)
-        container.addView(lblKm)
-        container.addView(etKm)
-        container.addView(lblInterval)
-        container.addView(etInterval)
+        contentContainer.addView(tvTitle)
+        contentContainer.addView(lblKm)
+        contentContainer.addView(etKm)
+        contentContainer.addView(lblInterval)
+        contentContainer.addView(etInterval)
+        scrollView.addView(contentContainer)
+        outerContainer.addView(
+            scrollView,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
+        )
 
         val dialog = AlertDialog.Builder(this)
-            .setView(container)
+            .setView(outerContainer)
             .setPositiveButton("Zapisz") { _, _ ->
                 val parsedKm = etKm.text?.toString()?.trim()?.replace(',', '.')?.toDoubleOrNull()
                 val parsedInterval = etInterval.text?.toString()?.trim()?.toIntOrNull()
@@ -753,19 +775,29 @@ class MainActivity : AppCompatActivity() {
 
         dialog.setOnShowListener {
             dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+
+            val parentPanel = dialog.findViewById<View>(androidx.appcompat.R.id.parentPanel)
+            parentPanel?.setBackgroundColor(Color.TRANSPARENT)
+
+            val buttonPanel = dialog.findViewById<View>(androidx.appcompat.R.id.buttonPanel)
+            buttonPanel?.setBackgroundColor(buttonPanelBgColor)
+
             dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.apply {
                 setTextColor(accentColor)
                 isAllCaps = false
+                maxLines = 1
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
             }
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.apply {
                 setTextColor(resetColor)
                 isAllCaps = false
+                maxLines = 1
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
             }
             dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.apply {
                 setTextColor(cancelColor)
                 isAllCaps = false
+                maxLines = 1
             }
         }
         dialog.show()
