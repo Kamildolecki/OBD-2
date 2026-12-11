@@ -36,8 +36,8 @@ import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
-import android.widget.SeekBar
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
@@ -447,6 +447,8 @@ class MainActivity : AppCompatActivity() {
             scope = uiScope
         ).apply {
             loadSettings()
+            setVolumePercent(soundVolumePct, updateEnabledFromVolume = false)
+            soundVolumePct = soundVolumePercent.coerceIn(0, 100)
             rebuildToneGenerator()
         }
 
@@ -501,8 +503,6 @@ class MainActivity : AppCompatActivity() {
             initAndAttach()
         }
 
-        // Unified tile management is handled by DiagTileEditor (custom_main_tiles_v2).
-
         val queueTasks = mutableListOf(
             DiagObdQueue.ObdTask("rpm", "010C", 120L, DiagObdQueue.Priority.HIGH, 1),
             DiagObdQueue.ObdTask("speed", "010D", 120L, DiagObdQueue.Priority.HIGH, 1),
@@ -536,12 +536,15 @@ class MainActivity : AppCompatActivity() {
             DiagObdQueue.ObdTask("dpf_since_replace", "223276", 220L, DiagObdQueue.Priority.LOW, 14),
             DiagObdQueue.ObdTask("dpf_interrupted", "223047", 220L, DiagObdQueue.Priority.LOW, 14)
         )
-        extraPolledDidKeys.forEach { key ->
-            val cmd = "22" + key.removePrefix("did_")
-            queueTasks.add(
-                DiagObdQueue.ObdTask(key, cmd, 200L, DiagObdQueue.Priority.LOW, 14)
-            )
-        }
+        val existingTaskIds = queueTasks.map { it.id }.toSet()
+        extraPolledDidKeys
+            .filter { it !in existingTaskIds }
+            .forEach { key ->
+                val cmd = "22" + key.removePrefix("did_")
+                queueTasks.add(
+                    DiagObdQueue.ObdTask(key, cmd, 200L, DiagObdQueue.Priority.LOW, 14)
+                )
+            }
 
         obdQueue = DiagObdQueue { cmd, wait, flushBefore ->
             sendCommandAndRead(cmd, wait, flushBefore)
@@ -1093,7 +1096,7 @@ class MainActivity : AppCompatActivity() {
         alertEgtC = prefs.getInt(PREF_ALERT_EGT, 680).coerceIn(500, 900)
         alertVoltageMin = prefs.getFloat(PREF_ALERT_VOLTAGE, 13.5f).toDouble().coerceIn(11.5, 14.5)
         chartStyleMode = prefs.getInt(PREF_CHART_STYLE, 0).coerceIn(0, 1)
-        soundVolumePct = soundController.soundVolumePercent.coerceIn(0, 100)
+        soundVolumePct = prefs.getInt(PREF_SOUND_VOLUME, 85).coerceIn(0, 100)
         oilDistanceKm = prefs.getFloat(PREF_OIL_DISTANCE_KM, 0f).toDouble().coerceAtLeast(0.0)
         oilIntervalKm = prefs.getInt(PREF_OIL_INTERVAL_KM, 30000).coerceIn(5000, 50000)
         lastOilLifePct = ((oilDistanceKm / oilIntervalKm.toDouble()) * 100.0).toInt().coerceIn(0, 100)
@@ -1117,6 +1120,28 @@ class MainActivity : AppCompatActivity() {
             .putFloat(PREF_OIL_DISTANCE_KM, oilDistanceKm.coerceAtLeast(0.0).toFloat())
             .putInt(PREF_OIL_INTERVAL_KM, oilIntervalKm.coerceIn(5000, 50000))
             .apply()
+    }
+
+    private fun refreshAlertLabels() {
+        v<TextView>("tvAlertCoolantValue")?.text = "$alertCoolantC °C"
+        v<TextView>("tvAlertOilValue")?.text = "$alertOilC °C"
+        v<TextView>("tvAlertEgtValue")?.text = "$alertEgtC °C"
+        v<TextView>("tvAlertVoltageValue")?.text =
+            "${"%.1f".format(Locale.US, alertVoltageMin).replace('.', ',')} V"
+    }
+
+    private fun refreshChartStyleButton() {
+        val dark = isDarkThemeActive()
+        v<Button>("btnToggleChartStyle")?.apply {
+            text = if (chartStyleMode == 0) "Wykresy: Linia" else "Wykresy: Słupek"
+            applyTintedRoundedSurface(
+                target = this,
+                fillHex = if (dark) "#1E3A8A" else "#DBEAFE",
+                strokeHex = if (dark) "#60A5FA" else "#93C5FD",
+                radiusDp = 10f
+            )
+            setTextColor(Color.parseColor(if (dark) "#EFF6FF" else "#1D4ED8"))
+        }
     }
 
     private fun isAutoDaytimeNow(): Boolean {
@@ -1680,7 +1705,7 @@ class MainActivity : AppCompatActivity() {
                 raw.toIntOrNull()?.coerceIn(80, 130)?.let {
                     alertCoolantC = it
                     savePreferences()
-                    applyThemeNow()
+                    refreshAlertLabels()
                 }
             }
         }
@@ -1690,7 +1715,7 @@ class MainActivity : AppCompatActivity() {
                 raw.toIntOrNull()?.coerceIn(95, 160)?.let {
                     alertOilC = it
                     savePreferences()
-                    applyThemeNow()
+                    refreshAlertLabels()
                 }
             }
         }
@@ -1700,7 +1725,7 @@ class MainActivity : AppCompatActivity() {
                 raw.toIntOrNull()?.coerceIn(400, 950)?.let {
                     alertEgtC = it
                     savePreferences()
-                    applyThemeNow()
+                    refreshAlertLabels()
                 }
             }
         }
@@ -1710,7 +1735,7 @@ class MainActivity : AppCompatActivity() {
                 raw.replace(',', '.').toDoubleOrNull()?.coerceIn(10.0, 15.0)?.let {
                     alertVoltageMin = it
                     savePreferences()
-                    applyThemeNow()
+                    refreshAlertLabels()
                 }
             }
         }
@@ -1736,7 +1761,8 @@ class MainActivity : AppCompatActivity() {
         v<Button>("btnToggleChartStyle")?.setOnClickListener {
             chartStyleMode = if (chartStyleMode == 0) 1 else 0
             savePreferences()
-            applyThemeNow()
+            refreshChartStyleButton()
+            refreshSelectedChartView()
         }
     }
 
@@ -2796,22 +2822,8 @@ class MainActivity : AppCompatActivity() {
         styleDpfBigBar(dark)
         styleOilIntervalBar(dark)
 
-        v<TextView>("tvAlertCoolantValue")?.text = "$alertCoolantC °C"
-        v<TextView>("tvAlertOilValue")?.text = "$alertOilC °C"
-        v<TextView>("tvAlertEgtValue")?.text = "$alertEgtC °C"
-        v<TextView>("tvAlertVoltageValue")?.text =
-            "${"%.1f".format(Locale.US, alertVoltageMin).replace('.', ',')} V"
-
-        v<Button>("btnToggleChartStyle")?.apply {
-            text = if (chartStyleMode == 0) "Wykresy: Linia" else "Wykresy: Słupek"
-            applyTintedRoundedSurface(
-                target = this,
-                fillHex = if (dark) "#1E3A8A" else "#DBEAFE",
-                strokeHex = if (dark) "#60A5FA" else "#93C5FD",
-                radiusDp = 10f
-            )
-            setTextColor(Color.parseColor(if (dark) "#EFF6FF" else "#1D4ED8"))
-        }
+        refreshAlertLabels()
+        refreshChartStyleButton()
 
         normalizeMainTilesGrid()
         updateThemeButtonsUi()
@@ -3263,7 +3275,7 @@ class MainActivity : AppCompatActivity() {
             didPairs.add(didHex to obdQueue.responseFor(key))
         }
 
-        if (voltage != null && voltage > 7.0) {
+        if (voltage != null && voltage > 4.0) {
             minCrankVoltageV = minOf(minCrankVoltageV ?: voltage, voltage)
         }
 
