@@ -1477,9 +1477,12 @@
                     android:visibility="gone">
 
                     <LinearLayout
+                        android:id="@+id/cardOilInterval"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:background="@drawable/bg_card_rounded"
+                        android:clickable="true"
+                        android:focusable="true"
                         android:orientation="vertical"
                         android:padding="14dp">
 
@@ -1493,7 +1496,7 @@
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
                                 android:text="INTERWAŁ OLEJOWY (ELM327 – 0–30 000 KM)"
-                                android:textColor="#6B7280"
+                                android:textColor="#64748B"
                                 android:textSize="11sp"
                                 android:textStyle="bold" />
 
@@ -1502,7 +1505,7 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:text="— %"
-                                android:textColor="#2563EB"
+                                android:textColor="#0284C7"
                                 android:textSize="16sp"
                                 android:textStyle="bold" />
                         </LinearLayout>
@@ -1513,7 +1516,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="6dp"
                             android:text="Brak odczytu interwału oleju z ELM327 (skala 0–30 000 km)"
-                            android:textColor="#111827"
+                            android:textColor="#0F172A"
                             android:textSize="13sp"
                             android:textStyle="bold" />
 
@@ -1537,14 +1540,14 @@
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
                                 android:text="0% (0 km)"
-                                android:textColor="#6B7280"
+                                android:textColor="#64748B"
                                 android:textSize="11sp" />
 
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:text="100% (30 000 km)"
-                                android:textColor="#6B7280"
+                                android:textColor="#64748B"
                                 android:textSize="11sp" />
                         </LinearLayout>
                     </LinearLayout>
@@ -1565,7 +1568,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="🌡️ TEMPERATURA OLEJU · — °C · PID 015C"
-                            android:textColor="#2563EB"
+                            android:textColor="#0284C7"
                             android:textSize="15sp"
                             android:textStyle="bold" />
 
@@ -1573,8 +1576,8 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="4dp"
-                            android:text="Skala interwału: 0–30 000 km (ELM327) · Norma temp.: ~90–108 °C · Dotknij, aby odświeżyć"
-                            android:textColor="#6B7280"
+                            android:text="Norma temp. oleju: ~90–108 °C · Dotknij, aby odświeżyć"
+                            android:textColor="#64748B"
                             android:textSize="12sp" />
                     </LinearLayout>
                 </LinearLayout>
