@@ -4,8 +4,13 @@ import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothSocket
+import android.os.SystemClock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -14,14 +19,45 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.util.UUID
 
+data class ElmInterfaceMetrics(
+    val isConnected: Boolean = false,
+    val deviceName: String? = null,
+    val currentRttMs: Long? = null,
+    val avgRttMs: Long? = null,
+    val maxRttMs: Long? = null,
+    val okCount: Int = 0,
+    val errorCount: Int = 0,
+    val timeoutCount: Int = 0,
+    val disconnectCount: Int = 0,
+    val sessionStartElapsedMs: Long? = null,
+    val voltageV: Double? = null,
+    val firmwareInfo: String? = null,
+    val protocolInfo: String? = null
+) {
+    val totalSamples: Int
+        get() = okCount + errorCount
+
+    val stabilityPercent: Double?
+        get() = if (totalSamples > 0) {
+            (okCount.toDouble() / totalSamples.toDouble()) * 100.0
+        } else {
+            null
+        }
+}
+
 class Elm327Manager(private val bluetoothAdapter: BluetoothAdapter?) {
 
     companion object {
         // Standardowy UUID dla Bluetooth Serial Port Profile (SPP / ELM327)
         private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
+        private const val RTT_WINDOW_SIZE = 60
     }
 
     private val ioMutex = Mutex()
+    private val rttSamples = ArrayDeque<Long>(RTT_WINDOW_SIZE)
+
+    private val _metricsFlow = MutableStateFlow(ElmInterfaceMetrics())
+    val metricsFlow: StateFlow<ElmInterfaceMetrics> = _metricsFlow.asStateFlow()
 
     @Volatile
     private var socket: BluetoothSocket? = null
@@ -33,6 +69,26 @@ class Elm327Manager(private val bluetoothAdapter: BluetoothAdapter?) {
     private var outputStream: OutputStream? = null
 
     fun isConnected(): Boolean = socket?.isConnected == true
+
+    fun currentMetrics(): ElmInterfaceMetrics = _metricsFlow.value
+
+    fun resetCounters() {
+        synchronized(rttSamples) {
+            rttSamples.clear()
+        }
+        _metricsFlow.update { state ->
+            state.copy(
+                currentRttMs = null,
+                avgRttMs = null,
+                maxRttMs = null,
+                okCount = 0,
+                errorCount = 0,
+                timeoutCount = 0,
+                disconnectCount = 0,
+                sessionStartElapsedMs = if (isConnected()) SystemClock.elapsedRealtime() else null
+            )
+        }
+    }
 
     @SuppressLint("MissingPermission")
     fun findVLinkDevice(): BluetoothDevice? {
@@ -49,7 +105,7 @@ class Elm327Manager(private val bluetoothAdapter: BluetoothAdapter?) {
     @SuppressLint("MissingPermission")
     suspend fun connect(device: BluetoothDevice): Result<String> = withContext(Dispatchers.IO) {
         ioMutex.withLock {
-            closeSocketInternal()
+            closeSocketInternal(countAsUnexpectedDisconnect = false)
             try {
                 bluetoothAdapter?.cancelDiscovery()
                 val tmpSocket = device.createRfcommSocketToServiceRecord(SPP_UUID)
@@ -59,9 +115,17 @@ class Elm327Manager(private val bluetoothAdapter: BluetoothAdapter?) {
                 outputStream = tmpSocket.outputStream
                 // Wyczyść ewentualny śmieć powitalny tuż po zestawieniu SPP
                 drainStaleBytes(tmpSocket.inputStream, settleMs = 120L)
-                Result.success("Połączono z ${device.name ?: device.address}")
+                val label = device.name ?: device.address
+                _metricsFlow.update {
+                    it.copy(
+                        isConnected = true,
+                        deviceName = label,
+                        sessionStartElapsedMs = SystemClock.elapsedRealtime()
+                    )
+                }
+                Result.success("Połączono z $label")
             } catch (e: Exception) {
-                closeSocketInternal()
+                closeSocketInternal(countAsUnexpectedDisconnect = false)
                 Result.failure(e)
             }
         }
@@ -85,6 +149,7 @@ class Elm327Manager(private val bluetoothAdapter: BluetoothAdapter?) {
                     return@withLock Result.failure(IllegalArgumentException("Pusta komenda OBD"))
                 }
 
+                val t0 = SystemClock.elapsedRealtime()
                 try {
                     // 1. Opróżnij zaległe bajty przed wysłaniem nowej komendy
                     drainStaleBytes(inp, settleMs = 0L)
@@ -106,7 +171,8 @@ class Elm327Manager(private val bluetoothAdapter: BluetoothAdapter?) {
                             val toRead = minOf(available, buffer.size)
                             val read = inp.read(buffer, 0, toRead)
                             if (read == -1) {
-                                closeSocketInternal()
+                                closeSocketInternal(countAsUnexpectedDisconnect = true)
+                                recordFailureSample(isTimeout = false)
                                 return@withLock Result.failure(
                                     IOException("Zakończono strumień Bluetooth (EOF)")
                                 )
@@ -130,34 +196,95 @@ class Elm327Manager(private val bluetoothAdapter: BluetoothAdapter?) {
                     }
 
                     // Po resecie ELM327 (AT Z) lub braku '>' daj chwilę na domknięcie strumienia
-                    if (normalizedCmd == "AT Z") {
+                    if (normalizedCmd == "AT Z" || normalizedCmd == "ATZ") {
                         drainStaleBytes(inp, settleMs = 180L)
                     } else if (!promptReached) {
                         drainStaleBytes(inp, settleMs = 120L)
                     }
 
                     val cleaned = sanitizeResponse(sb.toString(), normalizedCmd)
+                    val rttMs = (SystemClock.elapsedRealtime() - t0).coerceAtLeast(1L)
 
                     if (cleaned.contains("STOPPED", ignoreCase = true)) {
                         drainStaleBytes(inp, settleMs = 100L)
                     }
 
                     if (!promptReached && cleaned.isEmpty()) {
+                        recordFailureSample(isTimeout = true)
                         return@withLock Result.failure(
                             IOException("Timeout oczekiwania na odpowiedź ELM327 dla '$normalizedCmd'")
                         )
                     }
 
-                    Result.success(if (cleaned.isEmpty()) "(brak odpowiedzi)" else cleaned)
+                    val finalResp = if (cleaned.isEmpty()) "(brak odpowiedzi)" else cleaned
+                    recordSuccessSample(normalizedCmd, finalResp, rttMs)
+                    Result.success(finalResp)
                 } catch (e: IOException) {
-                    closeSocketInternal()
+                    closeSocketInternal(countAsUnexpectedDisconnect = true)
+                    recordFailureSample(isTimeout = false)
                     Result.failure(e)
                 } catch (e: Exception) {
                     runCatching { drainStaleBytes(inp, settleMs = 100L) }
+                    recordFailureSample(isTimeout = false)
                     Result.failure(e)
                 }
             }
         }
+
+    private fun recordSuccessSample(cmd: String, response: String, rttMs: Long) {
+        val avgRtt: Long
+        synchronized(rttSamples) {
+            if (rttSamples.size >= RTT_WINDOW_SIZE) {
+                rttSamples.removeFirst()
+            }
+            rttSamples.addLast(rttMs)
+            avgRtt = rttSamples.average().toLong()
+        }
+
+        val isErrPayload = response.contains("ERROR", ignoreCase = true) ||
+            response.contains("UNABLE TO CONNECT", ignoreCase = true) ||
+            response.contains("STOPPED", ignoreCase = true)
+
+        val parsedVoltage = if (cmd == "AT RV" || cmd == "ATRV") {
+            Regex("(\\d{1,2}[.,]\\d{1,2})").find(response)?.value?.replace(',', '.')?.toDoubleOrNull()
+        } else {
+            null
+        }
+
+        val parsedFirmware = if (cmd == "AT I" || cmd == "ATI") {
+            response.lines().firstOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+        } else {
+            null
+        }
+
+        val parsedProtocol = if (cmd == "AT DP" || cmd == "ATDP") {
+            response.lines().firstOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+        } else {
+            null
+        }
+
+        _metricsFlow.update { prev ->
+            prev.copy(
+                currentRttMs = rttMs,
+                avgRttMs = avgRtt,
+                maxRttMs = maxOf(prev.maxRttMs ?: rttMs, rttMs),
+                okCount = if (isErrPayload) prev.okCount else prev.okCount + 1,
+                errorCount = if (isErrPayload) prev.errorCount + 1 else prev.errorCount,
+                voltageV = parsedVoltage ?: prev.voltageV,
+                firmwareInfo = parsedFirmware ?: prev.firmwareInfo,
+                protocolInfo = parsedProtocol ?: prev.protocolInfo
+            )
+        }
+    }
+
+    private fun recordFailureSample(isTimeout: Boolean) {
+        _metricsFlow.update { prev ->
+            prev.copy(
+                errorCount = prev.errorCount + 1,
+                timeoutCount = if (isTimeout) prev.timeoutCount + 1 else prev.timeoutCount
+            )
+        }
+    }
 
     private fun sanitizeResponse(raw: String, sentCommand: String): String {
         val compactCmd = sentCommand.replace(" ", "")
@@ -189,7 +316,7 @@ class Elm327Manager(private val bluetoothAdapter: BluetoothAdapter?) {
     suspend fun disconnect() {
         withContext(Dispatchers.IO) {
             ioMutex.withLock {
-                closeSocketInternal()
+                closeSocketInternal(countAsUnexpectedDisconnect = false)
             }
         }
     }
@@ -224,7 +351,7 @@ class Elm327Manager(private val bluetoothAdapter: BluetoothAdapter?) {
         }
     }
 
-    private fun closeSocketInternal() {
+    private fun closeSocketInternal(countAsUnexpectedDisconnect: Boolean) {
         try {
             inputStream?.close()
         } catch (_: Exception) {
@@ -240,5 +367,12 @@ class Elm327Manager(private val bluetoothAdapter: BluetoothAdapter?) {
         inputStream = null
         outputStream = null
         socket = null
+        _metricsFlow.update { prev ->
+            prev.copy(
+                isConnected = false,
+                sessionStartElapsedMs = null,
+                disconnectCount = if (countAsUnexpectedDisconnect) prev.disconnectCount + 1 else prev.disconnectCount
+            )
+        }
     }
 }
