@@ -78,7 +78,11 @@ internal object ObdParsers {
 
         val tempC = if (data.size >= 2) {
             val raw16 = ((data[0] and 0xFF) shl 8) or (data[1] and 0xFF)
-            if (raw16 > 1000) ((raw16 * 0.1).toInt()) else raw16
+            when {
+                raw16 > 1500 -> ((raw16 * 0.1) - 40.0).toInt()
+                raw16 > 950 -> (raw16 * 0.1).toInt()
+                else -> raw16
+            }
         } else {
             ((data[0] and 0xFF) * 5) - 40
         }
@@ -129,35 +133,51 @@ internal object ObdParsers {
     }
 
     fun parseStandardDtcCodes(raw: String): List<String> {
-        val hexBytes = extractHexBytes(raw)
-        val found = mutableListOf<String>()
-        var i = 0
-        while (i + 1 < hexBytes.size) {
-            val b1 = hexBytes[i]
-            val b2 = hexBytes[i + 1]
-            if (b1 == 0x43 || b1 == 0x47 || b1 == 0x4A || b1 == 0x7F) {
-                i += 1
-                continue
-            }
-            if (!(b1 == 0x00 && b2 == 0x00)) {
-                val sysChar = when ((b1 and 0xC0) shr 6) {
-                    0 -> 'P'
-                    1 -> 'C'
-                    2 -> 'B'
-                    else -> 'U'
+        val parsed = ObdFrameParser.parseReply(raw, expectedHeader = null)
+        if (parsed.isNegativeResponse) return emptyList()
+        val payload = if (parsed.payloadBytes.isNotEmpty()) parsed.payloadBytes else extractHexBytes(raw)
+        if (payload.isEmpty()) return emptyList()
+
+        val found = linkedSetOf<String>()
+        var idx = 0
+        while (idx < payload.size) {
+            val svc = payload[idx]
+            if (svc == 0x43 || svc == 0x47 || svc == 0x4A) {
+                idx += 1
+                val rem = payload.subList(idx, payload.size)
+                if (rem.isEmpty()) break
+                // W standardowym ISO 15031-5 po 43/47/4A pierwszy bajt bywa liczbą DTC lub od razu bajtem kodu
+                val dtcSlice = if (rem.size % 2 == 1 && rem[0] in 0..16 && (rem.size - 1) >= rem[0] * 2) {
+                    rem.drop(1)
+                } else {
+                    rem
                 }
-                val d1 = (b1 and 0x30) shr 4
-                val d2 = b1 and 0x0F
-                val d3 = (b2 and 0xF0) shr 4
-                val d4 = b2 and 0x0F
-                val code = "$sysChar$d1$d2$d3$d4"
-                if (code.matches(Regex("[PCBU][0-9A-F]{4}"))) {
-                    found.add(code)
+                var i = 0
+                while (i + 1 < dtcSlice.size) {
+                    val b1 = dtcSlice[i] and 0xFF
+                    val b2 = dtcSlice[i + 1] and 0xFF
+                    i += 2
+                    if (b1 == 0 && b2 == 0) continue
+                    val sysChar = when ((b1 and 0xC0) shr 6) {
+                        0 -> 'P'
+                        1 -> 'C'
+                        2 -> 'B'
+                        else -> 'U'
+                    }
+                    val d1 = (b1 and 0x30) shr 4
+                    val d2 = b1 and 0x0F
+                    val d3 = (b2 and 0xF0) shr 4
+                    val d4 = b2 and 0x0F
+                    val code = "$sysChar$d1$d2$d3$d4"
+                    if (code.matches(Regex("[PCBU][0-9A-F]{4}"))) {
+                        found.add(code)
+                    }
                 }
+                break
             }
-            i += 2
+            idx += 1
         }
-        return found
+        return found.toList()
     }
 
     fun parsePidBytes(
@@ -166,7 +186,12 @@ internal object ObdParsers {
         expectedPid: Int,
         minDataBytes: Int
     ): List<Int>? {
-        val bytes = extractHexBytes(raw)
+        val parsed = ObdFrameParser.parseReply(raw, expectedHeader = null)
+        val bytes = if (!parsed.isNegativeResponse && parsed.payloadBytes.isNotEmpty()) {
+            parsed.payloadBytes
+        } else {
+            extractHexBytes(raw)
+        }
         for (i in 0..bytes.size - (2 + minDataBytes)) {
             if (bytes[i] == expectedService && bytes[i + 1] == expectedPid) {
                 return bytes.subList(i + 2, bytes.size)
@@ -181,7 +206,12 @@ internal object ObdParsers {
         expectedDidLow: Int,
         minDataBytes: Int
     ): List<Int>? {
-        val bytes = extractHexBytes(raw)
+        val parsed = ObdFrameParser.parseReply(raw, expectedHeader = null)
+        val bytes = if (!parsed.isNegativeResponse && parsed.payloadBytes.isNotEmpty()) {
+            parsed.payloadBytes
+        } else {
+            extractHexBytes(raw)
+        }
         for (i in 0..bytes.size - (3 + minDataBytes)) {
             if (bytes[i] == 0x62 &&
                 bytes[i + 1] == expectedDidHigh &&
