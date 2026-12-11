@@ -5,8 +5,10 @@ import android.content.SharedPreferences
 import android.media.AudioManager
 import android.media.ToneGenerator
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 internal class DiagSoundController(
     private val context: Context,
@@ -112,29 +114,31 @@ internal class DiagSoundController(
 
         scope.launch {
             if (isReleased) return@launch
-            try {
-                when (event) {
-                    SoundEvent.BT_CONNECTED -> {
-                        tg.startTone(ToneGenerator.TONE_PROP_ACK, 120)
-                    }
-                    SoundEvent.BT_DISCONNECTED -> {
-                        tg.startTone(ToneGenerator.TONE_PROP_NACK, 140)
-                    }
-                    SoundEvent.TRIP_SAVED -> {
-                        tg.startTone(ToneGenerator.TONE_PROP_BEEP, 110)
-                    }
-                    SoundEvent.DPF_REGEN_START -> {
-                        tg.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 220)
-                        delay(280L)
-                        if (!isReleased) {
+            withContext(Dispatchers.Default) {
+                try {
+                    when (event) {
+                        SoundEvent.BT_CONNECTED -> {
+                            tg.startTone(ToneGenerator.TONE_PROP_ACK, 120)
+                        }
+                        SoundEvent.BT_DISCONNECTED -> {
+                            tg.startTone(ToneGenerator.TONE_PROP_NACK, 140)
+                        }
+                        SoundEvent.TRIP_SAVED -> {
+                            tg.startTone(ToneGenerator.TONE_PROP_BEEP, 110)
+                        }
+                        SoundEvent.DPF_REGEN_START -> {
                             tg.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 220)
+                            delay(280L)
+                            if (!isReleased) {
+                                tg.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 220)
+                            }
+                        }
+                        SoundEvent.HIGH_THRESHOLD -> {
+                            tg.startTone(ToneGenerator.TONE_SUP_ERROR, 260)
                         }
                     }
-                    SoundEvent.HIGH_THRESHOLD -> {
-                        tg.startTone(ToneGenerator.TONE_SUP_ERROR, 260)
-                    }
+                } catch (_: Exception) {
                 }
-            } catch (_: Exception) {
             }
         }
     }
