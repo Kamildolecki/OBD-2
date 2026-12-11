@@ -41,34 +41,97 @@ object ObdFrameParser {
         var negService: Int? = null
         var negCode: Int? = null
 
+        var expectedMultiFrameLen: Int? = null
+        val multiFrameBuffer = mutableListOf<Int>()
+
         for (line in lines) {
             val hex = line.uppercase(Locale.US).replace(Regex("[^0-9A-F]"), "")
-            if (hex.length < 4) continue
+            if (hex.length < 2) continue
 
-            val split = splitCanHeaderHex(hex, expectedHeader) ?: continue
-            val header = split.first
-            val frameHex = split.second
+            val (header, frameHex) = extractHeaderAndFrame(hex, expectedHeader) ?: continue
+            val frameBytes = hexToBytes(frameHex)
+            if (frameBytes.isEmpty()) continue
 
             if (detectedHeader == null && header != null) {
                 detectedHeader = header
             }
 
-            val frameBytes = hexToBytes(frameHex)
-            if (frameBytes.isEmpty()) continue
+            val first = frameBytes[0]
+            val pciType = (first ushr 4) and 0x0F
 
-            val payload = stripIsoTpFraming(frameBytes)
-            if (payload.isEmpty()) continue
+            when (pciType) {
+                0x0 -> {
+                    // Single Frame: dolny nibble = długość danych
+                    val len = (first and 0x0F).coerceAtMost(frameBytes.size - 1)
+                    val payload = frameBytes.subList(1, 1 + len)
+                    if (payload.isEmpty()) continue
+                    val neg = findNegativeResponse(payload)
+                    if (neg != null) {
+                        negService = neg.first
+                        negCode = neg.second
+                        acceptedLines.add(line)
+                        continue
+                    }
+                    acceptedLines.add(line)
+                    extractedBytes.addAll(payload)
+                }
 
-            val negIdx = findNegativeResponseIndex(payload)
-            if (negIdx >= 0) {
-                negService = payload.getOrNull(negIdx + 1)
-                negCode = payload.getOrNull(negIdx + 2)
-                acceptedLines.add(line)
-                continue
+                0x1 -> {
+                    // First Frame: 10 LL (lub 1x xx) -> długość 12-bitowa
+                    if (frameBytes.size <= 2) continue
+                    val totalLen = (((first and 0x0F) shl 8) or (frameBytes[1] and 0xFF)).coerceAtLeast(0)
+                    expectedMultiFrameLen = totalLen
+                    multiFrameBuffer.clear()
+                    multiFrameBuffer.addAll(frameBytes.drop(2))
+                    acceptedLines.add(line)
+                }
+
+                0x2 -> {
+                    // Consecutive Frame: 21..2F
+                    if (frameBytes.size <= 1) continue
+                    multiFrameBuffer.addAll(frameBytes.drop(1))
+                    acceptedLines.add(line)
+
+                    val targetLen = expectedMultiFrameLen
+                    if (targetLen != null && multiFrameBuffer.size >= targetLen) {
+                        val payload = multiFrameBuffer.subList(0, targetLen)
+                        val neg = findNegativeResponse(payload)
+                        if (neg != null) {
+                            negService = neg.first
+                            negCode = neg.second
+                        } else {
+                            extractedBytes.addAll(payload)
+                        }
+                        expectedMultiFrameLen = null
+                        multiFrameBuffer.clear()
+                    }
+                }
+
+                else -> {
+                    // Surowe bajty bez PCI ISO-TP (np. starsze odpowiedzi)
+                    val neg = findNegativeResponse(frameBytes)
+                    if (neg != null) {
+                        negService = neg.first
+                        negCode = neg.second
+                        acceptedLines.add(line)
+                        continue
+                    }
+                    acceptedLines.add(line)
+                    extractedBytes.addAll(frameBytes)
+                }
             }
+        }
 
-            acceptedLines.add(line)
-            extractedBytes.addAll(payload)
+        // Jeśli ramka wieloramkowa nie domknęła pełnej liczby bajtów, weź to co przyszło
+        if (multiFrameBuffer.isNotEmpty()) {
+            val payload = expectedMultiFrameLen?.let { multiFrameBuffer.take(it) } ?: multiFrameBuffer.toList()
+            val neg = findNegativeResponse(payload)
+            if (neg != null) {
+                negService = neg.first
+                negCode = neg.second
+            } else {
+                extractedBytes.addAll(payload)
+            }
         }
 
         val isNegative = negService != null && extractedBytes.isEmpty()
@@ -109,57 +172,35 @@ object ObdFrameParser {
         return null
     }
 
-    private fun splitCanHeaderHex(
+    private fun extractHeaderAndFrame(
         hex: String,
         expectedHeader: String?
     ): Pair<String?, String>? {
-        // Standardowy 3-znakowy nagłówek CAN (np. 7E8, 7E9, 641) + PCI/dane
-        if (hex.length >= 5 && hex.substring(0, 3).matches(Regex("[0-9A-F]{3}"))) {
-            val possibleHeader = hex.substring(0, 3)
-            if (expectedHeader != null && !possibleHeader.equals(expectedHeader, ignoreCase = true)) {
-                return null
+        // Jeśli linia zaczyna się od znanego nagłówka 3-znakowego (np. 7E8, 7E9, 641, 642...)
+        if (hex.length >= 5) {
+            val prefix3 = hex.substring(0, 3)
+            val firstByteAfter3 = hex.substring(3, 5).toIntOrNull(16)
+            val looksLikeCanHeader = firstByteAfter3 != null &&
+                (prefix3.startsWith("7E") || prefix3.startsWith("64") || prefix3.startsWith("76"))
+
+            if (looksLikeCanHeader) {
+                if (expectedHeader != null && !prefix3.equals(expectedHeader, ignoreCase = true)) {
+                    return null
+                }
+                return prefix3 to hex.substring(3)
             }
-            val rest = hex.substring(3)
-            val normalizedRest = if (rest.length % 2 == 1 && rest.length >= 2) {
-                // Gdy po 3-znakowym nagłówku (np. 7E8) idzie PCI 10 + długość, długość może być zapisana jako 1 lub 2 znaki
-                rest
-            } else {
-                rest
-            }
-            return possibleHeader to normalizedRest
         }
+        // Tryb bez nagłówka (AT H0): cała linia to PCI + dane
         return null to hex
     }
 
-    private fun stripIsoTpFraming(bytes: List<Int>): List<Int> {
-        if (bytes.isEmpty()) return emptyList()
-        val first = bytes[0]
-        val frameType = (first ushr 4) and 0x0F
-        return when (frameType) {
-            0x0 -> {
-                // Single Frame: dolny nibble = liczba bajtów danych
-                val len = (first and 0x0F).coerceAtMost(bytes.size - 1)
-                bytes.subList(1, 1 + len)
-            }
-            0x1 -> {
-                // First Frame: 2 bajty PCI (10 LL), dalej dane
-                if (bytes.size > 2) bytes.drop(2) else emptyList()
-            }
-            0x2 -> {
-                // Consecutive Frame: 1 bajt PCI (21..2F), dalej dane
-                if (bytes.size > 1) bytes.drop(1) else emptyList()
-            }
-            else -> bytes
-        }
-    }
-
-    private fun findNegativeResponseIndex(bytes: List<Int>): Int {
+    private fun findNegativeResponse(bytes: List<Int>): Pair<Int, Int>? {
         for (i in 0 until bytes.size - 2) {
-            if (bytes[i] == 0x7F && (bytes[i + 1] == 0x22 || bytes[i + 1] == 0x01 || bytes[i + 1] == 0x19)) {
-                return i
+            if (bytes[i] == 0x7F && bytes[i + 1] != 0x7F) {
+                return bytes[i + 1] to bytes[i + 2]
             }
         }
-        return -1
+        return null
     }
 
     private fun hexToBytes(hex: String): List<Int> {
