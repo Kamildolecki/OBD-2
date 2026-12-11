@@ -358,6 +358,36 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private val requestNotificationsPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            appendLog("Uprawnienie powiadomień (POST_NOTIFICATIONS) przyznane.")
+            notifierAndExport.updateLiveConnectionNotification(
+                connected = isConnected,
+                deviceLabel = selectedDeviceName ?: selectedDeviceAddress ?: "ELM327",
+                speedKmh = smoothSpeedKmh.toInt(),
+                tripDistanceKm = tripController.tripDistanceKm,
+                sootPercent = lastSootPercent,
+                regenProgress = if (isDpfRegenActive) computeRegenProgress(lastSootPercent) else null
+            )
+        } else {
+            appendLog("Uprawnienie powiadomień (POST_NOTIFICATIONS) odrzucone.")
+        }
+    }
+
+    private fun ensureNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(
+                    this,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) != PackageManager.PERMISSION_GRANTED
+            ) {
+                requestNotificationsPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+
     private val clockRunnable = object : Runnable {
         override fun run() {
             if (isDpfRegenActive && dpfRegenStartMs != null) {
@@ -2561,6 +2591,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun ensureBluetoothPermissionsIfNeeded(autoConnectAfterGrant: Boolean) {
+        ensureNotificationPermissionIfNeeded()
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
             if (autoConnectAfterGrant) connectBluetooth()
             return
