@@ -26,6 +26,7 @@ internal class DiagTripController(
     private val onFuel100Sample: (Float) -> Unit,
     private val onFuelHourSample: (Float) -> Unit,
     private val isDarkTheme: () -> Boolean,
+    private val currentCoolantProvider: () -> Int? = { null },
     private val onLog: (String) -> Unit
 ) {
     companion object {
@@ -161,11 +162,7 @@ internal class DiagTripController(
             val nowWallMs = System.currentTimeMillis()
             if (nowWallMs - lastTripStartedNotifMs > 15_000L) {
                 lastTripStartedNotifMs = nowWallMs
-                val coolantNow = runCatching {
-                    val field = context.javaClass.getDeclaredField("lastCoolantC")
-                    field.isAccessible = true
-                    field.get(context) as? Int
-                }.getOrNull()
+                val coolantNow = currentCoolantProvider()
                 notifierAndExport.sendTripStartedNotification(
                     rpm = rpm,
                     speedKmh = speedKmh,
