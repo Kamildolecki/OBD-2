@@ -30,12 +30,22 @@ internal class DiagSoundController(
 
     fun loadSettings() {
         soundsEnabled = prefs.getBoolean(KEY_SOUNDS_ENABLED, true)
-        val rawVol = if (prefs.contains(KEY_SOUND_VOLUME)) {
-            prefs.getInt(KEY_SOUND_VOLUME, 85)
-        } else {
-            prefs.getInt("sound_volume_percent", 85)
+        val hasNewKey = prefs.contains(KEY_SOUND_VOLUME)
+        val hasLegacyKey = prefs.contains("sound_volume_percent")
+        val rawVol = when {
+            hasNewKey -> prefs.getInt(KEY_SOUND_VOLUME, 85)
+            hasLegacyKey -> prefs.getInt("sound_volume_percent", 85)
+            else -> 85
         }
         soundVolumePercent = rawVol.coerceIn(0, 100)
+        if (!hasNewKey && hasLegacyKey) {
+            prefs.edit()
+                .putInt(KEY_SOUND_VOLUME, soundVolumePercent)
+                .remove("sound_volume_percent")
+                .apply()
+        } else if (hasNewKey && hasLegacyKey) {
+            prefs.edit().remove("sound_volume_percent").apply()
+        }
         isReleased = false
     }
 
