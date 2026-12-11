@@ -402,6 +402,37 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun setModulesScannerConnectedSafe(connected: Boolean) {
+        if (!::modulesScanner.isInitialized) return
+        runCatching {
+            val target: Any = modulesScanner
+            val method = target.javaClass.methods.firstOrNull { m ->
+                m.name in listOf(
+                    "setConnectedState",
+                    "setConnected",
+                    "updateConnectedState",
+                    "onConnectionChanged"
+                ) && m.parameterTypes.size == 1 &&
+                    (m.parameterTypes[0] == Boolean::class.javaPrimitiveType ||
+                        m.parameterTypes[0] == Boolean::class.javaObjectType)
+            }
+            if (method != null) {
+                method.invoke(target, connected)
+            } else {
+                target.javaClass.declaredFields.firstOrNull { f ->
+                    f.name in listOf("isConnected", "connected") &&
+                        (f.type == Boolean::class.javaPrimitiveType || f.type == Boolean::class.javaObjectType)
+                }?.let { f ->
+                    f.isAccessible = true
+                    f.setBoolean(target, connected)
+                }
+            }
+            target.javaClass.methods.firstOrNull { m ->
+                m.name == "refreshModuleCardsTheme" && m.parameterCount == 0
+            }?.invoke(target)
+        }
+    }
+
     private fun loadCustomColorsAndFontsFromPrefs() {
         if (!::prefs.isInitialized) return
         ColorTargetSlot.entries.forEach { slot ->
@@ -5708,30 +5739,40 @@ class MainActivity : AppCompatActivity() {
         }
         v<TextView>("tvDpfDistanceValue")?.text = distanceKm?.let { "$it km" } ?: "— km"
         v<TextView>("tvDpfTempValue")?.text = egtC?.let { "$it °C" } ?: "— °C"
-        v<TextView>("tvDpfDiffValue")?.text =
-            diffKpaDouble?.let { "${"%.2f".format(Locale.US, it).replace('.', ',')} kPa" }
-                ?: diffKpa?.let { "$it kPa" }
-                ?: "— kPa"
-        updateDpfUi()
+        v<TextView>("tvDpfDiffValue")?.text = when {
+            diffKpaDouble != null -> "${"%.2f".format(Locale.US, diffKpaDouble).replace('.', ',')} kPa"
+            diffKpa != null -> "$diffKpa kPa"
+            else -> "— kPa"
+        }
+
+        if (!isDpfRegenActive) {
+            v<TextView>("tvRegenStatus")?.text = "💤 Nieaktywna"
+        }
 
         v<TextView>("tvRailPressure")?.text =
-            "⛽ Ciśnienie paliwa (Rail): ${railBar?.let { "${it.toInt()} bar" } ?: "— bar"}"
+            "⛽ Rail: ${railBar?.let { "${it.toInt()} bar" } ?: "— bar"}"
         v<TextView>("tvEgrAndIat")?.text =
-            "♻️ EGR: ${egrPct?.let { "${it.toInt()}%" } ?: "—%"} · Temp. dolotu (IAT): ${intakeC?.let { "$it °C" } ?: "— °C"}"
+            "♻️ EGR: ${egrPct?.let { "${it.toInt()}%" } ?: "—%"} · IAT: ${intakeC?.let { "$it °C" } ?: "— °C"}"
         v<TextView>("tvMinCrankVoltage")?.text =
             "🔋 Min. napięcie rozruchu: ${minCrankVoltageV?.let { "${"%.1f".format(Locale.US, it).replace('.', ',')} V" } ?: "— V"}"
 
-        val avgRtt = getAverageElmRttMs()
         val stabilityPct = getElmStabilityPercent()
-        val rttText = lastElmRttMs?.let { "$it ms" } ?: "— ms"
-        val avgText = avgRtt?.let { "$it ms" } ?: "— ms"
-        val stabText = stabilityPct?.let {
-            "${"%.1f".format(Locale.getDefault(), it).replace('.', ',')}%"
-        } ?: "—%"
+        val stabilityStr = stabilityPct?.let {
+            " · Stab: ${"%.0f".format(Locale.getDefault(), it)}%"
+        }.orEmpty()
         v<TextView>("tvElmPerfStats")?.text =
-            "⚡ ELM327 RTT: $rttText (śr. $avgText) · Stabilność: $stabText · OK: $elmOkCount / Błędy: $elmErrCount"
+            "📡 ELM RTT: ${lastElmRttMs?.let { "$it ms" } ?: "— ms"}$stabilityStr · OK: $elmOkCount · Błędy: $elmErrCount"
 
-        pushChartSample(ChartMetric.SPEED, speedKmh.toFloat())
+        val totalDtcCount = detectedDtcCodes.size
+        v<TextView>("tvDtcStatusBanner")?.text = if (totalDtcCount == 0) {
+            "✅ Brak aktywnych błędów DTC"
+        } else {
+            "⚠️ Wykryto błędów DTC: $totalDtcCount (${detectedDtcCodes.joinToString(", ")})"
+        }
+        v<TextView>("tvModulesSummary")?.text =
+            "Aktywne moduły: ${if (activeModulesCount > 0) "$activeModulesCount/${INSIGNIA_MODULE_TARGETS.size}" else "—"} · Wykryte DTC: $totalDtcCount"
+
+        pushChartSample(ChartMetric.SPEED, dispSpd.toFloat())
         if (egtC != null) pushChartSample(ChartMetric.EGT, egtC.toFloat())
         if (sootPct != null) pushChartSample(ChartMetric.DPF, sootPct.toFloat())
         if (boostBar != null) pushChartSample(ChartMetric.BOOST, boostBar.toFloat())
@@ -5744,13 +5785,14 @@ class MainActivity : AppCompatActivity() {
             oilC = oilC,
             egtC = egtC,
             voltage = voltage,
+            rpm = rpm,
             nowMs = nowMs
         )
 
         notifierAndExport.updateLiveConnectionNotification(
             connected = isConnected,
             deviceLabel = selectedDeviceName ?: selectedDeviceAddress ?: "ELM327",
-            speedKmh = speedKmh,
+            speedKmh = dispSpd,
             tripDistanceKm = tripController.tripDistanceKm,
             sootPercent = sootPct,
             regenProgress = if (isDpfRegenActive) computeRegenProgress(sootPct) else null
@@ -5759,98 +5801,43 @@ class MainActivity : AppCompatActivity() {
         applyThemeAdaptiveTextAndFrames(dark)
     }
 
-    private fun checkThresholdAlerts(
-        coolantC: Int?,
-        oilC: Int?,
-        egtC: Int?,
-        voltage: Double?,
-        nowMs: Long
-    ) {
-        val cooldownMs = 30_000L
-
-        if (coolantC != null && coolantC >= alertCoolantC && (nowMs - lastAlertCoolantMs) > cooldownMs) {
-            lastAlertCoolantMs = nowMs
-            playSoundSafe("ALERT_CRITICAL", "ALERT_WARNING")
-            notifyThresholdSafe(2001, "Alert temperatury płynu chłodzącego", "Temperatura płynu: $coolantC °C (próg: $alertCoolantC °C)")
-            appendLog("ALERT: Temperatura płynu chłodzącego $coolantC °C (próg $alertCoolantC °C).")
-        }
-
-        if (oilC != null && oilC >= alertOilC && (nowMs - lastAlertOilMs) > cooldownMs) {
-            lastAlertOilMs = nowMs
-            playSoundSafe("ALERT_CRITICAL", "ALERT_WARNING")
-            notifyThresholdSafe(2002, "Alert temperatury oleju", "Temperatura oleju: $oilC °C (próg: $alertOilC °C)")
-            appendLog("ALERT: Temperatura oleju silnikowego $oilC °C (próg $alertOilC °C).")
-        }
-
-        if (egtC != null && egtC >= alertEgtC && (nowMs - lastAlertEgtMs) > cooldownMs) {
-            lastAlertEgtMs = nowMs
-            playSoundSafe("ALERT_CRITICAL", "ALERT_WARNING")
-            notifyThresholdSafe(2003, "Alert temperatury EGT", "Temperatura spalin EGT: $egtC °C (próg: $alertEgtC °C)")
-            appendLog("ALERT: Wysoka temperatura spalin EGT: $egtC °C (próg $alertEgtC °C).")
-        }
-
-        if (voltage != null && lastRpm > 500.0 && voltage < alertVoltageMin && (nowMs - lastAlertVoltMs) > cooldownMs) {
-            lastAlertVoltMs = nowMs
-            playSoundSafe("ALERT_WARNING", "ALERT_CRITICAL")
-            notifyThresholdSafe(2004, "Alert napięcia ładowania", "Napięcie: ${"%.1f".format(voltage)} V (min: ${"%.1f".format(alertVoltageMin)} V)")
-            appendLog("ALERT: Niskie napięcie: ${"%.1f".format(voltage)} V (próg ${"%.1f".format(alertVoltageMin)} V).")
-        }
-    }
-
     private fun updateOilUi(oilTemp: Int?, oilLifePct: Int?) {
         val dark = isDarkThemeActive()
-        val intervalKm = oilIntervalKm.coerceIn(5000, 50000)
-        val distKm = oilDistanceKm.coerceAtLeast(0.0)
-        val pct = (oilLifePct ?: ((distKm / intervalKm.toDouble()) * 100.0).toInt()).coerceIn(0, 100)
+        val interval = oilIntervalKm.coerceIn(5000, 50000)
+        val usedKm = oilDistanceKm.coerceAtLeast(0.0)
+        val remainingKm = (interval.toDouble() - usedKm).coerceAtLeast(0.0)
+        val computedPct = ((usedKm / interval.toDouble()) * 100.0).toInt().coerceIn(0, 100)
+        val pct = (oilLifePct ?: computedPct).coerceIn(0, 100)
         lastOilLifePct = pct
 
-        v<TextView>("tvOilLifePercent")?.text = "$pct%"
-        v<TextView>("tvOilLifeStatus")?.text =
-            "${"%.1f".format(Locale.US, distKm).replace('.', ',')} / $intervalKm km · kliknij aby edytować"
+        v<TextView>("tvOilLifePercent")?.text =
+            "${"%.1f".format(Locale.US, usedKm).replace('.', ',')} / $interval km ($pct%)"
+        v<TextView>("tvOilLifeStatus")?.text = when {
+            pct >= 90 -> "Pilnie wymień olej (pozostało ${remainingKm.toInt()} km)"
+            pct >= 75 -> "Zbliża się wymiana oleju (pozostało ${remainingKm.toInt()} km)"
+            else -> "Pozostało ${remainingKm.toInt()} km · Dotknij, aby edytować"
+        }
 
-        val oilBar = v<ProgressBar>("progressOilLife")
-        if (oilBar != null) {
+        val bar = v<ProgressBar>("progressOilLife")
+        if (bar != null) {
             styleOilIntervalBar(dark)
-            applyProgressBarLevel(oilBar, pct)
-        } else {
-            invokeViewMethod(v<View>("progressOilLife"), "setProgress", pct.toFloat())
-            invokeViewMethod(v<View>("progressOilLife"), "setPercent", pct)
+            applyProgressBarLevel(bar, pct)
         }
-
-        val tempText = oilTemp?.let { "$it °C" } ?: "— °C"
-        val statusText = when {
-            oilTemp == null -> "Oczekiwanie"
-            oilTemp >= alertOilC -> "Wysoka!"
-            oilTemp >= 75 -> "Optymalna"
-            else -> "Rozgrzewanie"
-        }
-        v<TextView>("tvOilDetailValue")?.text = "$tempText · $statusText"
+        v<TextView>("tvOilDetailValue")?.text = oilTemp?.let { "$it °C" } ?: "— °C"
     }
 
     private fun updateDpfUi() {
         val dark = isDarkThemeActive()
-        val soot = lastSootPercent
-        val dist = lastDpfDistanceKm
-        val egt = (smoothEgtC?.toInt()) ?: lastEgtC
-        val diffDouble = smoothDiffPressureKpa ?: lastDpfDiffPressureKpaDouble
-        val diffInt = diffDouble?.toInt() ?: lastDpfDiffKpa
-
-        val pct = (soot ?: 0).coerceIn(0, 100)
-        val sootGrams = soot?.let { (it / 100.0) * sootMaxGrams }
-        v<TextView>("tvDpfSootValue")?.text = soot?.let {
-            if (sootGrams != null) {
-                "$it% (${"%.1f".format(Locale.US, sootGrams).replace('.', ',')} g)"
-            } else {
-                "$it%"
-            }
-        } ?: "— %"
-
-        val assistantResult = dpfSummaryHelper.evaluateAssistant(
+        val pct = (lastSootPercent ?: 0).coerceIn(0, 100)
+        val effDiff = (smoothDiffPressureKpa ?: lastDpfDiffPressureKpaDouble)?.toInt() ?: lastDpfDiffKpa
+        val effEgt = (smoothEgtC?.toInt()) ?: lastEgtC
+        v<TextView>("tvDpfSootValue")?.text = lastSootPercent?.let { "$it%" } ?: "— %"
+        val dpfAdvice = dpfSummaryHelper.evaluateAssistant(
             DiagDpfSummaryHelper.DpfSnapshot(
-                sootPct = soot,
-                distanceSinceRegenKm = dist,
-                diffPressureKpa = diffInt,
-                egtC = egt,
+                sootPct = lastSootPercent,
+                distanceSinceRegenKm = lastDpfDistanceKm,
+                diffPressureKpa = effDiff,
+                egtC = effEgt,
                 regenActive = isDpfRegenActive,
                 activeElapsedLabel = null,
                 speedKmh = lastSpeedKmh,
@@ -5858,159 +5845,130 @@ class MainActivity : AppCompatActivity() {
             )
         )
         v<TextView>("tvDpfStateSubtitle")?.text = when {
-            soot == null && egt == null -> "Oczekiwanie na odczyt"
+            lastSootPercent == null && effEgt == null -> "Oczekiwanie na odczyt"
             isDpfRegenActive -> "🔥 Wypalanie w toku — nie gaś silnika"
-            assistantResult.isWarning -> assistantResult.headline.removePrefix("⚠️ ").removePrefix("🟠 ")
+            dpfAdvice.isWarning -> dpfAdvice.headline.removePrefix("⚠️ ").removePrefix("🟠 ")
             else -> "Stan prawidłowy"
         }
-
-        val barView = v<View>("dpfBigBar")
-        if (barView is ProgressBar) {
+        v<ProgressBar>("dpfBigBar")?.let {
             styleDpfBigBar(dark)
-            applyProgressBarLevel(barView, pct)
-        } else {
-            invokeViewMethod(barView, "setProgress", pct.toFloat())
-            invokeViewMethod(barView, "setPercent", pct)
+            applyProgressBarLevel(it, pct)
         }
-
-        v<TextView>("tvDpfDistanceValue")?.text = dist?.let { "$it km" } ?: "— km"
-        v<TextView>("tvDpfTempValue")?.text = egt?.let { "$it °C" } ?: "— °C"
-        v<TextView>("tvDpfDiffValue")?.text =
-            diffDouble?.let { "${"%.2f".format(Locale.US, it).replace('.', ',')} kPa" }
-                ?: diffInt?.let { "$it kPa" }
-                ?: "— kPa"
-
-        if (isDpfRegenActive && dpfRegenStartMs != null) {
-            val sec = ((SystemClock.elapsedRealtime() - dpfRegenStartMs!!) / 1000L).coerceAtLeast(0L)
-            v<TextView>("tvRegenStatus")?.text = "🔥 Aktywna (${notifierAndExport.formatTripDuration(sec)})"
-        } else {
-            v<TextView>("tvRegenStatus")?.text = "Brak"
+        v<TextView>("tvDpfDistanceValue")?.text = lastDpfDistanceKm?.let { "$it km" } ?: "— km"
+        v<TextView>("tvDpfTempValue")?.text = effEgt?.let { "$it °C" } ?: "— °C"
+        v<TextView>("tvDpfDiffValue")?.text = when {
+            smoothDiffPressureKpa != null -> "${"%.2f".format(Locale.US, smoothDiffPressureKpa!!).replace('.', ',')} kPa"
+            lastDpfDiffPressureKpaDouble != null -> "${"%.2f".format(Locale.US, lastDpfDiffPressureKpaDouble!!).replace('.', ',')} kPa"
+            lastDpfDiffKpa != null -> "$lastDpfDiffKpa kPa"
+            else -> "— kPa"
         }
+        dpfController.updateStatsUi()
     }
 
-    private fun updateConnectionUi(connected: Boolean, statusLabel: String) {
-        val dark = isDarkThemeActive()
-        setKeepScreenOn(connected)
-        v<TextView>("tvConnectionStatus")?.text = statusLabel
-        val statusColor = when {
-            connected -> Color.parseColor(customHex(ColorTargetSlot.GAUGE_ACCENT, if (dark) "#4ADE80" else "#16A34A"))
-            statusLabel.contains("Łączenie", ignoreCase = true) -> Color.parseColor(if (dark) "#FBBF24" else "#D97706")
-            statusLabel.contains("Błąd", ignoreCase = true) -> Color.parseColor(if (dark) "#F87171" else "#DC2626")
-            else -> Color.parseColor(customHex(ColorTargetSlot.TEXT_SECONDARY, if (dark) "#94A3B8" else "#64748B"))
+    private fun checkThresholdAlerts(
+        coolantC: Int?,
+        oilC: Int?,
+        egtC: Int?,
+        voltage: Double?,
+        rpm: Double,
+        nowMs: Long
+    ) {
+        val cooldownMs = 20000L
+        if (coolantC != null && coolantC >= alertCoolantC && nowMs - lastAlertCoolantMs > cooldownMs) {
+            lastAlertCoolantMs = nowMs
+            playSoundSafe("ALERT_CRITICAL", "ALERT_WARNING")
+            notifyThresholdSafe(101, "Alert temperatury płynu", "Temperatura płynu: $coolantC °C (próg $alertCoolantC °C)")
+            appendLog("ALERT: Temp. płynu chłodzącego $coolantC °C >= $alertCoolantC °C.")
         }
-        v<TextView>("tvConnectionStatus")?.setTextColor(statusColor)
-
-        val dot = v<View>("viewConnectionDot")
-        val dotColor = when {
-            connected -> Color.parseColor(customHex(ColorTargetSlot.GAUGE_ACCENT, if (dark) "#22C55E" else "#16A34A"))
-            statusLabel.contains("Łączenie", ignoreCase = true) -> Color.parseColor("#F59E0B")
-            statusLabel.contains("Błąd", ignoreCase = true) -> Color.parseColor("#EF4444")
-            else -> Color.parseColor(if (dark) "#64748B" else "#94A3B8")
+        if (oilC != null && oilC >= alertOilC && nowMs - lastAlertOilMs > cooldownMs) {
+            lastAlertOilMs = nowMs
+            playSoundSafe("ALERT_CRITICAL", "ALERT_WARNING")
+            notifyThresholdSafe(102, "Alert temperatury oleju", "Temperatura oleju: $oilC °C (próg $alertOilC °C)")
+            appendLog("ALERT: Temp. oleju $oilC °C >= $alertOilC °C.")
         }
-        dot?.background = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(dotColor)
+        if (egtC != null && egtC >= alertEgtC && nowMs - lastAlertEgtMs > cooldownMs) {
+            lastAlertEgtMs = nowMs
+            playSoundSafe("ALERT_CRITICAL", "ALERT_WARNING")
+            notifyThresholdSafe(103, "Alert temperatury EGT", "Temperatura spalin EGT: $egtC °C (próg $alertEgtC °C)")
+            appendLog("ALERT: Temp. EGT $egtC °C >= $alertEgtC °C.")
         }
-
-        connectionBlinkAnimator?.cancel()
-        connectionBlinkAnimator = null
-        if (dot != null) {
-            if (connected || statusLabel.contains("Łączenie", ignoreCase = true)) {
-                dot.alpha = 1f
-                connectionBlinkAnimator = ValueAnimator.ofFloat(1f, 0.25f).apply {
-                    duration = if (connected) 900L else 420L
-                    repeatMode = ValueAnimator.REVERSE
-                    repeatCount = ValueAnimator.INFINITE
-                    addUpdateListener { anim ->
-                        dot.alpha = anim.animatedValue as Float
-                    }
-                    start()
-                }
-            } else {
-                dot.alpha = 1f
-            }
-        }
-
-        val btnConnect = v<Button>("btnConnectBt")
-        btnConnect?.text = if (connected) "Rozłącz" else "Połącz"
-        val btnFill = if (connected) {
-            if (dark) "#14532D" else "#DCFCE7"
-        } else {
-            customHex(ColorTargetSlot.GAUGE_ACCENT, if (dark) "#1E3A8A" else "#2563EB")
-        }
-        val btnStroke = if (connected) {
-            if (dark) "#22C55E" else "#86EFAC"
-        } else {
-            customHex(ColorTargetSlot.GAUGE_ACCENT, if (dark) "#3B82F6" else "#1D4ED8")
-        }
-        val btnTextColor = if (connected) {
-            Color.parseColor(if (dark) "#DCFCE7" else "#166534")
-        } else {
-            Color.WHITE
-        }
-        applyTintedRoundedSurface(btnConnect, btnFill, btnStroke, radiusDp = 12f, strokeWidthDp = 1f)
-        btnConnect?.setTextColor(btnTextColor)
-
-        v<Button>("btnDisconnectBtQuick")?.isEnabled = connected || isConnected
-        val canScan = connected && !isBusyScanner()
-        v<Button>("btnScanModules")?.isEnabled = canScan
-        v<Button>("btnScanDtc")?.isEnabled = connected && !isBusyScanner()
-        v<Button>("btnClearDtc")?.isEnabled = connected && !isBusyScanner()
-        if (::modulesScanner.isInitialized) {
-            modulesScanner.setConnectedState(connected)
+        if (voltage != null && rpm > 700.0 && voltage < alertVoltageMin && nowMs - lastAlertVoltMs > cooldownMs) {
+            lastAlertVoltMs = nowMs
+            playSoundSafe("ALERT_WARNING", "ALERT_CRITICAL")
+            notifyThresholdSafe(
+                104,
+                "Niskie napięcie ładowania",
+                "Napięcie: ${"%.1f".format(voltage)} V < ${"%.1f".format(alertVoltageMin)} V"
+            )
+            appendLog("ALERT: Napięcie ${"%.1f".format(voltage)} V poniżej progu ${"%.1f".format(alertVoltageMin)} V.")
         }
     }
 
     private suspend fun scanEngineDtcCodes() {
         if (!isConnected) {
-            appendLog("Brak połączenia ELM327 do odczytu błędów DTC.")
+            appendLog("Brak połączenia ELM327 do odczytu DTC.")
             return
         }
         busMutex.withLock {
-            v<Button>("btnScanDtc")?.isEnabled = false
-            try {
-                val (codes, raw03, raw07) = withContext(Dispatchers.IO) {
+            withContext(Dispatchers.IO) {
+                try {
                     restoreDefaultEngineBus()
-                    val r03 = sendCommandAndRead("03", 280L, flushBefore = true)
-                    val r07 = sendCommandAndRead("07", 280L, flushBefore = false)
-                    val parsed = (parseDtcListFromHex(r03, 0x43) + parseDtcListFromHex(r07, 0x47)).distinct()
-                    Triple(parsed, r03, r07)
+                    val r03 = sendCommandAndRead("03", 380L, flushBefore = true)
+                    val r07 = sendCommandAndRead("07", 380L, flushBefore = false)
+                    val r0A = sendCommandAndRead("0A", 380L, flushBefore = false)
+
+                    val codes = (
+                        parseDtcListFromHex(r03, 0x43) +
+                            parseDtcListFromHex(r07, 0x47) +
+                            parseDtcListFromHex(r0A, 0x4A)
+                        ).distinct()
+
+                    withContext(Dispatchers.Main) {
+                        detectedDtcCodes = codes
+                        if (codes.isEmpty()) {
+                            v<TextView>("tvDtcStatusBanner")?.text = "✅ Brak aktywnych błędów DTC"
+                            appendLog("Skan DTC zakończony: brak zapisanych kodów błędów.")
+                        } else {
+                            v<TextView>("tvDtcStatusBanner")?.text =
+                                "⚠️ Wykryto błędów DTC: ${codes.size} (${codes.joinToString(", ")})"
+                            appendLog("Wykryto kody DTC (${codes.size}): ${codes.joinToString(", ")}")
+                        }
+                        v<TextView>("tvModulesSummary")?.text =
+                            "Aktywne moduły: ${if (activeModulesCount > 0) "$activeModulesCount/${INSIGNIA_MODULE_TARGETS.size}" else "—"} · Wykryte DTC: ${codes.size}"
+                    }
+                } finally {
+                    runCatching { restoreDefaultEngineBus() }
                 }
-                detectedDtcCodes = codes
-                v<TextView>("tvDtcStatusBanner")?.text = if (codes.isEmpty()) {
-                    "DTC: brak aktywnych błędów"
-                } else {
-                    "DTC (${codes.size}): ${codes.joinToString(", ")}"
-                }
-                v<TextView>("tvModulesSummary")?.text =
-                    "Aktywne moduły: $activeModulesCount/${INSIGNIA_MODULE_TARGETS.size} · Wykryte DTC: ${detectedDtcCodes.size}"
-                appendLog("Skan DTC: ${if (codes.isEmpty()) "brak błędów" else codes.joinToString(", ")} (03=$raw03 | 07=$raw07)")
-            } finally {
-                v<Button>("btnScanDtc")?.isEnabled = isConnected && !isBusyScanner()
             }
         }
     }
 
     private fun confirmAndClearDtcCodes() {
         if (!isConnected) {
-            appendLog("Brak połączenia ELM327 do kasowania błędów DTC.")
+            appendLog("Brak połączenia ELM327 do kasowania DTC.")
             return
         }
         AlertDialog.Builder(this)
             .setTitle("Skasować kody błędów DTC?")
-            .setMessage("Wykona to komendę OBD Mode 04 i zresetuje kody błędów oraz wartości adaptacyjne.")
-            .setPositiveButton("Kasuj") { _, _ ->
+            .setMessage("Wysłana zostanie komenda Mode 04 (kasowanie błędów i zgaszenie kontrolki MIL).")
+            .setPositiveButton("Kasuj (04)") { _, _ ->
                 uiScope.launch {
                     busMutex.withLock {
-                        val resp = withContext(Dispatchers.IO) {
-                            restoreDefaultEngineBus()
-                            sendCommandAndRead("04", 350L, flushBefore = true)
+                        withContext(Dispatchers.IO) {
+                            try {
+                                restoreDefaultEngineBus()
+                                val resp = sendCommandAndRead("04", 450L, flushBefore = true)
+                                withContext(Dispatchers.Main) {
+                                    detectedDtcCodes = emptyList()
+                                    v<TextView>("tvDtcStatusBanner")?.text = "✅ Brak aktywnych błędów DTC"
+                                    v<TextView>("tvModulesSummary")?.text =
+                                        "Aktywne moduły: ${if (activeModulesCount > 0) "$activeModulesCount/${INSIGNIA_MODULE_TARGETS.size}" else "—"} · Wykryte DTC: 0"
+                                    appendLog("Wysłano kasowanie DTC (Mode 04). Odpowiedź: $resp")
+                                }
+                            } finally {
+                                runCatching { restoreDefaultEngineBus() }
+                            }
                         }
-                        detectedDtcCodes = emptyList()
-                        v<TextView>("tvDtcStatusBanner")?.text = "DTC: skasowano (brak błędów)"
-                        v<TextView>("tvModulesSummary")?.text =
-                            "Aktywne moduły: $activeModulesCount/${INSIGNIA_MODULE_TARGETS.size} · Wykryte DTC: 0"
-                        appendLog("Wysłano Mode 04 (kasowanie DTC): $resp")
                     }
                 }
             }
@@ -6019,177 +5977,154 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showDtcDetailsDialog() {
-        val msg = if (detectedDtcCodes.isEmpty()) {
-            "Brak wykrytych kodów DTC w bieżącej sesji."
-        } else {
-            "Wykryte kody DTC:\n" + detectedDtcCodes.joinToString("\n") { "• $it" }
+        if (detectedDtcCodes.isEmpty()) {
+            appendLog("Brak zapisanych kodów DTC do wyświetlenia.")
+            return
+        }
+        val details = detectedDtcCodes.joinToString("\n") { code ->
+            "• $code — ${describeDtcCode(code)}"
         }
         AlertDialog.Builder(this)
-            .setTitle("Kody błędów DTC")
-            .setMessage(msg)
+            .setTitle("Wykryte kody błędów DTC (${detectedDtcCodes.size})")
+            .setMessage(details)
             .setPositiveButton("OK", null)
             .show()
     }
 
-    private fun parseDtcListFromHex(raw: String, expectedResponseSid: Int): List<String> {
+    private fun describeDtcCode(code: String): String {
+        return when (code.uppercase(Locale.US)) {
+            "P0087" -> "Zbyt niskie ciśnienie na listwie paliwowej (Rail)"
+            "P0088" -> "Zbyt wysokie ciśnienie na listwie paliwowej (Rail)"
+            "P0100", "P0101", "P0102", "P0103" -> "Układ przepływomierza powietrza MAF"
+            "P0110", "P0112", "P0113" -> "Czujnik temperatury powietrza dolotowego IAT"
+            "P0115", "P0117", "P0118" -> "Czujnik temperatury płynu chłodzącego ECT"
+            "P0234" -> "Przeładowanie turbosprężarki (Boost overboost)"
+            "P0299" -> "Niedostateczne ciśnienie doładowania (Underboost)"
+            "P0400", "P0401", "P0402", "P0404" -> "Układ recyrkulacji spalin EGR"
+            "P2002" -> "Niska sprawność filtra cząstek stałych DPF"
+            "P242F", "P2452", "P2453", "P2454", "P2455" -> "Czujnik/układ różnicy ciśnień DPF"
+            "P2463" -> "Nadmierne nagromadzenie sadzy w DPF"
+            else -> "Kod diagnostyczny OBD-II / sterownika"
+        }
+    }
+
+    private fun parseDtcListFromHex(raw: String, positiveResponseSid: Int): List<String> {
         val clean = raw.uppercase(Locale.US).replace(Regex("[^0-9A-F]"), "")
         if (clean.length < 6) return emptyList()
-        val sidHex = String.format(Locale.US, "%02X", expectedResponseSid)
+        val sidHex = String.format(Locale.US, "%02X", positiveResponseSid)
         val idx = clean.indexOf(sidHex)
-        val hexSlice = if (idx >= 0) clean.substring(idx + 2) else clean
-        val bytes = ArrayList<Int>()
-        for (i in 0 until hexSlice.length - 1 step 2) {
-            val b = hexSlice.substring(i, i + 2).toIntOrNull(16) ?: break
-            bytes.add(b)
-        }
-        val out = mutableListOf<String>()
+        val dataPart = if (idx >= 0) clean.substring(idx + 2) else clean
+
+        val codes = mutableListOf<String>()
         var i = 0
-        while (i + 1 < bytes.size) {
-            val b1 = bytes[i]
-            val b2 = bytes[i + 1]
-            i += 2
+        while (i + 3 < dataPart.length) {
+            val b1 = dataPart.substring(i, i + 2).toIntOrNull(16) ?: break
+            val b2 = dataPart.substring(i + 2, i + 4).toIntOrNull(16) ?: break
+            i += 4
             if (b1 == 0 && b2 == 0) continue
-            val prefixChar = when ((b1 shr 6) and 0x03) {
+
+            val sysChar = when ((b1 ushr 6) and 0x03) {
                 0 -> 'P'
                 1 -> 'C'
                 2 -> 'B'
                 else -> 'U'
             }
-            val d1 = (b1 shr 4) and 0x03
+            val d1 = (b1 ushr 4) and 0x03
             val d2 = b1 and 0x0F
-            val d3 = (b2 shr 4) and 0x0F
+            val d3 = (b2 ushr 4) and 0x0F
             val d4 = b2 and 0x0F
-            out.add(String.format(Locale.US, "%c%d%X%X%X", prefixChar, d1, d2, d3, d4))
+            codes.add(String.format(Locale.US, "%c%d%01X%01X%01X", sysChar, d1, d2, d3, d4))
         }
-        return out
+        return codes
     }
 
-    private fun drainInputBuffer(input: InputStream, settleMs: Long = 25L) {
-        val buf = ByteArray(256)
-        val deadline = SystemClock.elapsedRealtime() + settleMs
-        while (SystemClock.elapsedRealtime() < deadline) {
-            val avail = runCatching { input.available() }.getOrDefault(0)
-            if (avail > 0) {
-                val toRead = avail.coerceAtMost(buf.size)
-                val n = runCatching { input.read(buf, 0, toRead) }.getOrDefault(-1)
-                if (n <= 0) break
-            } else {
-                Thread.sleep(6L)
-            }
-        }
-    }
-
-    private fun sendCommandAndRead(cmd: String, waitMs: Long, flushBefore: Boolean = false): String {
-        val startMs = SystemClock.elapsedRealtime()
-        var outStr = "NO_CONN"
+    private fun sendCommandAndRead(cmd: String, waitMs: Long, flushBefore: Boolean): String {
         synchronized(btIoLock) {
-            val out = btOutput
+            val socket = btSocket
             val input = btInput
-            if (out == null || input == null || !isConnected) {
-                outStr = "NO_CONN"
-            } else {
-                try {
-                    if (flushBefore) {
-                        drainInputBuffer(input, settleMs = 15L)
-                    }
-                    out.write((cmd.trim() + "\r").toByteArray(Charsets.US_ASCII))
-                    out.flush()
-
-                    val sb = StringBuilder()
-                    val buf = ByteArray(256)
-                    val effectiveWait = waitMs.coerceIn(60L, 650L)
-                    val deadline = SystemClock.elapsedRealtime() + effectiveWait
-                    var lastByteMs = SystemClock.elapsedRealtime()
-
-                    while (SystemClock.elapsedRealtime() < deadline) {
-                        val avail = input.available()
-                        if (avail > 0) {
-                            val n = input.read(buf, 0, avail.coerceAtMost(buf.size))
-                            if (n > 0) {
-                                val chunk = String(buf, 0, n, Charsets.US_ASCII)
-                                sb.append(chunk)
-                                lastByteMs = SystemClock.elapsedRealtime()
-                                if (chunk.contains('>')) break
-                            }
-                        } else {
-                            if (sb.isNotEmpty() && (SystemClock.elapsedRealtime() - lastByteMs) >= 35L) {
-                                break
-                            }
-                            Thread.sleep(5L)
-                        }
-                    }
-                    outStr = sb.toString()
-                        .replace(">", "")
-                        .replace("\r", "\n")
-                        .lines()
-                        .map { it.trim() }
-                        .filter { it.isNotEmpty() && !it.equals(cmd.trim(), ignoreCase = true) }
-                        .joinToString(" | ")
-                        .ifBlank { "NO DATA" }
-                } catch (ioe: IOException) {
-                    outStr = "NO_CONN"
-                    elmErrCount++
-                    handleConnectionLost(ioe.message ?: "Błąd wejścia/wyjścia Bluetooth")
-                } catch (e: Exception) {
-                    outStr = "NO_CONN"
-                    elmErrCount++
-                    handleConnectionLost(e.message ?: "Błąd komunikacji ELM327")
+            val output = btOutput
+            if (socket == null || input == null || output == null || !socket.isConnected) {
+                elmErrCount++
+                elmTimeoutCount++
+                return "NO_CONN"
+            }
+            val t0 = SystemClock.elapsedRealtime()
+            return try {
+                if (flushBefore) {
+                    drainInputBuffer(input, settleMs = 20L)
                 }
+                output.write((cmd.trim() + "\r").toByteArray(Charsets.US_ASCII))
+                output.flush()
+
+                val sb = StringBuilder()
+                val deadline = SystemClock.elapsedRealtime() + waitMs.coerceAtLeast(100L)
+                val buf = ByteArray(256)
+                while (SystemClock.elapsedRealtime() < deadline) {
+                    val avail = input.available()
+                    if (avail > 0) {
+                        val readLen = input.read(buf, 0, minOf(buf.size, avail))
+                        if (readLen > 0) {
+                            sb.append(String(buf, 0, readLen, Charsets.US_ASCII))
+                            if (sb.indexOf(">") >= 0) break
+                        }
+                    } else {
+                        Thread.sleep(10L)
+                    }
+                }
+                val resp = sb.toString()
+                    .replace(">", "")
+                    .replace("\r", "\n")
+                    .replace(Regex("\n+"), "\n")
+                    .trim()
+                val elapsed = (SystemClock.elapsedRealtime() - t0).coerceAtLeast(1L)
+                recordElmRttSample(elapsed)
+
+                val isErrorResp = resp.isBlank() ||
+                    resp.contains("NO DATA", true) ||
+                    resp.contains("ERROR", true) ||
+                    resp.contains("UNABLE", true) ||
+                    resp.contains("STOPPED", true) ||
+                    resp.contains("?", true)
+                if (isErrorResp) {
+                    elmErrCount++
+                    if (resp.isBlank() || resp.contains("NO DATA", true) || resp.contains("STOPPED", true)) {
+                        elmTimeoutCount++
+                    }
+                } else {
+                    elmOkCount++
+                }
+                resp.ifEmpty { "NO DATA" }
+            } catch (e: IOException) {
+                elmErrCount++
+                elmTimeoutCount++
+                isConnected = false
+                scheduleAutoReconnectIfNeeded()
+                "NO_CONN"
             }
         }
-
-        val elapsed = (SystemClock.elapsedRealtime() - startMs).coerceAtLeast(1L)
-        recordElmRttSample(elapsed)
-        if (outStr == "NO_CONN") {
-            elmTimeoutCount++
-        } else if (outStr.contains("NO DATA", ignoreCase = true) ||
-            outStr.contains("ERROR", ignoreCase = true) ||
-            outStr.contains("UNABLE", ignoreCase = true) ||
-            outStr.contains("STOPPED", ignoreCase = true) ||
-            outStr.startsWith("7F")
-        ) {
-            elmErrCount++
-        } else {
-            elmOkCount++
-        }
-        return outStr
     }
 
-    private fun handleConnectionLost(reason: String) {
-        if (!isConnected && manualDisconnect) return
-        val wasConnected = isConnected
-        updateOilMileageFromTrip()
-        saveOilMileagePrefs()
-        isConnected = false
-        elmSessionStartMs = null
-        pollJob?.cancel()
-        fastGaugeJob?.cancel()
-        closeSocketQuietly()
-        if (wasConnected) {
-            tripController.finalizeCurrentTripIfNeeded("utrata połączenia")
-            lastAccumulatedTripKmForOil = 0.0
-        }
-
-        uiScope.launch {
-            updateConnectionUi(connected = false, statusLabel = "Rozłączono")
-            syncElmInterfaceSectionUi()
-            if (wasConnected) {
-                playSoundSafe("BT_DISCONNECTED", "DISCONNECTED", "ALERT_WARNING")
-                appendLog("Utracono połączenie ELM327 ($reason).")
-                autoSaveLogsIfNeeded("utrata połączenia")
+    private fun drainInputBuffer(input: InputStream, settleMs: Long) {
+        val buf = ByteArray(256)
+        val endAt = SystemClock.elapsedRealtime() + settleMs
+        while (SystemClock.elapsedRealtime() < endAt) {
+            val avail = input.available()
+            if (avail > 0) {
+                input.read(buf, 0, minOf(buf.size, avail))
+            } else {
+                Thread.sleep(5L)
             }
-            scheduleAutoReconnectIfNeeded()
         }
     }
 
     private fun scheduleAutoReconnectIfNeeded() {
-        if (manualDisconnect || !autoReconnect) return
+        if (!autoReconnect || manualDisconnect) return
         if (reconnectJob?.isActive == true) return
         reconnectJob = uiScope.launch {
+            elmReconnectCount++
             delay(2500L)
-            if (!manualDisconnect && autoReconnect && !isConnected) {
-                elmReconnectCount++
-                appendLog("Próba automatycznego ponownego połączenia z ELM327 (#$elmReconnectCount)...")
+            if (autoReconnect && !manualDisconnect && !isConnected) {
+                appendLog("Próba automatycznego ponownego połączenia z ELM327...")
                 connectBluetooth()
             }
         }
@@ -6206,9 +6141,75 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun updateConnectionUi(connected: Boolean, statusLabel: String) {
+        val dark = isDarkThemeActive()
+        setKeepScreenOn(connected)
+        setModulesScannerConnectedSafe(connected)
+        v<TextView>("tvConnectionStatus")?.text = statusLabel
+        val indicator = v<View>("viewConnectionIndicator")
+        val connectBtn = v<Button>("btnConnectBt")
+
+        if (connected) {
+            connectBtn?.text = "Rozłącz"
+            applyTintedRoundedSurface(
+                target = connectBtn,
+                fillHex = if (dark) "#7F1D1D" else "#FEE2E2",
+                strokeHex = if (dark) "#EF4444" else "#FCA5A5",
+                radiusDp = 12f,
+                strokeWidthDp = 1f
+            )
+            connectBtn?.setTextColor(Color.parseColor(if (dark) "#FCA5A5" else "#B91C1C"))
+
+            val greenColor = Color.parseColor(if (dark) "#4ADE80" else "#16A34A")
+            indicator?.backgroundTintList = ColorStateList.valueOf(greenColor)
+            connectionBlinkAnimator?.cancel()
+            connectionBlinkAnimator = ValueAnimator.ofFloat(1f, 0.35f, 1f).apply {
+                duration = 1100L
+                repeatCount = ValueAnimator.INFINITE
+                addUpdateListener { anim ->
+                    indicator?.alpha = anim.animatedValue as Float
+                }
+                start()
+            }
+        } else {
+            connectBtn?.text = "Połącz"
+            val connectFill = customHex(ColorTargetSlot.GAUGE_ACCENT, "#2563EB")
+            applyTintedRoundedSurface(
+                target = connectBtn,
+                fillHex = connectFill,
+                strokeHex = connectFill,
+                radiusDp = 12f,
+                strokeWidthDp = 1f
+            )
+            connectBtn?.setTextColor(Color.parseColor(if (isHexLightColor(connectFill)) "#0F172A" else "#FFFFFF"))
+
+            connectionBlinkAnimator?.cancel()
+            connectionBlinkAnimator = null
+            val isConnecting = statusLabel.contains("Łączenie", ignoreCase = true)
+            val dotColor = Color.parseColor(
+                if (isConnecting) {
+                    if (dark) "#FBBF24" else "#D97706"
+                } else {
+                    if (dark) "#F87171" else "#DC2626"
+                }
+            )
+            indicator?.backgroundTintList = ColorStateList.valueOf(dotColor)
+            indicator?.alpha = 1f
+        }
+
+        val scanEnabled = connected && !isScanningMultiModules &&
+            (!::modulesScanner.isInitialized || !modulesScanner.isScanningModules)
+        v<Button>("btnScanModules")?.isEnabled = scanEnabled
+        v<Button>("btnScanDtc")?.isEnabled = connected
+        v<Button>("btnClearDtc")?.isEnabled = connected
+        syncElmInterfaceSectionUi()
+    }
+
     private fun appendLog(line: String) {
-        if (!::logHelper.isInitialized) return
-        val ts = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
-        logHelper.append("[$ts] $line")
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            logHelper.append(line)
+        } else {
+            runOnUiThread { logHelper.append(line) }
+        }
     }
 }
