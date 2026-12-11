@@ -299,15 +299,18 @@ class MainActivity : AppCompatActivity() {
                 val trace = Log.getStackTraceString(throwable)
                 crashPrefs.edit().putString(KEY_LAST_CRASH, trace).commit()
             }
-            previousHandler?.uncaughtException(thread, throwable)
+            if (previousHandler != null) {
+                runCatching { previousHandler.uncaughtException(thread, throwable) }
+            }
             Process.killProcess(Process.myPid())
         }
     }
 
     private fun renderSavedCrashIfPresent(): Boolean {
         val crashPrefs = getSharedPreferences(CRASH_PREFS_NAME, Context.MODE_PRIVATE)
-        val savedTrace = crashPrefs.getString(KEY_LAST_CRASH, null) ?: return false
-        crashPrefs.edit().remove(KEY_LAST_CRASH).apply()
+        val savedTrace = crashPrefs.getString(KEY_LAST_CRASH, null)?.takeIf { it.isNotBlank() }
+            ?: return false
+        crashPrefs.edit().remove(KEY_LAST_CRASH).commit()
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -315,7 +318,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(36, 64, 36, 48)
         }
         val title = TextView(this).apply {
-            text = "Wykryto błąd przy uruchomieniu aplikacji:"
+            text = "Wykryto wyjątek przy starcie aplikacji:"
             textSize = 16f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(Color.parseColor("#F87171"))
@@ -587,12 +590,22 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setKeepScreenOn(keepOn: Boolean) {
-        runOnUiThread {
-            runCatching {
+        runCatching {
+            if (Looper.myLooper() == Looper.getMainLooper()) {
                 if (keepOn) {
                     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 } else {
                     window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
+            } else {
+                runOnUiThread {
+                    runCatching {
+                        if (keepOn) {
+                            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        } else {
+                            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        }
+                    }
                 }
             }
         }
@@ -602,7 +615,7 @@ class MainActivity : AppCompatActivity() {
         val sysVal = runCatching {
             Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS)
         }.getOrNull() ?: 180
-        return ((sysVal / 255f) * 100f).toInt().coerceIn(5, 100)
+        return ((sysVal / 255f) * 100f).toInt().coerceIn(25, 100)
     }
 
     private fun applyWindowBrightness(pct: Int) {
@@ -624,7 +637,7 @@ class MainActivity : AppCompatActivity() {
             applyWindowBrightness(12)
         } else {
             nightDimEnabled = false
-            applyWindowBrightness(previousBrightnessBeforeNight.coerceIn(15, 100))
+            applyWindowBrightness(previousBrightnessBeforeNight.coerceIn(25, 100))
         }
         savePreferences()
         syncBrightnessSectionUi()
@@ -1515,7 +1528,12 @@ class MainActivity : AppCompatActivity() {
 
         prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         loadPreferences()
-        applyWindowBrightness(screenBrightnessPct)
+        val safeLaunchBrightness = if (nightDimEnabled) {
+            12
+        } else {
+            screenBrightnessPct.coerceIn(35, 100)
+        }
+        applyWindowBrightness(safeLaunchBrightness)
 
         notifierAndExport = DiagNotificationsAndExport(
             context = this,
@@ -1660,8 +1678,10 @@ class MainActivity : AppCompatActivity() {
             obdQueue.registerTasks(queueTasks)
         }
 
-        val btManager = getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
-        bluetoothAdapter = btManager?.adapter
+        runCatching {
+            val btManager = getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+            bluetoothAdapter = btManager?.adapter
+        }
 
         setupUiInteractions()
         attachDpfScanButton()
@@ -1685,7 +1705,12 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         if (!::prefs.isInitialized) return
-        applyWindowBrightness(screenBrightnessPct)
+        val safeResumeBrightness = if (nightDimEnabled) {
+            12
+        } else {
+            screenBrightnessPct.coerceIn(35, 100)
+        }
+        applyWindowBrightness(safeResumeBrightness)
         syncBrightnessSectionUi()
         syncVoltageCalibrationUi()
         syncElmInterfaceSectionUi()
@@ -2140,6 +2165,7 @@ class MainActivity : AppCompatActivity() {
         val bar = ensureSplashProgressBar(splashOverlay, dark)
         styleSplashOverlayTileLook(splashOverlay, dark)
 
+        splashOverlay.animate().cancel()
         splashOverlay.visibility = View.VISIBLE
         splashOverlay.alpha = 1f
         bar.progress = 0
@@ -2148,7 +2174,7 @@ class MainActivity : AppCompatActivity() {
 
         splashAnimator?.cancel()
         splashAnimator = ValueAnimator.ofInt(0, 100).apply {
-            duration = 1100L
+            duration = 950L
             interpolator = AccelerateDecelerateInterpolator()
             addUpdateListener { anim ->
                 val pct = (anim.animatedValue as Int).coerceIn(0, 100)
@@ -2169,22 +2195,12 @@ class MainActivity : AppCompatActivity() {
         }
 
         uiScope.launch {
-            delay(1200L)
+            delay(1050L)
             splashAnimator?.cancel()
             splashAnimator = null
-            runCatching {
-                splashOverlay.animate()
-                    .alpha(0f)
-                    .setDuration(180L)
-                    .withEndAction {
-                        splashOverlay.visibility = View.GONE
-                        splashOverlay.alpha = 1f
-                    }
-                    .start()
-            }.onFailure {
-                splashOverlay.visibility = View.GONE
-                splashOverlay.alpha = 1f
-            }
+            splashOverlay.animate().cancel()
+            splashOverlay.visibility = View.GONE
+            splashOverlay.alpha = 1f
         }
     }
 
@@ -2233,9 +2249,9 @@ class MainActivity : AppCompatActivity() {
         oilIntervalKm = prefs.getInt(PREF_OIL_INTERVAL_KM, 30000).coerceIn(5000, 50000)
         lastOilLifePct = ((oilDistanceKm / oilIntervalKm.toDouble()) * 100.0).toInt().coerceIn(0, 100)
         val defaultBright = getSystemBrightnessPct()
-        screenBrightnessPct = prefs.getInt(PREF_SCREEN_BRIGHTNESS, defaultBright).coerceIn(5, 100)
+        screenBrightnessPct = prefs.getInt(PREF_SCREEN_BRIGHTNESS, defaultBright).coerceIn(25, 100)
         nightDimEnabled = prefs.getBoolean(PREF_NIGHT_DIM_ENABLED, false)
-        previousBrightnessBeforeNight = prefs.getInt(PREF_PREV_BRIGHTNESS, screenBrightnessPct).coerceIn(15, 100)
+        previousBrightnessBeforeNight = prefs.getInt(PREF_PREV_BRIGHTNESS, screenBrightnessPct).coerceIn(25, 100)
     }
 
     private fun savePreferences() {
@@ -2258,7 +2274,7 @@ class MainActivity : AppCompatActivity() {
             .putInt(PREF_OIL_INTERVAL_KM, oilIntervalKm.coerceIn(5000, 50000))
             .putInt(PREF_SCREEN_BRIGHTNESS, screenBrightnessPct.coerceIn(5, 100))
             .putBoolean(PREF_NIGHT_DIM_ENABLED, nightDimEnabled)
-            .putInt(PREF_PREV_BRIGHTNESS, previousBrightnessBeforeNight.coerceIn(15, 100))
+            .putInt(PREF_PREV_BRIGHTNESS, previousBrightnessBeforeNight.coerceIn(25, 100))
             .apply()
     }
 
@@ -4004,7 +4020,8 @@ class MainActivity : AppCompatActivity() {
         val accent = Color.parseColor(if (dark) "#38BDF8" else "#2563EB")
 
         v<View>("rootLayout")?.setBackgroundColor(bgScreen)
-            ?: window.decorView.setBackgroundColor(bgScreen)
+        binding.root.setBackgroundColor(bgScreen)
+        window.decorView.setBackgroundColor(bgScreen)
 
         v<TextView>("tvPollIntervalValue")?.setTextColor(textPrimary)
         v<TextView>("tvMafFactorValue")?.setTextColor(textPrimary)
