@@ -29,12 +29,19 @@
                 android:paddingHorizontal="14dp"
                 android:paddingVertical="10dp">
 
+                <View
+                    android:id="@+id/viewConnectionIndicator"
+                    android:layout_width="10dp"
+                    android:layout_height="10dp"
+                    android:layout_marginEnd="8dp"
+                    android:background="@drawable/bg_card_rounded" />
+
                 <TextView
                     android:id="@+id/tvConnectionStatus"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="● Nie połączono"
+                    android:text="Nie połączono"
                     android:textColor="#DC2626"
                     android:textSize="16sp"
                     android:textStyle="bold" />
@@ -103,7 +110,7 @@
                         android:layout_height="42dp"
                         android:backgroundTint="#F59E0B"
                         android:paddingHorizontal="14dp"
-                        android:text="• POŁĄCZ BT"
+                        android:text="Połącz"
                         android:textColor="#FFFFFF"
                         android:textSize="12sp"
                         android:textStyle="bold" />
@@ -209,6 +216,8 @@
                             android:layout_marginEnd="8dp"
                             android:layout_weight="1"
                             android:background="#FFFFFF"
+                            android:clickable="true"
+                            android:focusable="true"
                             android:paddingHorizontal="12dp"
                             android:paddingVertical="10dp"
                             android:text="vLinker BLE / ELM327 ▾"
@@ -635,91 +644,9 @@
                         android:textSize="12sp"
                         android:textStyle="bold" />
                 </LinearLayout>
-
-                <!-- PODGRUPA NA SAMYM DOLE (WSUWANA): KOLORY I CZCIONKI -->
-                <LinearLayout
-                    android:id="@+id/btnToggleColorsFontsGroup"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="14dp"
-                    android:background="#F8FAFC"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingHorizontal="10dp"
-                    android:paddingVertical="8dp">
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="🎨 KOLORY I CZCIONKI"
-                            android:textColor="#111827"
-                            android:textSize="12sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:id="@+id/tvColorsFontsSummarySub"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="Kolory: 0/10 · Czcionka: Domyślny (100%)"
-                            android:textColor="#6B7280"
-                            android:textSize="11sp" />
-                    </LinearLayout>
-
-                    <TextView
-                        android:id="@+id/tvColorsFontsGroupArrow"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="▼"
-                        android:textColor="#6B7280"
-                        android:textSize="12sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:id="@+id/layoutColorsFontsGroupContent"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:orientation="vertical"
-                    android:visibility="gone">
-
-                    <TextView
-                        android:id="@+id/tvFontScaleLabel"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="Skala czcionki: 100%"
-                        android:textColor="#111827"
-                        android:textSize="12sp"
-                        android:textStyle="bold" />
-
-                    <SeekBar
-                        android:id="@+id/seekFontScale"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:max="140"
-                        android:progress="100" />
-
-                    <Button
-                        android:id="@+id/btnResetColorsFonts"
-                        android:layout_width="match_parent"
-                        android:layout_height="40dp"
-                        android:layout_marginTop="10dp"
-                        android:text="🔄 Przywróć domyślne kolory i czcionkę"
-                        android:textSize="11sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
             </LinearLayout>
 
-            <!-- Wiersz 1: Obroty silnika + Prędkość (czysty styl zegarów jak na referencji) -->
+            <!-- Wiersz 1: Obroty silnika + Prędkość -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
