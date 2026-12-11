@@ -35,6 +35,9 @@ internal class DiagModulesScanner(
     private val moduleStatusViews = linkedMapOf<String, TextView>()
     private val moduleSubViews = linkedMapOf<String, TextView>()
 
+    val scannedResults: List<ModuleScanResult>
+        get() = moduleResults.values.toList()
+
     @Volatile
     var isScanningModules: Boolean = false
         private set
@@ -206,14 +209,14 @@ internal class DiagModulesScanner(
                     tvModulesSummary?.text =
                         "Aktywne: $respondedCount/${VEHICLE_MODULES.size} · Błędy DTC: $dtcModulesCount modułów"
                 }
-                delay(70L)
+                delay(40L)
             }
         } finally {
             withContext(Dispatchers.IO) {
                 runCatching {
-                    sendRawCommand("AT SP 6", 350L)
-                    sendRawCommand("AT SH 7E0", 400L)
-                    sendRawCommand("AT CRA 7E8", 400L)
+                    sendRawCommand("AT SP 6", 220L)
+                    sendRawCommand("AT SH 7E0", 180L)
+                    sendRawCommand("AT CRA 7E8", 180L)
                 }
             }
             isScanningModules = false
@@ -244,14 +247,14 @@ internal class DiagModulesScanner(
         val rawLog = StringBuilder()
         val startMs = SystemClock.elapsedRealtime()
 
-        fun runCmd(cmd: String, waitMs: Long = 550L): String {
+        fun runCmd(cmd: String, waitMs: Long = 320L): String {
             val resp = sendRawCommand(cmd, waitMs)
             rawLog.append("> $cmd\n$resp\n\n")
             return resp
         }
 
-        val shResp = runCmd("AT SH ${spec.txHeader}", 450L)
-        val craResp = runCmd("AT CRA ${spec.rxHeader}", 450L)
+        val shResp = runCmd("AT SH ${spec.txHeader}", 180L)
+        val craResp = runCmd("AT CRA ${spec.rxHeader}", 180L)
         if (shResp.contains("ERROR", ignoreCase = true) || craResp.contains("ERROR", ignoreCase = true)) {
             return ModuleScanResult(
                 spec = spec,
@@ -265,27 +268,21 @@ internal class DiagModulesScanner(
         val dtcCodes = linkedSetOf<String>()
         var anyPositiveReply = false
 
-        val probeResp = runCmd(spec.probeCmd, 600L)
+        val probeResp = runCmd(spec.probeCmd, 350L)
         if (hasPositiveReply(probeResp)) {
             anyPositiveReply = true
         }
 
-        val mode03Resp = runCmd("03", 650L)
+        val mode03Resp = runCmd("03", 380L)
         if (hasPositiveReply(mode03Resp, 0x43)) {
             anyPositiveReply = true
             dtcCodes.addAll(ObdParsers.parseStandardDtcCodes(mode03Resp))
         }
 
-        val mode07Resp = runCmd("07", 650L)
+        val mode07Resp = runCmd("07", 380L)
         if (hasPositiveReply(mode07Resp, 0x47)) {
             anyPositiveReply = true
             dtcCodes.addAll(ObdParsers.parseStandardDtcCodes(mode07Resp))
-        }
-
-        val mode0aResp = runCmd("0A", 650L)
-        if (hasPositiveReply(mode0aResp, 0x4A)) {
-            anyPositiveReply = true
-            dtcCodes.addAll(ObdParsers.parseStandardDtcCodes(mode0aResp))
         }
 
         val rtt = (SystemClock.elapsedRealtime() - startMs).coerceAtLeast(1L)
@@ -327,17 +324,14 @@ internal class DiagModulesScanner(
         ) {
             return false
         }
-        val bytes = ObdParsers.extractHexBytes(response)
+        val parsed = ObdFrameParser.parseReply(response, expectedHeader = null)
+        if (parsed.isNegativeResponse) return false
+        val bytes = if (parsed.payloadBytes.isNotEmpty()) parsed.payloadBytes else ObdParsers.extractHexBytes(response)
         if (bytes.isEmpty()) return false
 
         val positiveServices = setOf(0x41, 0x42, 0x43, 0x47, 0x4A, 0x61, 0x62)
-        val hasNegative = bytes.zipWithNext().any { (a, _) -> a == 0x7F }
-
         if (expectedService != null) {
-            return bytes.any { it == expectedService } && !hasNegative
-        }
-        if (hasNegative && bytes.none { it in positiveServices }) {
-            return false
+            return bytes.any { it == expectedService }
         }
         return bytes.any { it in positiveServices }
     }
