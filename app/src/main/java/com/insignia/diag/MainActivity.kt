@@ -14,6 +14,7 @@ import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.ClipDrawable
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.net.Uri
@@ -624,41 +625,102 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showOilMileageDialog() {
+        val dark = isDarkThemeActive()
         val density = resources.displayMetrics.density
-        val pad = (16f * density).toInt()
+        val pad = (18f * density).toInt()
+
+        val dialogBgHex = if (dark) "#111827" else "#FFFFFF"
+        val fieldBgHex = if (dark) "#1E293B" else "#F8FAFC"
+        val borderHex = if (dark) "#334155" else "#CBD5E1"
+        val titleColor = Color.parseColor(if (dark) "#F8FAFC" else "#0F172A")
+        val labelColor = Color.parseColor(if (dark) "#CBD5E1" else "#334155")
+        val accentColor = Color.parseColor(if (dark) "#38BDF8" else "#0284C7")
+        val resetColor = Color.parseColor(if (dark) "#F87171" else "#DC2626")
+        val cancelColor = Color.parseColor(if (dark) "#94A3B8" else "#475569")
+
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(pad, pad / 2, pad, pad / 2)
+            setPadding(pad, pad, pad, (10f * density).toInt())
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 18f * density
+                setColor(Color.parseColor(dialogBgHex))
+                setStroke((1.2f * density).toInt().coerceAtLeast(1), Color.parseColor(borderHex))
+            }
+        }
+
+        val tvTitle = TextView(this).apply {
+            text = "🛢️ Licznik przebiegu oleju"
+            textSize = 18f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(titleColor)
         }
 
         val lblKm = TextView(this).apply {
             text = "Przejechane na oleju (km):"
             textSize = 13f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(labelColor)
+            setPadding(0, (14f * density).toInt(), 0, (6f * density).toInt())
         }
+
         val etKm = EditText(this).apply {
             setText("%.1f".format(Locale.US, oilDistanceKm))
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            setTextColor(titleColor)
+            setHintTextColor(cancelColor)
+            textSize = 15f
+            setPadding(
+                (12f * density).toInt(),
+                (10f * density).toInt(),
+                (12f * density).toInt(),
+                (10f * density).toInt()
+            )
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 12f * density
+                setColor(Color.parseColor(fieldBgHex))
+                setStroke((1f * density).toInt().coerceAtLeast(1), Color.parseColor(borderHex))
+            }
             setSelection(text.length)
         }
 
         val lblInterval = TextView(this).apply {
             text = "Interwał wymiany oleju (km, np. 15000 lub 30000):"
             textSize = 13f
-            setPadding(0, (10f * density).toInt(), 0, 0)
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(labelColor)
+            setPadding(0, (14f * density).toInt(), 0, (6f * density).toInt())
         }
+
         val etInterval = EditText(this).apply {
             setText(oilIntervalKm.toString())
             inputType = InputType.TYPE_CLASS_NUMBER
+            setTextColor(titleColor)
+            setHintTextColor(cancelColor)
+            textSize = 15f
+            setPadding(
+                (12f * density).toInt(),
+                (10f * density).toInt(),
+                (12f * density).toInt(),
+                (10f * density).toInt()
+            )
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 12f * density
+                setColor(Color.parseColor(fieldBgHex))
+                setStroke((1f * density).toInt().coerceAtLeast(1), Color.parseColor(borderHex))
+            }
             setSelection(text.length)
         }
 
+        container.addView(tvTitle)
         container.addView(lblKm)
         container.addView(etKm)
         container.addView(lblInterval)
         container.addView(etInterval)
 
-        AlertDialog.Builder(this)
-            .setTitle("Licznik przebiegu oleju")
+        val dialog = AlertDialog.Builder(this)
             .setView(container)
             .setPositiveButton("Zapisz") { _, _ ->
                 val parsedKm = etKm.text?.toString()?.trim()?.replace(',', '.')?.toDoubleOrNull()
@@ -670,8 +732,9 @@ class MainActivity : AppCompatActivity() {
                 if (parsedInterval != null && parsedInterval in 5000..50000) {
                     oilIntervalKm = parsedInterval
                 }
+                val interval = oilIntervalKm.coerceIn(5000, 50000)
+                lastOilLifePct = ((oilDistanceKm / interval.toDouble()) * 100.0).toInt().coerceIn(0, 100)
                 saveOilMileagePrefs()
-                updateOilMileageFromTrip()
                 updateOilUi(oilTemp = lastOilTempC, oilLifePct = lastOilLifePct)
                 appendLog(
                     "Zaktualizowano przebieg oleju: ${"%.1f".format(Locale.US, oilDistanceKm)} / $oilIntervalKm km."
@@ -680,13 +743,32 @@ class MainActivity : AppCompatActivity() {
             .setNeutralButton("Reset (0 km)") { _, _ ->
                 oilDistanceKm = 0.0
                 lastAccumulatedTripKmForOil = tripController.tripDistanceKm
+                lastOilLifePct = 0
                 saveOilMileagePrefs()
-                updateOilMileageFromTrip()
                 updateOilUi(oilTemp = lastOilTempC, oilLifePct = lastOilLifePct)
                 appendLog("Wyzerowano licznik przebiegu oleju (0 km).")
             }
             .setNegativeButton("Anuluj", null)
-            .show()
+            .create()
+
+        dialog.setOnShowListener {
+            dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.apply {
+                setTextColor(accentColor)
+                isAllCaps = false
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+            }
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.apply {
+                setTextColor(resetColor)
+                isAllCaps = false
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+            }
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.apply {
+                setTextColor(cancelColor)
+                isAllCaps = false
+            }
+        }
+        dialog.show()
     }
 
     private fun autoSaveLogsIfNeeded(reason: String) {
@@ -1357,13 +1439,15 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        v<View>("cardOilDetail")?.setOnClickListener {
+        v<View>("cardOilInterval")?.setOnClickListener {
+            updateOilMileageFromTrip()
             showOilMileageDialog()
         }
-        v<View>("cardOilDetail")?.setOnLongClickListener {
+
+        v<View>("cardOilDetail")?.setOnClickListener {
             if (!isConnected) {
-                appendLog("Brak połączenia ELM327 do odświeżenia oleju.")
-                return@setOnLongClickListener true
+                appendLog("Brak połączenia ELM327 do odświeżenia temperatury oleju.")
+                return@setOnClickListener
             }
             uiScope.launch(Dispatchers.IO) {
                 ensureEngineHeaderActive()
@@ -1371,12 +1455,10 @@ class MainActivity : AppCompatActivity() {
                 val oilTemp = parsePid0105Temp(oilRaw)
                 if (oilTemp != null) lastOilTempC = oilTemp
                 withContext(Dispatchers.Main) {
-                    updateOilMileageFromTrip()
                     updateOilUi(oilTemp = lastOilTempC, oilLifePct = lastOilLifePct)
-                    appendLog("Odświeżono dane oleju: ${lastOilTempC?.let { "$it °C" } ?: "brak"}")
+                    appendLog("Odświeżono temp. oleju: ${lastOilTempC?.let { "$it °C" } ?: "brak"}")
                 }
             }
-            true
         }
 
         v<View>("btnToggleDpfSection")?.setOnClickListener {
@@ -2086,16 +2168,21 @@ class MainActivity : AppCompatActivity() {
             bar.layoutParams = lp
         }
 
+        val currentProgress = (lastOilLifePct ?: bar.progress).coerceIn(0, 100)
         val pillRadiusPx = targetHeightPx / 2f
         val trackFillColor = Color.parseColor(if (dark) "#1E293B" else "#E2E8F0")
-        val progressFillColor = Color.parseColor(if (dark) "#38BDF8" else "#0284C7")
-        val borderColor = Color.parseColor(if (dark) "#64748B" else "#CBD5E1")
+        val progressFillColor = when {
+            currentProgress >= 90 -> Color.parseColor(if (dark) "#EF4444" else "#DC2626")
+            currentProgress >= 75 -> Color.parseColor(if (dark) "#F59E0B" else "#D97706")
+            else -> Color.parseColor(if (dark) "#38BDF8" else "#0284C7")
+        }
+        val borderColor = Color.parseColor(if (dark) "#475569" else "#94A3B8")
 
         val bgPill = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = pillRadiusPx
             setColor(trackFillColor)
-            setStroke((1.0f * density).toInt().coerceAtLeast(1), borderColor)
+            setStroke((1.2f * density).toInt().coerceAtLeast(1), borderColor)
         }
         val fgPill = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
@@ -2112,7 +2199,6 @@ class MainActivity : AppCompatActivity() {
         bar.progressBackgroundTintList = null
         bar.background = null
         bar.progressDrawable = layerDrawable
-        val currentProgress = (lastOilLifePct ?: bar.progress).coerceIn(0, 100)
         applyProgressBarLevel(bar, currentProgress)
         bar.requestLayout()
     }
@@ -2226,7 +2312,7 @@ class MainActivity : AppCompatActivity() {
             "cardTurbo", "cardVoltage", "cardFuelTank", "cardIntakeTemp",
             "cardCoolant", "cardOilTemp",
             "cardInstantFuel", "cardTripCurrent", "cardLastTrip", "cardTripHistory",
-            "cardOilDetail", "cardDpfSoot", "cardDpfRegen", "cardDpfDistance",
+            "cardOilInterval", "cardOilDetail", "cardDpfSoot", "cardDpfRegen", "cardDpfDistance",
             "cardDpfTemp", "cardDpfDiff"
         ).forEach { id ->
             styleCardCleanReference(
@@ -2590,7 +2676,7 @@ class MainActivity : AppCompatActivity() {
             "cardTurbo", "cardVoltage", "cardFuelTank", "cardIntakeTemp",
             "cardCoolant", "cardOilTemp",
             "cardInstantFuel", "cardTripCurrent", "cardLastTrip", "cardTripHistory",
-            "cardOilDetail", "cardDpfSoot", "cardDpfRegen", "cardDpfDistance",
+            "cardOilInterval", "cardOilDetail", "cardDpfSoot", "cardDpfRegen", "cardDpfDistance",
             "cardDpfTemp", "cardDpfDiff", "layoutChartsSectionContent",
             "layoutModulesSectionContent", "layoutLogsSectionContent"
         ).forEach { name ->
@@ -3549,19 +3635,30 @@ class MainActivity : AppCompatActivity() {
         val interval = oilIntervalKm.coerceIn(5000, 50000)
         val kmDone = oilDistanceKm.coerceAtLeast(0.0)
         val remainingKm = (interval.toDouble() - kmDone).coerceAtLeast(0.0)
-        val computedPct = oilLifePct ?: ((kmDone / interval.toDouble()) * 100.0).toInt().coerceIn(0, 100)
+        val computedPct = ((kmDone / interval.toDouble()) * 100.0).toInt().coerceIn(0, 100)
+        lastOilLifePct = computedPct
 
-        v<TextView>("tvOilLifePercent")?.text = "$computedPct%"
+        val dark = isDarkThemeActive()
+        v<TextView>("tvOilLifePercent")?.apply {
+            text = "$computedPct%"
+            setTextColor(
+                when {
+                    computedPct >= 90 -> Color.parseColor(if (dark) "#F87171" else "#DC2626")
+                    computedPct >= 75 -> Color.parseColor(if (dark) "#FBBF24" else "#D97706")
+                    else -> Color.parseColor(if (dark) "#38BDF8" else "#0284C7")
+                }
+            )
+        }
         v<ProgressBar>("progressOilLife")?.let { bar ->
-            styleOilIntervalBar(isDarkThemeActive())
+            styleOilIntervalBar(dark)
             applyProgressBarLevel(bar, computedPct)
         }
         val kmDoneText = "%.1f".format(Locale.getDefault(), kmDone).replace('.', ',')
         val remText = "%.1f".format(Locale.getDefault(), remainingKm).replace('.', ',')
         v<TextView>("tvOilLifeStatus")?.text =
-            "Przejechane na oleju: $kmDoneText km / $interval km · Pozostało: ~$remText km (dotknij kartę, aby ustawić/wyzerować)"
+            "Przejechane na oleju: $kmDoneText km / $interval km · Pozostało: ~$remText km (dotknij interwał, aby ustawić)"
         v<TextView>("tvOilDetailValue")?.text =
-            "🌡️ TEMPERATURA OLEJU · ${oilTemp?.let { "$it °C" } ?: "— °C"} · Przebieg: $kmDoneText km"
+            "🌡️ TEMPERATURA OLEJU · ${oilTemp?.let { "$it °C" } ?: "— °C"} · PID 015C"
     }
 
     private fun updateDpfUi() {
