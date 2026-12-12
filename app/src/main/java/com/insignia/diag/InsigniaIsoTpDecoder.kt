@@ -1,5 +1,6 @@
 package com.insignia.diag
 
+import java.util.Locale
 import kotlin.math.roundToInt
 
 data class DecodedTelemetry(
@@ -7,8 +8,21 @@ data class DecodedTelemetry(
     val label: String,
     val value: Double,
     val unit: String,
-    val rawHex: String
-)
+    val rawHex: String,
+    val formattedValue: String = buildDefaultFormatted(key, label, value, unit)
+) {
+    companion object {
+        fun buildDefaultFormatted(key: String, label: String, value: Double, unit: String): String {
+            val numStr = if (value % 1.0 == 0.0) {
+                value.toLong().toString()
+            } else {
+                String.format(Locale.US, "%.2f", value).trimEnd('0').trimEnd('.')
+            }
+            val unitPart = if (unit.isNotEmpty()) " $unit" else ""
+            return "$label ($key): $numStr$unitPart"
+        }
+    }
+}
 
 object InsigniaIsoTpDecoder {
 
@@ -18,7 +32,7 @@ object InsigniaIsoTpDecoder {
         val lines = rawResponse
             .replace("\r", "\n")
             .lines()
-            .map { it.trim().replace(nonHex, "").uppercase() }
+            .map { it.trim().replace(nonHex, "").uppercase(Locale.US) }
             .filter { it.length >= 4 }
 
         val out = linkedMapOf<String, MutableList<ByteArray>>()
@@ -92,19 +106,48 @@ object InsigniaIsoTpDecoder {
 
     fun decodeSample(key: String, b: ByteArray): DecodedTelemetry? {
         if (b.isEmpty()) return null
-        val hex = b.joinToString(" ") { "%02X".format(it.toInt() and 0xFF) }
+        val normKey = key.trim().uppercase(Locale.US)
+        val hex = b.joinToString(" ") { "%02X".format(Locale.US, it.toInt() and 0xFF) }
         val u = { idx: Int -> if (idx < b.size) (b[idx].toInt() and 0xFF) else 0 }
         val s8 = { idx: Int -> if (idx < b.size) b[idx].toInt() else 0 }
         val u16 = { idx: Int -> ((u(idx) shl 8) or u(idx + 1)) }
         val u24 = { idx: Int -> ((u(idx) shl 16) or (u(idx + 1) shl 8) or u(idx + 2)) }
 
-        return when (key.uppercase()) {
-            "223275" -> DecodedTelemetry(key, "DPF Soot Filling", u(0).coerceIn(0, 100).toDouble(), "%", hex)
-            "223277" -> DecodedTelemetry(key, "DPF Dist Since Regen", u24(0).toDouble(), "km", hex)
-            "223276" -> DecodedTelemetry(key, "DPF Dist Since Replace", u24(0).toDouble(), "km", hex)
-            "223274" -> DecodedTelemetry(key, "DPF Regen Status", u(0).coerceIn(0, 100).toDouble(), "%", hex)
-            "223273" -> DecodedTelemetry(key, "DPF Diff Sensor", round2(u(0) / 51.0), "V", hex)
-            "223047" -> DecodedTelemetry(key, "DPF Interrupt Counter", u16(0).toDouble(), "", hex)
+        return when (normKey) {
+            // --- Ujednolicone DID-y A20DTH / GM UDS ---
+            "223201" -> {
+                val tempC = u(0) - 40.0
+                DecodedTelemetry(normKey, "Coolant Temp (UDS)", round1(tempC), "°C", hex)
+            }
+            "223202" -> {
+                val tempC = u(0) - 40.0
+                DecodedTelemetry(normKey, "Intake Air Temp (UDS)", round1(tempC), "°C", hex)
+            }
+            "223210" -> {
+                val kpa = if (b.size >= 2) round1(u16(0) * 0.1) else u(0).toDouble()
+                DecodedTelemetry(normKey, "Boost / MAP Pressure", kpa, "kPa", hex)
+            }
+            "223220" -> {
+                val maf = if (b.size >= 2) round2(u16(0) * 0.01) else round2(u(0).toDouble())
+                DecodedTelemetry(normKey, "MAF Air Flow", maf, "g/s", hex)
+            }
+            "221121" -> {
+                val volts = when {
+                    b.size >= 2 -> round2(u16(0) * 0.001)
+                    else -> round2(u(0) * 0.1)
+                }
+                DecodedTelemetry(normKey, "Battery / ECU Voltage", volts, "V", hex)
+            }
+            "221154" -> decodeRawCounterDid(normKey, "Diag Status / Counter 1154", b, hex)
+            "221155" -> decodeRawCounterDid(normKey, "Diag Status / Counter 1155", b, hex)
+
+            // --- Pozostałe DID-y DPF / Silnik ---
+            "223275" -> DecodedTelemetry(normKey, "DPF Soot Filling", u(0).coerceIn(0, 100).toDouble(), "%", hex)
+            "223277" -> DecodedTelemetry(normKey, "DPF Dist Since Regen", u24(0).toDouble(), "km", hex)
+            "223276" -> DecodedTelemetry(normKey, "DPF Dist Since Replace", u24(0).toDouble(), "km", hex)
+            "223274" -> DecodedTelemetry(normKey, "DPF Regen Status", u(0).coerceIn(0, 100).toDouble(), "%", hex)
+            "223273" -> DecodedTelemetry(normKey, "DPF Diff Sensor", round2(u(0) / 51.0), "V", hex)
+            "223047" -> DecodedTelemetry(normKey, "DPF Interrupt Counter", u16(0).toDouble(), "", hex)
             "22303B" -> {
                 val raw16 = u16(0)
                 val tempC = when {
@@ -112,18 +155,18 @@ object InsigniaIsoTpDecoder {
                     raw16 > 950 -> raw16 * 0.1
                     else -> raw16.toDouble()
                 }
-                DecodedTelemetry(key, "EGT #1 (Pre-DPF)", round1(tempC), "°C", hex)
+                DecodedTelemetry(normKey, "EGT #1 (Pre-DPF)", round1(tempC), "°C", hex)
             }
-            "223035" -> DecodedTelemetry(key, "Engine Oil Temp", u(0).toDouble(), "°C", hex)
-            "22308A" -> DecodedTelemetry(key, "Fuel Rail Cmd", round2(u16(0) * 0.01), "MPa", hex)
-            "22323E" -> DecodedTelemetry(key, "Fuel Reg Current", u16(0).toDouble(), "mA", hex)
-            "22323D" -> DecodedTelemetry(key, "Fuel Reg Duty", round1(u(0) * 100.0 / 255.0), "%", hex)
-            "221470" -> DecodedTelemetry(key, "Turbo VGT Actual", round1(u(0) * 100.0 / 255.0), "%", hex)
-            "22320C" -> DecodedTelemetry(key, "Turbo VGT Desired", round1(u(0) * 100.0 / 255.0), "%", hex)
-            "2232B2" -> DecodedTelemetry(key, "Inj 1 Corr", round2(s8(0) * 0.1), "mm³", hex)
-            "2232B3" -> DecodedTelemetry(key, "Inj 2 Corr", round2(s8(0) * 0.1), "mm³", hex)
-            "2232B4" -> DecodedTelemetry(key, "Inj 3 Corr", round2(s8(0) * 0.1), "mm³", hex)
-            "2232B5" -> DecodedTelemetry(key, "Inj 4 Corr", round2(s8(0) * 0.1), "mm³", hex)
+            "223035" -> DecodedTelemetry(normKey, "Engine Oil Temp", u(0).toDouble(), "°C", hex)
+            "22308A" -> DecodedTelemetry(normKey, "Fuel Rail Cmd", round2(u16(0) * 0.01), "MPa", hex)
+            "22323E" -> DecodedTelemetry(normKey, "Fuel Reg Current", u16(0).toDouble(), "mA", hex)
+            "22323D" -> DecodedTelemetry(normKey, "Fuel Reg Duty", round1(u(0) * 100.0 / 255.0), "%", hex)
+            "221470" -> DecodedTelemetry(normKey, "Turbo VGT Actual", round1(u(0) * 100.0 / 255.0), "%", hex)
+            "22320C" -> DecodedTelemetry(normKey, "Turbo VGT Desired", round1(u(0) * 100.0 / 255.0), "%", hex)
+            "2232B2" -> DecodedTelemetry(normKey, "Inj 1 Corr", round2(s8(0) * 0.1), "mm³", hex)
+            "2232B3" -> DecodedTelemetry(normKey, "Inj 2 Corr", round2(s8(0) * 0.1), "mm³", hex)
+            "2232B4" -> DecodedTelemetry(normKey, "Inj 3 Corr", round2(s8(0) * 0.1), "mm³", hex)
+            "2232B5" -> DecodedTelemetry(normKey, "Inj 4 Corr", round2(s8(0) * 0.1), "mm³", hex)
             "017A" -> {
                 val (hiIdx, loIdx) = when {
                     b.size >= 4 && u(0) == 0x01 -> 1 to 2
@@ -131,13 +174,30 @@ object InsigniaIsoTpDecoder {
                     else -> return null
                 }
                 val signedVal = (((u(hiIdx).toByte().toInt()) shl 8) or u(loIdx))
-                DecodedTelemetry(key, "DPF Diff Pressure (M01)", round2(signedVal * 0.01), "kPa", hex)
+                DecodedTelemetry(normKey, "DPF Diff Pressure (M01)", round2(signedVal * 0.01), "kPa", hex)
             }
             "017C" -> if (b.size >= 3) {
-                DecodedTelemetry(key, "DPF Temp B1S1 (M01)", round1(((u(1) shl 8) or u(2)) * 0.1 - 40.0), "°C", hex)
+                DecodedTelemetry(normKey, "DPF Temp B1S1 (M01)", round1(((u(1) shl 8) or u(2)) * 0.1 - 40.0), "°C", hex)
             } else null
             else -> null
         }
+    }
+
+    private fun decodeRawCounterDid(key: String, label: String, b: ByteArray, hex: String): DecodedTelemetry {
+        val numericVal = when {
+            b.size >= 3 -> (((b[0].toInt() and 0xFF) shl 16) or ((b[1].toInt() and 0xFF) shl 8) or (b[2].toInt() and 0xFF)).toDouble()
+            b.size == 2 -> (((b[0].toInt() and 0xFF) shl 8) or (b[1].toInt() and 0xFF)).toDouble()
+            else -> (b[0].toInt() and 0xFF).toDouble()
+        }
+        val formatted = "$label ($key): ${numericVal.toLong()} [HEX: $hex]"
+        return DecodedTelemetry(
+            key = key,
+            label = label,
+            value = numericVal,
+            unit = "",
+            rawHex = hex,
+            formattedValue = formatted
+        )
     }
 
     private fun hexToBytes(hex: String): ByteArray {
