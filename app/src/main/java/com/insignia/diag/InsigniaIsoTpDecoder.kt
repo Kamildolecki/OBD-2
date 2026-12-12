@@ -114,12 +114,14 @@ object InsigniaIsoTpDecoder {
         val u24 = { idx: Int -> ((u(idx) shl 16) or (u(idx + 1) shl 8) or u(idx + 2)) }
 
         return when (normKey) {
-            // --- Ujednolicone 7 DID-ów (zweryfikowane na logach A20DTH) ---
+            // --- Ujednolicone DID-y A20DTH (zweryfikowane na logach) ---
             "223201" -> decodeRawDid(normKey, "DPF Faza / Status 3201", b, hex)
             "223202" -> decodeRawDid(normKey, "DPF Flaga / Status 3202", b, hex)
             "223210" -> decodeRawDid(normKey, "DPF Regeneracja / Stan 3210", b, hex)
             "223220" -> decodeRawDid(normKey, "DPF / Sadza Aux 3220", b, hex)
             "221121" -> decodeRawDid(normKey, "Parametr A20DTH 1121", b, hex)
+            "221130" -> decodeRawDid(normKey, "Parametr A20DTH 1130", b, hex)
+            "221152" -> decodeRawDid(normKey, "Parametr A20DTH 1152", b, hex)
             "221154" -> decodeRawDid(normKey, "Parametr A20DTH 1154", b, hex)
             "221155" -> decodeRawDid(normKey, "Parametr A20DTH 1155", b, hex)
 
