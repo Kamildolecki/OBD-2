@@ -3280,7 +3280,13 @@ class MainActivity : AppCompatActivity() {
                 }
                 val u16Part = u16?.let { " u16=$it" } ?: ""
                 val u32Part = u32?.let { " u32=$it" } ?: ""
-                val payloadInfo = " | DATA=[$pHex] (dec=[$pDec]$u16Part$u32Part)"
+
+                // Ujednolicone dekodowanie prosto z InsigniaIsoTpDecoder
+                val payloadBytes = ByteArray(payload.size) { idx -> payload[idx].toByte() }
+                val decoded = InsigniaIsoTpDecoder.decodeSample(did, payloadBytes)
+                val decodedPart = decoded?.let { " => ${it.formattedValue}" } ?: ""
+
+                val payloadInfo = " | DATA=[$pHex] (dec=[$pDec]$u16Part$u32Part)$decodedPart"
                 out.add("DID $did -> ${formatFullRawBytes(compact)}$payloadInfo")
             }
         }
