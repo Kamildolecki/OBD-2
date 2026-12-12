@@ -114,40 +114,22 @@ object InsigniaIsoTpDecoder {
         val u24 = { idx: Int -> ((u(idx) shl 16) or (u(idx + 1) shl 8) or u(idx + 2)) }
 
         return when (normKey) {
-            // --- Ujednolicone DID-y A20DTH / GM UDS ---
-            "223201" -> {
-                val tempC = u(0) - 40.0
-                DecodedTelemetry(normKey, "Coolant Temp (UDS)", round1(tempC), "°C", hex)
-            }
-            "223202" -> {
-                val tempC = u(0) - 40.0
-                DecodedTelemetry(normKey, "Intake Air Temp (UDS)", round1(tempC), "°C", hex)
-            }
-            "223210" -> {
-                val kpa = if (b.size >= 2) round1(u16(0) * 0.1) else u(0).toDouble()
-                DecodedTelemetry(normKey, "Boost / MAP Pressure", kpa, "kPa", hex)
-            }
-            "223220" -> {
-                val maf = if (b.size >= 2) round2(u16(0) * 0.01) else round2(u(0).toDouble())
-                DecodedTelemetry(normKey, "MAF Air Flow", maf, "g/s", hex)
-            }
-            "221121" -> {
-                val volts = when {
-                    b.size >= 2 -> round2(u16(0) * 0.001)
-                    else -> round2(u(0) * 0.1)
-                }
-                DecodedTelemetry(normKey, "Battery / ECU Voltage", volts, "V", hex)
-            }
-            "221154" -> decodeRawCounterDid(normKey, "Diag Status / Counter 1154", b, hex)
-            "221155" -> decodeRawCounterDid(normKey, "Diag Status / Counter 1155", b, hex)
+            // --- Ujednolicone 7 DID-ów (zweryfikowane na logach A20DTH) ---
+            "223201" -> decodeRawDid(normKey, "DPF Faza / Status 3201", b, hex)
+            "223202" -> decodeRawDid(normKey, "DPF Flaga / Status 3202", b, hex)
+            "223210" -> decodeRawDid(normKey, "DPF Regeneracja / Stan 3210", b, hex)
+            "223220" -> decodeRawDid(normKey, "DPF / Sadza Aux 3220", b, hex)
+            "221121" -> decodeRawDid(normKey, "Parametr A20DTH 1121", b, hex)
+            "221154" -> decodeRawDid(normKey, "Parametr A20DTH 1154", b, hex)
+            "221155" -> decodeRawDid(normKey, "Parametr A20DTH 1155", b, hex)
 
             // --- Pozostałe DID-y DPF / Silnik ---
-            "223275" -> DecodedTelemetry(normKey, "DPF Soot Filling", u(0).coerceIn(0, 100).toDouble(), "%", hex)
-            "223277" -> DecodedTelemetry(normKey, "DPF Dist Since Regen", u24(0).toDouble(), "km", hex)
-            "223276" -> DecodedTelemetry(normKey, "DPF Dist Since Replace", u24(0).toDouble(), "km", hex)
-            "223274" -> DecodedTelemetry(normKey, "DPF Regen Status", u(0).coerceIn(0, 100).toDouble(), "%", hex)
-            "223273" -> DecodedTelemetry(normKey, "DPF Diff Sensor", round2(u(0) / 51.0), "V", hex)
-            "223047" -> DecodedTelemetry(normKey, "DPF Interrupt Counter", u16(0).toDouble(), "", hex)
+            "223275" -> DecodedTelemetry(normKey, "DPF sadza", u(0).coerceIn(0, 100).toDouble(), "%", hex)
+            "223277" -> DecodedTelemetry(normKey, "DPF km od wypalania", u24(0).toDouble(), "km", hex)
+            "223276" -> DecodedTelemetry(normKey, "DPF km od wymiany", u24(0).toDouble(), "km", hex)
+            "223274" -> DecodedTelemetry(normKey, "DPF status regeneracji", u(0).coerceIn(0, 100).toDouble(), "%", hex)
+            "223273" -> DecodedTelemetry(normKey, "DPF czujnik różnicowy", round2(u(0) / 51.0), "V", hex)
+            "223047" -> DecodedTelemetry(normKey, "DPF licznik przerwań", u16(0).toDouble(), "", hex)
             "22303B" -> {
                 val raw16 = u16(0)
                 val tempC = when {
@@ -155,18 +137,25 @@ object InsigniaIsoTpDecoder {
                     raw16 > 950 -> raw16 * 0.1
                     else -> raw16.toDouble()
                 }
-                DecodedTelemetry(normKey, "EGT #1 (Pre-DPF)", round1(tempC), "°C", hex)
+                val formatted = String.format(
+                    Locale.US,
+                    "EGT (22303B): %.1f °C (u16=%d, 0x%s)",
+                    round1(tempC),
+                    raw16,
+                    hex
+                )
+                DecodedTelemetry(normKey, "EGT (22303B)", round1(tempC), "°C", hex, formatted)
             }
-            "223035" -> DecodedTelemetry(normKey, "Engine Oil Temp", u(0).toDouble(), "°C", hex)
-            "22308A" -> DecodedTelemetry(normKey, "Fuel Rail Cmd", round2(u16(0) * 0.01), "MPa", hex)
-            "22323E" -> DecodedTelemetry(normKey, "Fuel Reg Current", u16(0).toDouble(), "mA", hex)
-            "22323D" -> DecodedTelemetry(normKey, "Fuel Reg Duty", round1(u(0) * 100.0 / 255.0), "%", hex)
-            "221470" -> DecodedTelemetry(normKey, "Turbo VGT Actual", round1(u(0) * 100.0 / 255.0), "%", hex)
-            "22320C" -> DecodedTelemetry(normKey, "Turbo VGT Desired", round1(u(0) * 100.0 / 255.0), "%", hex)
-            "2232B2" -> DecodedTelemetry(normKey, "Inj 1 Corr", round2(s8(0) * 0.1), "mm³", hex)
-            "2232B3" -> DecodedTelemetry(normKey, "Inj 2 Corr", round2(s8(0) * 0.1), "mm³", hex)
-            "2232B4" -> DecodedTelemetry(normKey, "Inj 3 Corr", round2(s8(0) * 0.1), "mm³", hex)
-            "2232B5" -> DecodedTelemetry(normKey, "Inj 4 Corr", round2(s8(0) * 0.1), "mm³", hex)
+            "223035" -> DecodedTelemetry(normKey, "Temp. oleju (UDS)", u(0).toDouble(), "°C", hex)
+            "22308A" -> DecodedTelemetry(normKey, "Ciśnienie szyny CR (zadane)", round2(u16(0) * 0.01), "MPa", hex)
+            "22323E" -> DecodedTelemetry(normKey, "Prąd regulatora CR", u16(0).toDouble(), "mA", hex)
+            "22323D" -> DecodedTelemetry(normKey, "Wypełnienie regulatora CR", round1(u(0) * 100.0 / 255.0), "%", hex)
+            "221470" -> DecodedTelemetry(normKey, "Turbo VGT aktualne", round1(u(0) * 100.0 / 255.0), "%", hex)
+            "22320C" -> DecodedTelemetry(normKey, "Turbo VGT zadane", round1(u(0) * 100.0 / 255.0), "%", hex)
+            "2232B2" -> DecodedTelemetry(normKey, "Korekta wtrysku 1", round2(s8(0) * 0.1), "mm³", hex)
+            "2232B3" -> DecodedTelemetry(normKey, "Korekta wtrysku 2", round2(s8(0) * 0.1), "mm³", hex)
+            "2232B4" -> DecodedTelemetry(normKey, "Korekta wtrysku 3", round2(s8(0) * 0.1), "mm³", hex)
+            "2232B5" -> DecodedTelemetry(normKey, "Korekta wtrysku 4", round2(s8(0) * 0.1), "mm³", hex)
             "017A" -> {
                 val (hiIdx, loIdx) = when {
                     b.size >= 4 && u(0) == 0x01 -> 1 to 2
@@ -174,22 +163,31 @@ object InsigniaIsoTpDecoder {
                     else -> return null
                 }
                 val signedVal = (((u(hiIdx).toByte().toInt()) shl 8) or u(loIdx))
-                DecodedTelemetry(normKey, "DPF Diff Pressure (M01)", round2(signedVal * 0.01), "kPa", hex)
+                DecodedTelemetry(normKey, "DPF ΔP (017A)", round2(signedVal * 0.01), "kPa", hex)
             }
             "017C" -> if (b.size >= 3) {
-                DecodedTelemetry(normKey, "DPF Temp B1S1 (M01)", round1(((u(1) shl 8) or u(2)) * 0.1 - 40.0), "°C", hex)
+                DecodedTelemetry(normKey, "EGT B1S1 (017C)", round1(((u(1) shl 8) or u(2)) * 0.1 - 40.0), "°C", hex)
             } else null
             else -> null
         }
     }
 
-    private fun decodeRawCounterDid(key: String, label: String, b: ByteArray, hex: String): DecodedTelemetry {
+    private fun decodeRawDid(key: String, label: String, b: ByteArray, hex: String): DecodedTelemetry {
         val numericVal = when {
-            b.size >= 3 -> (((b[0].toInt() and 0xFF) shl 16) or ((b[1].toInt() and 0xFF) shl 8) or (b[2].toInt() and 0xFF)).toDouble()
-            b.size == 2 -> (((b[0].toInt() and 0xFF) shl 8) or (b[1].toInt() and 0xFF)).toDouble()
-            else -> (b[0].toInt() and 0xFF).toDouble()
+            b.size >= 3 ->
+                (((b[0].toInt() and 0xFF) shl 16) or ((b[1].toInt() and 0xFF) shl 8) or (b[2].toInt() and 0xFF)).toDouble()
+            b.size == 2 ->
+                (((b[0].toInt() and 0xFF) shl 8) or (b[1].toInt() and 0xFF)).toDouble()
+            else ->
+                (b[0].toInt() and 0xFF).toDouble()
         }
-        val formatted = "$label ($key): ${numericVal.toLong()} [HEX: $hex]"
+        val intVal = numericVal.toLong()
+        val extraInfo = when {
+            b.size >= 3 -> "u24=$intVal, 0x$hex"
+            b.size == 2 -> "u16=$intVal, 0x$hex"
+            else -> "0x$hex"
+        }
+        val formatted = "$label ($key): $intVal ($extraInfo)"
         return DecodedTelemetry(
             key = key,
             label = label,
