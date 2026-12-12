@@ -12,7 +12,7 @@ import java.util.Locale
 object DiagObdLogCsvExporter {
 
     private val lineRegex = Regex("^\\[(\\d{2}:\\d{2}:\\d{2})]\\s*(\\S+)?\\s*(.*)$")
-    private val didLineRegex = Regex("^DID\\s+([0-9A-Fa-f]{2,6})\\s*(?:→|->)\\s*(.+)$")
+    private val didLineRegex = Regex("^DID\\s+([0-9A-Fa-f]{2,6})\\s*(?:→|->)\\s*(.+)$", RegexOption.IGNORE_CASE)
     private val arrowRegex = Regex("^([0-9A-Fa-f]{2,8})\\s*(?:→|->)\\s*(.+)$")
     private val dataBracketRegex = Regex("\\bDATA=\\[([0-9A-Fa-f ]+)]")
     private val rawBracketRegex = Regex("\\bRAW=\\[([0-9A-Fa-f ]+)]")
@@ -28,9 +28,24 @@ object DiagObdLogCsvExporter {
     private fun parseHexStringToBytes(hexText: String): List<Int> {
         val out = mutableListOf<Int>()
         for (match in hexPairRegex.findAll(hexText)) {
-            match.value.toIntOrNull(16)?.let { out.add(it) }
+            match.value.toIntOrNull(16)?.let { out.add(it and 0xFF) }
         }
         return out
+    }
+
+    /**
+     * Normalizuje komendę/DID:
+     * np. "DID 3277" -> "223277" (3 bajty: 0x22 + 2-bajtowy DID),
+     * "223277" -> "223277", "017A" -> "017A".
+     */
+    private fun normalizeCommand(rawCmd: String, isDidPrefix: Boolean): String {
+        val clean = rawCmd.replace(" ", "").uppercase(Locale.US)
+        if (clean.isEmpty()) return ""
+        return if (isDidPrefix && clean.length == 4 && !clean.startsWith("22")) {
+            "22$clean"
+        } else {
+            clean
+        }
     }
 
     private fun extractDataBytes(text: String): List<Int> {
@@ -49,44 +64,88 @@ object DiagObdLogCsvExporter {
         return emptyList()
     }
 
-    private fun computeCleanU16(
-        cmdUpper: String,
-        dataBytes: List<Int>,
-        rawBytes: List<Int>
-    ): Int? {
-        val idx417A = rawBytes.indices.firstOrNull { i ->
-            i + 3 < rawBytes.size &&
-                (rawBytes[i] and 0xFF) == 0x41 &&
-                (rawBytes[i + 1] and 0xFF) == 0x7A
-        }
-        if (cmdUpper.endsWith("017A") && idx417A != null && idx417A + 3 < rawBytes.size) {
-            val hi = rawBytes[idx417A + 2] and 0xFF
-            val lo = rawBytes[idx417A + 3] and 0xFF
-            return (hi shl 8) or lo
+    /**
+     * Wyciąga właściwe bajty danych (payload) z surowej ramki RAW=[...],
+     * poprawnie pomijając 3-bajtowy nagłówek UDS (62 XX YY) lub 2-bajtowy OBD (41 XX).
+     */
+    private fun extractPayloadFromRaw(cmdUpper: String, rawBytes: List<Int>): List<Int> {
+        if (rawBytes.isEmpty()) return emptyList()
+
+        // 1. Obsługa UDS ReadDataByIdentifier (3-bajtowe żądanie 22 XX YY -> odpowiedź 62 XX YY [DATA...])
+        if (cmdUpper.startsWith("22") && cmdUpper.length == 6) {
+            val didHi = cmdUpper.substring(2, 4).toIntOrNull(16)
+            val didLo = cmdUpper.substring(4, 6).toIntOrNull(16)
+            if (didHi != null && didLo != null) {
+                val idx62 = rawBytes.indices.firstOrNull { i ->
+                    i + 2 < rawBytes.size &&
+                        rawBytes[i] == 0x62 &&
+                        rawBytes[i + 1] == didHi &&
+                        rawBytes[i + 2] == didLo
+                }
+                if (idx62 != null && idx62 + 3 < rawBytes.size) {
+                    return rawBytes.subList(idx62 + 3, rawBytes.size)
+                }
+            }
         }
 
-        if (dataBytes.size >= 2) {
-            return ((dataBytes[0] and 0xFF) shl 8) or (dataBytes[1] and 0xFF)
-        }
-        if (dataBytes.size == 1) {
-            return dataBytes[0] and 0xFF
+        // 2. Obsługa standardowego OBD Mode 01 (2-bajtowe żądanie 01 XX -> odpowiedź 41 XX [DATA...])
+        if (cmdUpper.startsWith("01") && cmdUpper.length == 4) {
+            val pid = cmdUpper.substring(2, 4).toIntOrNull(16)
+            if (pid != null) {
+                val idx41 = rawBytes.indices.firstOrNull { i ->
+                    i + 1 < rawBytes.size &&
+                        rawBytes[i] == 0x41 &&
+                        rawBytes[i + 1] == pid
+                }
+                if (idx41 != null && idx41 + 2 < rawBytes.size) {
+                    return rawBytes.subList(idx41 + 2, rawBytes.size)
+                }
+            }
         }
 
-        if (rawBytes.size in 2..4) {
-            return ((rawBytes[0] and 0xFF) shl 8) or (rawBytes[1] and 0xFF)
+        // 3. Fallback jeśli w RAW występuje dowolne 62 XX YY (3-bajtowy nagłówek UDS)
+        val generic62 = rawBytes.indices.firstOrNull { i ->
+            i + 3 < rawBytes.size && rawBytes[i] == 0x62
         }
-        return null
+        if (generic62 != null) {
+            return rawBytes.subList(generic62 + 3, rawBytes.size)
+        }
+
+        return emptyList()
+    }
+
+    /**
+     * Liczy wartość u16 (2 bajty) oraz u24 (3 bajty, np. dla 3-bajtowych wartości liczników/km)
+     * wyłącznie z właściwych bajtów payloadu (nigdy z nagłówka 62 XX YY).
+     */
+    private fun computeCleanValues(payloadBytes: List<Int>): Pair<Int?, Int?> {
+        if (payloadBytes.isEmpty()) return null to null
+
+        val u16 = when {
+            payloadBytes.size >= 2 -> ((payloadBytes[0] and 0xFF) shl 8) or (payloadBytes[1] and 0xFF)
+            else -> payloadBytes[0] and 0xFF
+        }
+
+        val u24 = when {
+            payloadBytes.size >= 3 ->
+                ((payloadBytes[0] and 0xFF) shl 16) or
+                    ((payloadBytes[1] and 0xFF) shl 8) or
+                    (payloadBytes[2] and 0xFF)
+            else -> u16
+        }
+
+        return u16 to u24
     }
 
     private fun decodeMessageSummary(
         command: String,
-        dataBytes: List<Int>,
+        effectiveDataBytes: List<Int>,
         rawBytes: List<Int>,
         rawMsg: String
     ): String {
         val cmdUpper = command.uppercase(Locale.US)
         val rawHexSpaced = rawBytes.joinToString(" ") { "%02X".format(Locale.US, it) }
-        val dataHexSpaced = dataBytes.joinToString(" ") { "%02X".format(Locale.US, it) }
+        val dataHexSpaced = effectiveDataBytes.joinToString(" ") { "%02X".format(Locale.US, it) }
 
         if (rawBytes.size == 1 && rawBytes[0] == 0xED) {
             return "TRUNCATED_ED (niepełna ramka 0xED)"
@@ -112,10 +171,10 @@ object DiagObdLogCsvExporter {
             }
         }
 
-        if (dataBytes.isNotEmpty()) {
+        if (effectiveDataBytes.isNotEmpty()) {
             when (cmdUpper) {
-                "22303B" -> if (dataBytes.size >= 2) {
-                    val u16 = ((dataBytes[0] and 0xFF) shl 8) or (dataBytes[1] and 0xFF)
+                "22303B" -> if (effectiveDataBytes.size >= 2) {
+                    val u16 = ((effectiveDataBytes[0] and 0xFF) shl 8) or (effectiveDataBytes[1] and 0xFF)
                     val tempC = when {
                         u16 > 1500 -> u16 * 0.1 - 40.0
                         u16 > 950 -> u16 * 0.1
@@ -123,22 +182,34 @@ object DiagObdLogCsvExporter {
                     }
                     return String.format(Locale.US, "EGT (22303B): %.1f °C (u16=%d)", tempC, u16)
                 }
-                "223275" -> return "DPF sadza (223275): ${(dataBytes[0] and 0xFF).coerceIn(0, 100)}%"
+                "223275" -> return "DPF sadza (223275): ${(effectiveDataBytes[0] and 0xFF).coerceIn(0, 100)}%"
                 "223277" -> {
                     val km = when {
-                        dataBytes.size >= 3 ->
-                            ((dataBytes[0] and 0xFF) shl 16) or ((dataBytes[1] and 0xFF) shl 8) or (dataBytes[2] and 0xFF)
-                        dataBytes.size == 2 ->
-                            ((dataBytes[0] and 0xFF) shl 8) or (dataBytes[1] and 0xFF)
-                        else -> dataBytes[0] and 0xFF
+                        effectiveDataBytes.size >= 3 ->
+                            ((effectiveDataBytes[0] and 0xFF) shl 16) or
+                                ((effectiveDataBytes[1] and 0xFF) shl 8) or
+                                (effectiveDataBytes[2] and 0xFF)
+                        effectiveDataBytes.size == 2 ->
+                            ((effectiveDataBytes[0] and 0xFF) shl 8) or (effectiveDataBytes[1] and 0xFF)
+                        else -> effectiveDataBytes[0] and 0xFF
                     }
                     return "DPF km od wypalania (223277): $km km"
                 }
-                "223201" -> return "DID 223201: ${dataBytes[0] and 0xFF} (0x%02X)".format(Locale.US, dataBytes[0] and 0xFF)
-                "221155" -> return "DID 221155: ${dataBytes[0] and 0xFF} (0x%02X)".format(Locale.US, dataBytes[0] and 0xFF)
-                "221154" -> return "DID 221154: ${dataBytes[0] and 0xFF} (0x%02X)".format(Locale.US, dataBytes[0] and 0xFF)
-                "221130" -> return "DID 221130: ${dataBytes[0] and 0xFF} (0x%02X)".format(Locale.US, dataBytes[0] and 0xFF)
-                "221152" -> return "DID 221152: ${dataBytes[0] and 0xFF} (0x%02X)".format(Locale.US, dataBytes[0] and 0xFF)
+                "223201", "221155", "221154", "221130", "221152" -> {
+                    val b0 = effectiveDataBytes[0] and 0xFF
+                    val extra = if (effectiveDataBytes.size >= 3) {
+                        val u24 = ((effectiveDataBytes[0] and 0xFF) shl 16) or
+                            ((effectiveDataBytes[1] and 0xFF) shl 8) or
+                            (effectiveDataBytes[2] and 0xFF)
+                        " | u24=$u24"
+                    } else if (effectiveDataBytes.size == 2) {
+                        val u16 = ((effectiveDataBytes[0] and 0xFF) shl 8) or (effectiveDataBytes[1] and 0xFF)
+                        " | u16=$u16"
+                    } else {
+                        ""
+                    }
+                    return "DID $cmdUpper: $b0 (0x%02X)$extra".format(Locale.US, b0)
+                }
             }
 
             if (dataHexSpaced.isNotEmpty()) {
@@ -163,7 +234,7 @@ object DiagObdLogCsvExporter {
     fun buildCsvFromRawText(rawLogText: String): String {
         val lines = rawLogText.lines().filter { it.isNotBlank() }
         return buildString {
-            appendLine("line_index,timestamp,tag,command,hex_bytes,u16,decoded,message,raw_line")
+            appendLine("line_index,timestamp,tag,command,data_bytes,raw_bytes,u16,u24,decoded,message,raw_line")
             lines.forEachIndexed { idx, line ->
                 val trimmed = line.trim()
                 val match = lineRegex.matchEntire(trimmed)
@@ -176,8 +247,8 @@ object DiagObdLogCsvExporter {
                 val arrowMatch = if (didMatch == null) arrowRegex.matchEntire(cleanedMsg) else null
 
                 val command = when {
-                    didMatch != null -> didMatch.groupValues[1].uppercase(Locale.US)
-                    arrowMatch != null -> arrowMatch.groupValues[1].uppercase(Locale.US)
+                    didMatch != null -> normalizeCommand(didMatch.groupValues[1], isDidPrefix = true)
+                    arrowMatch != null -> normalizeCommand(arrowMatch.groupValues[1], isDidPrefix = false)
                     else -> ""
                 }
                 val payloadSource = when {
@@ -186,14 +257,23 @@ object DiagObdLogCsvExporter {
                     else -> msg
                 }
 
-                val dataBytes = extractDataBytes(payloadSource)
+                val explicitDataBytes = extractDataBytes(payloadSource)
                 val rawBytes = extractRawBytes(payloadSource)
-                val bytesForHexCol = if (rawBytes.isNotEmpty()) rawBytes else dataBytes
-                val hexBytesStr = bytesForHexCol.joinToString(" ") { "%02X".format(Locale.US, it) }
 
-                val u16Val = computeCleanU16(command, dataBytes, rawBytes)
+                // Jeśli brak jawnego DATA=[...], wycinamy payload z RAW=[...] po 3-bajtowym nagłówku 62 XX YY
+                val effectiveDataBytes = if (explicitDataBytes.isNotEmpty()) {
+                    explicitDataBytes
+                } else {
+                    extractPayloadFromRaw(command, rawBytes)
+                }
+
+                val dataHexStr = effectiveDataBytes.joinToString(" ") { "%02X".format(Locale.US, it) }
+                val rawHexStr = rawBytes.joinToString(" ") { "%02X".format(Locale.US, it) }
+
+                val (u16Val, u24Val) = computeCleanValues(effectiveDataBytes)
                 val u16Str = u16Val?.toString().orEmpty()
-                val decodedStr = decodeMessageSummary(command, dataBytes, rawBytes, msg)
+                val u24Str = u24Val?.toString().orEmpty()
+                val decodedStr = decodeMessageSummary(command, effectiveDataBytes, rawBytes, msg)
 
                 appendLine(
                     listOf(
@@ -201,8 +281,10 @@ object DiagObdLogCsvExporter {
                         csvEscape(ts),
                         csvEscape(tag),
                         csvEscape(command),
-                        csvEscape(hexBytesStr),
+                        csvEscape(dataHexStr),
+                        csvEscape(rawHexStr),
                         csvEscape(u16Str),
+                        csvEscape(u24Str),
                         csvEscape(decodedStr),
                         csvEscape(msg),
                         csvEscape(trimmed)
@@ -210,6 +292,14 @@ object DiagObdLogCsvExporter {
                 )
             }
         }
+    }
+
+    /**
+     * Zalecana metoda eksportu — pobiera całą sesję bezpośrednio z DiagObdLogHelper
+     * (z pominięciem ucięcia widoku TextView).
+     */
+    fun exportSessionToCsvFile(context: Context, logHelper: DiagObdLogHelper): File {
+        return exportToCsvFile(context, logHelper.getFullSessionLogText())
     }
 
     fun exportToCsvFile(context: Context, rawLogText: String): File {
@@ -240,7 +330,7 @@ object DiagObdLogCsvExporter {
             Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
                 putExtra(Intent.EXTRA_SUBJECT, "Logi OBD A20DTH — ${file.name}")
-                putExtra(Intent.EXTRA_TEXT, content.take(250_000))
+                putExtra(Intent.EXTRA_TEXT, content)
             }
         }
 
