@@ -134,7 +134,7 @@ object DiagObdLogCsvExporter {
             return "TRUNCATED_ED (niepełna ramka 0xED)"
         }
 
-        // 1. Główna ścieżka ujednolicona: delegacja czystego payloadu bezpośrednio do InsigniaIsoTpDecoder
+        // 1. Jedno wspólne źródło prawdy: czysty payload -> InsigniaIsoTpDecoder.decodeSample()
         if (cmdUpper.isNotEmpty() && effectiveDataBytes.isNotEmpty()) {
             val payloadArray = ByteArray(effectiveDataBytes.size) { i -> effectiveDataBytes[i].toByte() }
             InsigniaIsoTpDecoder.decodeSample(cmdUpper, payloadArray)?.let { dec ->
@@ -142,7 +142,7 @@ object DiagObdLogCsvExporter {
             }
         }
 
-        // 2. Fallback po surowej ramce ISO-TP (gdy komenda w logu była pusta lub wieloramkowa)
+        // 2. Fallback dla ramek ISO-TP / wieloramkowych po RAW=[...]
         if (rawHexSpaced.isNotEmpty()) {
             val extractedMap = InsigniaIsoTpDecoder.extractPayloads(rawHexSpaced)
             for ((k, list) in extractedMap) {
@@ -171,7 +171,7 @@ object DiagObdLogCsvExporter {
             }
         }
 
-        // 3. Fallback dla pozostałych nieznanych DID-ów diagnostycznych
+        // 3. Fallback dla pozostałych niezmapowanych jeszcze DID-ów 22XXXX
         if (effectiveDataBytes.isNotEmpty() && cmdUpper.startsWith("22")) {
             val b0 = effectiveDataBytes[0] and 0xFF
             val extra = when {
