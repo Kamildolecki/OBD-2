@@ -33,11 +33,6 @@ object DiagObdLogCsvExporter {
         return out
     }
 
-    /**
-     * Normalizuje komendę/DID:
-     * np. "DID 3277" -> "223277" (3 bajty: 0x22 + 2-bajtowy DID),
-     * "223277" -> "223277", "017A" -> "017A".
-     */
     private fun normalizeCommand(rawCmd: String, isDidPrefix: Boolean): String {
         val clean = rawCmd.replace(" ", "").uppercase(Locale.US)
         if (clean.isEmpty()) return ""
@@ -64,14 +59,9 @@ object DiagObdLogCsvExporter {
         return emptyList()
     }
 
-    /**
-     * Wyciąga właściwe bajty danych (payload) z surowej ramki RAW=[...],
-     * poprawnie pomijając 3-bajtowy nagłówek UDS (62 XX YY) lub 2-bajtowy OBD (41 XX).
-     */
     private fun extractPayloadFromRaw(cmdUpper: String, rawBytes: List<Int>): List<Int> {
         if (rawBytes.isEmpty()) return emptyList()
 
-        // 1. Obsługa UDS ReadDataByIdentifier (3-bajtowe żądanie 22 XX YY -> odpowiedź 62 XX YY [DATA...])
         if (cmdUpper.startsWith("22") && cmdUpper.length == 6) {
             val didHi = cmdUpper.substring(2, 4).toIntOrNull(16)
             val didLo = cmdUpper.substring(4, 6).toIntOrNull(16)
@@ -88,7 +78,6 @@ object DiagObdLogCsvExporter {
             }
         }
 
-        // 2. Obsługa standardowego OBD Mode 01 (2-bajtowe żądanie 01 XX -> odpowiedź 41 XX [DATA...])
         if (cmdUpper.startsWith("01") && cmdUpper.length == 4) {
             val pid = cmdUpper.substring(2, 4).toIntOrNull(16)
             if (pid != null) {
@@ -103,7 +92,6 @@ object DiagObdLogCsvExporter {
             }
         }
 
-        // 3. Fallback jeśli w RAW występuje dowolne 62 XX YY (3-bajtowy nagłówek UDS)
         val generic62 = rawBytes.indices.firstOrNull { i ->
             i + 3 < rawBytes.size && rawBytes[i] == 0x62
         }
@@ -114,10 +102,6 @@ object DiagObdLogCsvExporter {
         return emptyList()
     }
 
-    /**
-     * Liczy wartość u16 (2 bajty) oraz u24 (3 bajty, np. dla 3-bajtowych wartości liczników/km)
-     * wyłącznie z właściwych bajtów payloadu (nigdy z nagłówka 62 XX YY).
-     */
     private fun computeCleanValues(payloadBytes: List<Int>): Pair<Int?, Int?> {
         if (payloadBytes.isEmpty()) return null to null
 
@@ -145,13 +129,29 @@ object DiagObdLogCsvExporter {
     ): String {
         val cmdUpper = command.uppercase(Locale.US)
         val rawHexSpaced = rawBytes.joinToString(" ") { "%02X".format(Locale.US, it) }
-        val dataHexSpaced = effectiveDataBytes.joinToString(" ") { "%02X".format(Locale.US, it) }
 
         if (rawBytes.size == 1 && rawBytes[0] == 0xED) {
             return "TRUNCATED_ED (niepełna ramka 0xED)"
         }
 
+        // 1. Główna ścieżka ujednolicona: delegacja czystego payloadu bezpośrednio do InsigniaIsoTpDecoder
+        if (cmdUpper.isNotEmpty() && effectiveDataBytes.isNotEmpty()) {
+            val payloadArray = ByteArray(effectiveDataBytes.size) { i -> effectiveDataBytes[i].toByte() }
+            InsigniaIsoTpDecoder.decodeSample(cmdUpper, payloadArray)?.let { dec ->
+                return dec.formattedValue
+            }
+        }
+
+        // 2. Fallback po surowej ramce ISO-TP (gdy komenda w logu była pusta lub wieloramkowa)
         if (rawHexSpaced.isNotEmpty()) {
+            val extractedMap = InsigniaIsoTpDecoder.extractPayloads(rawHexSpaced)
+            for ((k, list) in extractedMap) {
+                val sample = list.lastOrNull() ?: continue
+                InsigniaIsoTpDecoder.decodeSample(k, sample)?.let { dec ->
+                    return dec.formattedValue
+                }
+            }
+
             when {
                 cmdUpper.endsWith("017A") || rawHexSpaced.contains("41 7A") -> {
                     DpfEgtDecoder.decode017ADpDiff(rawHexSpaced)?.let { return it.formattedValue }
@@ -171,60 +171,27 @@ object DiagObdLogCsvExporter {
             }
         }
 
-        if (effectiveDataBytes.isNotEmpty()) {
-            when (cmdUpper) {
-                "22303B" -> if (effectiveDataBytes.size >= 2) {
+        // 3. Fallback dla pozostałych nieznanych DID-ów diagnostycznych
+        if (effectiveDataBytes.isNotEmpty() && cmdUpper.startsWith("22")) {
+            val b0 = effectiveDataBytes[0] and 0xFF
+            val extra = when {
+                effectiveDataBytes.size >= 3 -> {
+                    val u24 = ((effectiveDataBytes[0] and 0xFF) shl 16) or
+                        ((effectiveDataBytes[1] and 0xFF) shl 8) or
+                        (effectiveDataBytes[2] and 0xFF)
+                    " | u24=$u24"
+                }
+                effectiveDataBytes.size == 2 -> {
                     val u16 = ((effectiveDataBytes[0] and 0xFF) shl 8) or (effectiveDataBytes[1] and 0xFF)
-                    val tempC = when {
-                        u16 > 1500 -> u16 * 0.1 - 40.0
-                        u16 > 950 -> u16 * 0.1
-                        else -> u16.toDouble()
-                    }
-                    return String.format(Locale.US, "EGT (22303B): %.1f °C (u16=%d)", tempC, u16)
+                    " | u16=$u16"
                 }
-                "223275" -> return "DPF sadza (223275): ${(effectiveDataBytes[0] and 0xFF).coerceIn(0, 100)}%"
-                "223277" -> {
-                    val km = when {
-                        effectiveDataBytes.size >= 3 ->
-                            ((effectiveDataBytes[0] and 0xFF) shl 16) or
-                                ((effectiveDataBytes[1] and 0xFF) shl 8) or
-                                (effectiveDataBytes[2] and 0xFF)
-                        effectiveDataBytes.size == 2 ->
-                            ((effectiveDataBytes[0] and 0xFF) shl 8) or (effectiveDataBytes[1] and 0xFF)
-                        else -> effectiveDataBytes[0] and 0xFF
-                    }
-                    return "DPF km od wypalania (223277): $km km"
-                }
-                "223201", "221155", "221154", "221130", "221152" -> {
-                    val b0 = effectiveDataBytes[0] and 0xFF
-                    val extra = if (effectiveDataBytes.size >= 3) {
-                        val u24 = ((effectiveDataBytes[0] and 0xFF) shl 16) or
-                            ((effectiveDataBytes[1] and 0xFF) shl 8) or
-                            (effectiveDataBytes[2] and 0xFF)
-                        " | u24=$u24"
-                    } else if (effectiveDataBytes.size == 2) {
-                        val u16 = ((effectiveDataBytes[0] and 0xFF) shl 8) or (effectiveDataBytes[1] and 0xFF)
-                        " | u16=$u16"
-                    } else {
-                        ""
-                    }
-                    return "DID $cmdUpper: $b0 (0x%02X)$extra".format(Locale.US, b0)
-                }
+                else -> ""
             }
-
-            if (dataHexSpaced.isNotEmpty()) {
-                val map = InsigniaIsoTpDecoder.extractPayloads(dataHexSpaced)
-                for ((k, list) in map) {
-                    val sample = list.lastOrNull() ?: continue
-                    InsigniaIsoTpDecoder.decodeSample(k, sample)?.let { dec ->
-                        return "${dec.label}: ${dec.value} ${dec.unit}".trim()
-                    }
-                }
-            }
+            return "DID $cmdUpper: $b0 (0x%02X)$extra".format(Locale.US, b0)
         }
 
         val knownMatch = Regex(
-            "([A-Za-z0-9ąćęłńóśźżĄĆĘŁŃÓŚŹŻ_ /()-]{2,40}:\\s*-?\\d+(?:[.,]\\d+)?\\s*(?:°C|kPa|MPa|mA|%|km|V|rpm)?)"
+            "([A-Za-z0-9ąćęłńóśźżĄĆĘŁŃÓŚŹŻ_ /()-]{2,40}:\\s*-?\\d+(?:[.,]\\d+)?\\s*(?:°C|kPa|MPa|mA|%|km|V|rpm|g/s|mm³)?)"
         ).find(rawMsg)
         if (knownMatch != null) return knownMatch.groupValues[1].trim()
 
@@ -260,7 +227,6 @@ object DiagObdLogCsvExporter {
                 val explicitDataBytes = extractDataBytes(payloadSource)
                 val rawBytes = extractRawBytes(payloadSource)
 
-                // Jeśli brak jawnego DATA=[...], wycinamy payload z RAW=[...] po 3-bajtowym nagłówku 62 XX YY
                 val effectiveDataBytes = if (explicitDataBytes.isNotEmpty()) {
                     explicitDataBytes
                 } else {
@@ -294,10 +260,6 @@ object DiagObdLogCsvExporter {
         }
     }
 
-    /**
-     * Zalecana metoda eksportu — pobiera całą sesję bezpośrednio z DiagObdLogHelper
-     * (z pominięciem ucięcia widoku TextView).
-     */
     fun exportSessionToCsvFile(context: Context, logHelper: DiagObdLogHelper): File {
         return exportToCsvFile(context, logHelper.getFullSessionLogText())
     }
